@@ -31,6 +31,15 @@ the host connects.
 The extension ID is fixed by the public key in `extension-key.json`, so the host manifest's
 `allowed_origins` matches without extra steps. Remove the registration with `npm run host:uninstall`.
 
+## Install from a release package (Windows)
+
+`npm run package` builds the extension and writes `release/pangolin-browser-<version>-win.zip`. On the
+target machine (Chrome, Node.js 24+, Claude Code signed in), unzip it and double-click `install.cmd`. The
+installer copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser`, runs `npm install --omit=dev` there (the
+Claude Agent SDK is a few hundred MB, so it needs network), and registers the native host. Then load
+`%LOCALAPPDATA%\PangolinBrowser\extension` as an unpacked extension (see `INSTALL.md` in the package).
+`uninstall.cmd` removes the registration and the folder. Set `PANGOLIN_DIR` to install somewhere else.
+
 ## Layout
 
 | Path | Role |
@@ -44,7 +53,8 @@ The extension ID is fixed by the public key in `extension-key.json`, so the host
 | `lib/page-tools.ts` | Runs `get_page` / `screenshot` on the working tab (the tab active when a prompt is sent) |
 | `entrypoints/page-reader.content.ts` | Injected on demand; extracts the main text with Readability |
 | `host/host.mjs` | Native messaging host; drives Claude Code through the Agent SDK |
-| `host/install.mjs` | Registers or removes the host |
+| `host/install.mjs` | Registers or removes the host; `--setup` is the packaged install |
+| `scripts/package.mjs` | Assembles the release zip (templates in `scripts/package/`) |
 
 ## Commands
 
@@ -52,6 +62,7 @@ The extension ID is fixed by the public key in `extension-key.json`, so the host
 | --- | --- |
 | `npm run dev` | WXT dev build with reload |
 | `npm run build` | Production build |
+| `npm run package` | Build and zip a Windows release package into `release/` |
 | `npm run typecheck` | Type-check the extension and Svelte components (`svelte-check`) |
 
 TypeScript is pinned to 6.x because `svelte-check` does not yet support 7.0.

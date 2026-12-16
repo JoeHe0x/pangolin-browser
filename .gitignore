@@ -3,3 +3,4 @@ node_modules/
 .wxt/
 host/com.pangolin.browser.json
 .env.local
+release/
