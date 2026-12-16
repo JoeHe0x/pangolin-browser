@@ -17,6 +17,7 @@
   import { Button } from '@/lib/components/ui/button';
   import * as InputGroup from '@/lib/components/ui/input-group';
   import ComposerMenu, { type MenuItem } from './ComposerMenu.svelte';
+  import ComposerPlus from './ComposerPlus.svelte';
   import TabChip from './TabChip.svelte';
 
   let {
@@ -131,6 +132,16 @@
     requestAnimationFrame(() => {
       textarea?.focus();
       caret = textarea?.selectionStart ?? 0;
+    });
+  }
+
+  function useCommand(name: string) {
+    const rest = draft.trimStart().replace(/^\/\S*\s*/, '');
+    draft = rest ? `/${name} ${rest}` : `/${name} `;
+    caret = draft.length;
+    requestAnimationFrame(() => {
+      textarea?.focus();
+      textarea?.setSelectionRange(caret, caret);
     });
   }
 
@@ -265,6 +276,22 @@
   />
   <InputGroup.Addon align="block-end" class="justify-between p-0 pt-1.5">
     <div class="flex items-center gap-0.5">
+      <ComposerPlus
+        {sharing}
+        {commands}
+        {attachments}
+        onshare={onshare}
+        onstopsharing={onstopsharing}
+        onattach={(item) => void add(attachTab(item))}
+        ondetach={(id) => (attachments = attachments.filter((x) => x.id !== id))}
+        oncommand={useCommand}
+        onnew={() => {
+          draft = '';
+          attachments = [];
+          attachError = null;
+          onnew();
+        }}
+      />
       <InputGroup.Button size="icon-sm" variant="secondary" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
         <Paperclip class="size-4.5" strokeWidth={1.8} />
       </InputGroup.Button>
