@@ -91,6 +91,52 @@ function loadModels() {
   return modelsPromise;
 }
 
+const MCP_PROBE_MS = 10_000;
+const clipText = (text, max) => (typeof text === 'string' && text.length > max ? `${text.slice(0, max)}…` : text);
+let mcpProbe = null;
+
+/**
+ * Connection state and tool list of the configured MCP servers, as a real run would see them (same cwd and settings).
+ * An idle streaming input starts Claude Code without sending a prompt. Config values (env, headers) are never returned,
+ * and error text is clipped, since a failing server may echo what it was started with.
+ */
+function loadMcpStatus() {
+  mcpProbe ??= (async () => {
+    let release;
+    const idle = (async function* () {
+      await new Promise((resolve) => (release = resolve));
+    })();
+    const abort = new AbortController();
+    const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [] } });
+    try {
+      const deadline = Date.now() + MCP_PROBE_MS;
+      let list = await q.mcpServerStatus();
+      while (list.some((s) => s.status === 'pending') && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        list = await q.mcpServerStatus();
+      }
+      return list.map((s) => ({
+        name: s.name,
+        state: s.status,
+        error: s.status === 'failed' ? clipText(s.error, 300) : undefined,
+        serverInfo: s.serverInfo,
+        tools: s.tools?.slice(0, 200).map((t) => ({
+          name: t.name,
+          description: clipText(t.description, 300),
+          readOnly: t.annotations?.readOnly,
+          destructive: t.annotations?.destructive,
+        })),
+      }));
+    } finally {
+      release?.();
+      abort.abort();
+    }
+  })().finally(() => {
+    mcpProbe = null;
+  });
+  return mcpProbe;
+}
+
 async function sendModels() {
   try {
     send({ type: 'models', models: await loadModels() });
@@ -348,6 +394,14 @@ function handle(msg) {
     } catch (err) {
       send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not read configuration.' });
     }
+  } else if (msg.type === 'config_status') {
+    loadMcpStatus().then(
+      (status) => send({ type: 'config', id: msg.id, status }),
+      (err) => {
+        console.error(err);
+        send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not check MCP servers.' });
+      },
+    );
   } else if (msg.type === 'config_write') {
     try {
       if (typeof msg.token === 'string') {

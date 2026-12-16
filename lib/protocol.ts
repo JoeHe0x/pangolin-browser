@@ -48,6 +48,16 @@ export type McpServerEntry = {
 export type SkillEntry = { name: string; scope: SkillScope; description: string; enabled: boolean };
 export type ConfigSnapshot = { mcp: McpServerEntry[]; skills: SkillEntry[] };
 
+export type McpTool = { name: string; description?: string; readOnly?: boolean; destructive?: boolean };
+/** Live state of one configured server, as a real run would see it. `error` is clipped and never carries config values. */
+export type McpStatus = {
+  name: string;
+  state: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
+  error?: string;
+  serverInfo?: { name: string; version: string };
+  tools?: McpTool[];
+};
+
 export type DiffLine = { type: 'same' | 'add' | 'del'; text: string };
 export type ConfigDiffFile = {
   path: string;
@@ -98,6 +108,8 @@ export type ClientMessage =
   | { type: 'tool_result'; callId: string; ok: false; error: string }
   | { type: 'permission_reply'; requestId: string; allow: boolean }
   | { type: 'config_read'; id: string }
+  /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
+  | { type: 'config_status'; id: string }
   /** Without `token` this asks for a diff preview; with it, applies the reviewed plan. */
   | { type: 'config_write'; id: string; change: ConfigChange; token?: string };
 
@@ -117,4 +129,4 @@ export type HostMessage =
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }
-  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; applied?: boolean; error?: string };
+  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; applied?: boolean; error?: string };
