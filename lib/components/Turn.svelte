@@ -36,5 +36,5 @@
   </MessageScroller.Item>
 {/each}
 <MessageScroller.Item class="message-in">
-  <TurnStatus user={turn.user} live={turn.live} {onretry} />
+  <TurnStatus user={turn.user} items={turn.items} live={turn.live} {onretry} />
 </MessageScroller.Item>

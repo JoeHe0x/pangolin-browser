@@ -11,10 +11,13 @@ export type UserItem = { role: 'user'; text: string; element?: PickedElement; /*
 export type AssistantItem = { role: 'assistant'; text: string };
 /** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
 export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
-export type ToolItem = { role: 'tool'; name: ToolName; status: 'running' | 'done' | 'error'; args?: ToolArgs; detail?: string };
+/** `images` are data URLs of what the tool returned (a screenshot), shown under the step. */
+export type ToolItem = { role: 'tool'; name: ToolName; status: 'running' | 'done' | 'error'; args?: ToolArgs; detail?: string; images?: string[] };
 /** A tool the agent ran itself, such as an MCP server's. `callId` pairs the result with the call. */
 export type McpItem = { role: 'mcp'; callId?: string; name: string; status: 'running' | 'done' | 'error'; input?: string; detail?: string };
-export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | McpItem;
+/** The user's answer to a permission request, kept in the transcript as a one-line record. */
+export type DecisionItem = { role: 'decision'; tool: string; allow: boolean; forChat: boolean };
+export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | McpItem | DecisionItem;
 export type QueuedMessage = { text: string; element?: PickedElement; attachments: Attachment[] };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
@@ -520,6 +523,7 @@ export class HostConnection {
     const prompt = this.permission;
     if (!prompt) return;
     this.permission = null;
+    this.messages.push({ role: 'decision', tool: prompt.tool, allow, forChat });
     if (allow && forChat) this.#allowedTools.add(prompt.tool);
     this.#port?.postMessage({ type: 'permission_reply', requestId: prompt.requestId, allow } satisfies ClientMessage);
   }
@@ -546,6 +550,8 @@ export class HostConnection {
       if (entry.role === 'tool') {
         entry.status = 'done';
         entry.detail = content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
+        const images = content.flatMap((c) => (c.type === 'image' ? [`data:${c.mimeType};base64,${c.data}`] : []));
+        if (images.length) entry.images = images;
       }
       reply = { type: 'tool_result', callId, ok: true, content };
     } catch (err) {

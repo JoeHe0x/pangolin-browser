@@ -4,6 +4,7 @@
   import type { ChatMessage } from '../host.svelte';
   import { t } from '../i18n.svelte';
   import { activitySummary, currentCall, failedCount } from '../tool-display';
+  import DecisionRow from './DecisionRow.svelte';
   import McpCall from './McpCall.svelte';
   import Thinking from './Thinking.svelte';
   import ToolCall from './ToolCall.svelte';
@@ -11,7 +12,7 @@
   /** A stretch of thinking and tool steps between two replies. */
   let { items, live }: { items: ChatMessage[]; live: boolean } = $props();
 
-  const rows = { thinking: Thinking, tool: ToolCall, mcp: McpCall };
+  const rows = { thinking: Thinking, tool: ToolCall, mcp: McpCall, decision: DecisionRow };
   type Row = Component<{ item: ChatMessage }>;
 
   let open = $state(false);
@@ -32,7 +33,7 @@
   <div>
     <button
       type="button"
-      class="group/run flex min-h-6.5 w-full min-w-0 items-baseline gap-1.5 text-left text-xs transition-colors"
+      class="step-row group/run flex min-h-6.5 w-full min-w-0 items-baseline gap-1.5 text-left text-xs"
       aria-expanded={open}
       onclick={() => (open = !open)}
     >

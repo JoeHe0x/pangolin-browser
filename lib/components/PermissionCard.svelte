@@ -14,6 +14,8 @@
     return m ? { server: m[1], tool: m[2]! } : { server: null, tool: prompt.tool };
   });
   const hasInput = $derived(Object.keys(prompt.input).length > 0);
+  /** A shell command reads better as itself than as JSON. */
+  const preview = $derived(typeof prompt.input.command === 'string' ? prompt.input.command : JSON.stringify(prompt.input, null, 2));
 </script>
 
 <Item.Root variant="outline" class="border-warning/50 bg-warning/10 text-xs" role="alertdialog" aria-label={t('Permission request')}>
@@ -41,7 +43,7 @@
   {/if}
   {#if hasInput}
     <CodeBlock.Root size="sm" class="w-full">
-      <CodeBlock.Content wrap class="max-h-32" code={JSON.stringify(prompt.input, null, 2)} />
+      <CodeBlock.Content wrap class="max-h-32" code={preview} />
     </CodeBlock.Root>
   {/if}
   <Item.Actions class="w-full flex-wrap justify-end">

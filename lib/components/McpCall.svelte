@@ -4,6 +4,8 @@
   import { t } from '../i18n.svelte';
   import type { McpItem } from '../host.svelte';
   import { callLabel, inputDetail, mcpToolIcon } from '../tool-display';
+  import { diffFromInput } from '../diff';
+  import DiffView from './DiffView.svelte';
   import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: McpItem } = $props();
@@ -15,12 +17,13 @@
   });
   const label = $derived(source.server ? { verb: source.tool, target: undefined } : callLabel(item.name, item.input));
   const input = $derived(inputDetail(item.name, item.input));
+  const diff = $derived(diffFromInput(item.name, item.input));
   const lineStatus = $derived(item.status === 'done' ? undefined : item.status);
   const hasDetail = $derived(Boolean(input) || Boolean(item.detail));
 </script>
 
 {#snippet line()}
-  <Trace.Line status={lineStatus} class="w-fit max-w-full gap-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
+  <Trace.Line status={lineStatus} class="step-row w-fit max-w-full gap-2 py-1 text-xs text-muted-foreground hover:text-foreground">
     <TraceMarker status={item.status} icon={mcpToolIcon(item.name)} />
     {#if label.verb}<Trace.Title class="shrink-0 text-muted-foreground">{label.verb}</Trace.Title>{/if}
     {#if label.target}
@@ -36,7 +39,9 @@
     <Trace.Collapsible>
       <Trace.CollapsibleTrigger class="max-w-full">{@render line()}</Trace.CollapsibleTrigger>
       <Trace.CollapsibleContent class="mt-1 mr-0 mb-1 ml-5 flex flex-col gap-1.5 border-l-0 pr-0 pl-0">
-        {#if input}
+        {#if diff}
+          <DiffView lines={diff} />
+        {:else if input}
           <CodeBlock.Root size="sm"><CodeBlock.Content wrap class="max-h-32" code={input} /></CodeBlock.Root>
         {/if}
         {#if item.detail}

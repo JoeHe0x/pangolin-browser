@@ -91,6 +91,10 @@
     background-position: -150% 0;
   }
 }
+/* One look for the transcript's step rows (tool calls, thinking, run headers): faint until hovered, inset focus ring. */
+@utility step-row {
+  @apply -mx-1 rounded-md px-1 transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
+}
 /* New transcript rows settle in instead of popping. */
 @utility message-in {
   animation: message-in var(--motion-base) var(--ease-emphasized) both;

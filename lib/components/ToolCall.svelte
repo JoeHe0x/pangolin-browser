@@ -7,7 +7,7 @@
   import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: ToolItem } = $props();
-  const { name, status, detail, args } = $derived(item);
+  const { name, status, detail, args, images } = $derived(item);
   // What the call targets, so a line reads "Click element · button.buy" rather than just the verb.
   const target = $derived(args?.selector ?? args?.url ?? args?.text);
 
@@ -17,7 +17,7 @@
 {#snippet line()}
   <Trace.Line
     status={lineStatus}
-    class="w-fit gap-2 py-1 font-code text-xs text-muted-foreground transition-colors hover:text-foreground"
+    class="step-row w-fit gap-2 py-1 font-code text-xs text-muted-foreground hover:text-foreground"
   >
     <TraceMarker {status} icon={PAGE_TOOL_ICONS[name]} />
     <Trace.Title class="text-primary">{t(PAGE_TOOL_LABELS[name])}</Trace.Title>
@@ -39,3 +39,10 @@
     {@render line()}
   {/if}
 </Trace.Root>
+{#if images?.length}
+  <div class="mb-1 ml-5 flex gap-2">
+    {#each images as src (src)}
+      <img {src} alt={t('Screenshot of the shared page')} class="max-h-32 max-w-full rounded-md border border-border object-cover object-top" />
+    {/each}
+  </div>
+{/if}

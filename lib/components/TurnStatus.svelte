@@ -3,10 +3,10 @@
   import Check from '@lucide/svelte/icons/check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import X from '@lucide/svelte/icons/x';
-  import type { UserItem } from '../host.svelte';
+  import type { ChatMessage, UserItem } from '../host.svelte';
   import { formatDuration, spanLabel } from '../turns';
 
-  let { user, live, onretry }: { user: UserItem; live: boolean; onretry?: () => void } = $props();
+  let { user, items, live, onretry }: { user: UserItem; items: ChatMessage[]; live: boolean; onretry?: () => void } = $props();
 
   let now = $state(Date.now());
   $effect(() => {
@@ -15,8 +15,17 @@
     return () => clearInterval(timer);
   });
 
+  /** What the agent is doing right now, from the newest step. */
+  const phase = $derived.by(() => {
+    const last = items.at(-1);
+    if (!last) return t('Waiting for Claude…');
+    if (last.role === 'thinking') return t('Thinking…');
+    if (last.role === 'assistant') return t('Replying…');
+    if (last.role === 'decision') return t('Working…');
+    return t('Working…');
+  });
   const label = $derived.by(() => {
-    if (user.endedAt === undefined && user.outcome === undefined) return t('Working for {span}', { span: formatDuration((now - (user.startedAt ?? now)) / 1000) });
+    if (user.endedAt === undefined && user.outcome === undefined) return t('{phase} · {span}', { phase, span: formatDuration((now - (user.startedAt ?? now)) / 1000) });
     // A restored turn has no clock, so the label drops the duration.
     const span = user.endedAt === undefined ? undefined : spanLabel(user.startedAt, user.endedAt);
     if (user.outcome === 'interrupted') return span ? t('Interrupted after {span}', { span }) : t('Interrupted');
