@@ -220,8 +220,8 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 | 方向 | 消息 |
 | --- | --- |
-| 扩展 → host | `prompt`（可带 `model`、`effort`）、`cancel`、`tool_result`、`permission_reply`、`list_models`；之后：`config_read`、`config_write` |
-| host → 扩展 | `ready`、`models`、`session`（带实际生效的模型）、`delta`、`tool_request`、`permission_request`、`done`、`error` |
+| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`fork_session`；之后：`config_read`、`config_write` |
+| host → 扩展 | `ready`、`models`、`commands`、`info`、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`done`、`error` |
 
 - 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。
 - 取消先使旧 run 失去写入权，再清理。
@@ -254,11 +254,23 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 | 阶段 | 内容 | 完成标准 |
 | --- | --- | --- |
 | M1（已完成） | WXT 骨架、host、流式对话（React 版） | 命令行下 host 能完成一轮流式对话 |
-| M1.5 | 迁移到 Svelte + Tailwind，套用旧 token；在 Chrome 中验证连接 | 侧边栏显示 `ready`，能收发消息 |
-| M2 | 进程内浏览器工具（`get_page`、`screenshot`）、权限确认通路 | Agent 能读取当前页并回答；未预批准的工具会弹确认卡片 |
-| M3 | 元素选取、模型选择、点击与输入工具、"本会话允许" | 选元素提问；有副作用操作需确认 |
-| M4 | Skill 与 MCP 配置页、会话列表与恢复 | 不改文件即可添加 MCP 并被 Agent 使用 |
-| M5 | 诊断、国际化、安装器、打包 | 干净的 Windows 机器上可安装使用 |
+| M1.5（已实现） | 迁移到 Svelte + Tailwind，套用旧 token；在 Chrome 中验证连接 | 侧边栏显示 host 已连接（状态点变绿），能收发消息 |
+| M2（已实现） | 进程内浏览器工具（`get_page`、`screenshot`）、权限确认通路 | Agent 能读取当前页并回答；未预批准的工具会弹确认卡片 |
+| M3（已实现） | 元素选取、模型选择、点击与输入工具、"本会话允许" | 选元素提问；有副作用操作需确认 |
+| M4（部分） | Skill 与 MCP 配置页、会话列表与恢复 | 不改文件即可添加 MCP 并被 Agent 使用 |
+| M5（已实现） | 诊断、国际化、安装器、打包 | 干净的 Windows 机器上可安装使用 |
+
+状态说明（2026-12-16）：
+
+- M4：会话列表与恢复已实现（§4.7）；**Skill 与 MCP 配置页（§4.6）未做**。Agent 已能使用 Claude Code 里现有的 MCP 与
+  skill，对话中会显示它们的调用，但添加、编辑、停用仍需在 Claude Code 里完成。
+- M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
+  安装流程在临时目录里按发布包完整走过一遍（解压、安装依赖、注册、按 Chrome 的方式启动 host、卸载），
+  **尚未在没有 Node、没有登录 Claude 的干净 Windows 机器上验证**；扩展仍需手动"加载已解压的扩展程序"。
+- 在 Chrome 里端到端点过的范围以实际操作为准：上述标注依据代码与命令行验证，界面交互（会话切换、队列、编辑重发、
+  附件、`@` 与 `/` 菜单、查找、主题与语言切换）还没有系统地在 Chrome 中走查。
+- 超出原里程碑、已实现的对话能力：回合视图与折叠、thinking 展示、发送队列、重试、编辑后重发（分叉会话）、
+  附件、`@` 引用标签页、`/` 命令与 skill、对话内查找、MCP 调用行。
 
 ## 9. 成功标准
 
