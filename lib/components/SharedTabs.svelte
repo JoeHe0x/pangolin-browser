@@ -45,7 +45,7 @@
 {#each shown as row, i (row.id)}
   <Badge
     variant="outline"
-    class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
+    class="h-8 w-full justify-start gap-2 rounded-full bg-card/70 pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
     title={row.url}
   >
     {#if row.loading}

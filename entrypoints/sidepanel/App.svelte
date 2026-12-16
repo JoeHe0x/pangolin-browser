@@ -133,6 +133,7 @@
           {#each turns as turn, i (turn.user)}
             <Turn
               {turn}
+              waiting={host.permission !== null && i === turns.length - 1}
               onedit={host.busy || host.loadingSession ? undefined : (text) => host.edit(turn.user, text)}
               onretry={host.busy || i !== turns.length - 1 ? undefined : () => host.retry(turn.user)}
             />

@@ -18,8 +18,8 @@
   const preview = $derived(typeof prompt.input.command === 'string' ? prompt.input.command : JSON.stringify(prompt.input, null, 2));
 </script>
 
-<Item.Root variant="outline" class="border-warning/50 bg-warning/10 text-xs" role="alertdialog" aria-label={t('Permission request')}>
-  <Item.Media variant="icon" class="text-warning"><ShieldAlert /></Item.Media>
+<Item.Root variant="outline" class="permission-in rounded-2xl border-warning/40 bg-card/80 text-xs shadow-lg shadow-warning/10 backdrop-blur-md" role="alertdialog" aria-label={t('Permission request')}>
+  <Item.Media variant="icon" class="rounded-full bg-warning/15 text-warning"><ShieldAlert /></Item.Media>
   <Item.Content>
     <Item.Title>
       {t('Allow')} <code class="font-code">{source.tool}</code>{#if source.server}{' ' + t('from') + ' '}<code class="font-code">{source.server}</code>{/if}{t('?')}

@@ -29,7 +29,7 @@
   });
 </script>
 
-<Alert variant="destructive" class="border-destructive/40 bg-destructive/10 text-xs">
+<Alert variant="destructive" class="message-in rounded-2xl border-destructive/30 bg-destructive/10 text-xs shadow-sm backdrop-blur-sm">
   <CircleAlert />
   {#if hint}
     <AlertTitle class="font-medium">{hint.title}</AlertTitle>

@@ -6,7 +6,7 @@
   import type { ChatMessage, UserItem } from '../host.svelte';
   import { formatDuration, spanLabel } from '../turns';
 
-  let { user, items, live, onretry }: { user: UserItem; items: ChatMessage[]; live: boolean; onretry?: () => void } = $props();
+  let { user, items, live, waiting = false, onretry }: { user: UserItem; items: ChatMessage[]; live: boolean; /** A permission request is open. */ waiting?: boolean; onretry?: () => void } = $props();
 
   let now = $state(Date.now());
   $effect(() => {
@@ -17,6 +17,7 @@
 
   /** What the agent is doing right now, from the newest step. */
   const phase = $derived.by(() => {
+    if (waiting) return t('Waiting for your approval…');
     const last = items.at(-1);
     if (!last) return t('Waiting for Claude…');
     if (last.role === 'thinking') return t('Thinking…');
@@ -44,7 +45,7 @@
   {/if}
 </div>
 {#if onretry && (failed || stopped)}
-  <button type="button" class="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground" onclick={onretry}>
+  <button type="button" class="flex w-fit items-center gap-1.5 rounded-full border border-border/70 bg-card/60 px-3 py-1 text-xs text-foreground shadow-sm transition-all hover:-translate-y-px hover:bg-card" onclick={onretry}>
     <RotateCcw class="size-3.5" /> {t('Retry')}
   </button>
 {/if}

@@ -95,6 +95,16 @@
 @utility step-row {
   @apply -mx-1 rounded-md px-1 transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
 }
+/* A permission request lifts in with a small overshoot so it is noticed. */
+@utility permission-in {
+  animation: permission-in 360ms var(--ease-emphasized) both;
+}
+@keyframes permission-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
 /* The greeting rises in line by line. */
 @utility welcome-in {
   animation: message-in 520ms var(--ease-emphasized) both;
@@ -142,6 +152,7 @@
   .shimmer,
   .suggestion-in,
   .welcome-in,
+  .permission-in,
   .popover-in {
     animation: none;
   }

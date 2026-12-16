@@ -274,7 +274,7 @@
 </script>
 
 <div class="app-surface flex h-screen flex-col font-ui">
-  <header class="flex shrink-0 items-center gap-1 px-3 py-2.5">
+  <header class="flex shrink-0 items-center gap-1 border-b border-border/40 bg-background/40 px-3 py-2.5 backdrop-blur-md">
     <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Back')} title={t('Back')} onclick={onclose}>
       <ArrowLeft />
     </Button>
@@ -298,15 +298,19 @@
   </header>
 
   <div class="flex shrink-0 flex-col gap-2 px-4 pb-2">
-    <div class="flex gap-1">
-      <Button variant={tab === 'mcp' ? 'secondary' : 'ghost'} size="sm" class="flex-1" onclick={() => (tab = 'mcp')}>
-        {t('MCP servers')}
-        {#if snapshot}<span class="text-muted-foreground">{snapshot.mcp.length}</span>{/if}
-      </Button>
-      <Button variant={tab === 'skills' ? 'secondary' : 'ghost'} size="sm" class="flex-1" onclick={() => (tab = 'skills')}>
-        {t('Skills')}
-        {#if snapshot}<span class="text-muted-foreground">{snapshot.skills.length}</span>{/if}
-      </Button>
+    <div class="flex gap-1 rounded-xl bg-muted p-1" role="tablist">
+      {#each [{ id: 'mcp', label: t('MCP servers'), count: snapshot?.mcp.length }, { id: 'skills', label: t('Skills'), count: snapshot?.skills.length }] as item (item.id)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === item.id}
+          class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-all {tab === item.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+          onclick={() => (tab = item.id as typeof tab)}
+        >
+          {item.label}
+          {#if item.count !== undefined}<span class="text-xs text-muted-foreground tabular-nums">{item.count}</span>{/if}
+        </button>
+      {/each}
     </div>
     <div class="flex items-center gap-2">
       <InputGroup.Root class="h-8 min-w-0 flex-1">

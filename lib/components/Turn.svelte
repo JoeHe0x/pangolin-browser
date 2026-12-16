@@ -7,7 +7,7 @@
   import TurnStatus from './TurnStatus.svelte';
   import UserMessage from './UserMessage.svelte';
 
-  let { turn, onedit, onretry }: { turn: Turn; onedit?: (text: string) => void; onretry?: () => void } = $props();
+  let { turn, waiting = false, onedit, onretry }: { turn: Turn; waiting?: boolean; onedit?: (text: string) => void; onretry?: () => void } = $props();
 
   type Segment = { kind: 'reply'; item: ChatMessage } | { kind: 'run'; items: ChatMessage[] };
   // Replies stay in order; each stretch of thinking and tool steps between them folds into one run.
@@ -36,5 +36,5 @@
   </MessageScroller.Item>
 {/each}
 <MessageScroller.Item class="message-in">
-  <TurnStatus user={turn.user} items={turn.items} live={turn.live} {onretry} />
+  <TurnStatus user={turn.user} items={turn.items} live={turn.live} {waiting} {onretry} />
 </MessageScroller.Item>
