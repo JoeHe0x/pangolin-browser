@@ -47,7 +47,7 @@
           {#if a.kind === 'image'}
             <img class="size-16 rounded-lg object-cover" src={a.preview} alt={a.name} title={a.name} />
           {:else}
-            <span class="flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs text-muted-foreground" title={a.kind === 'tab' ? a.url : a.name}>
+            <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground" title={a.kind === 'tab' ? a.url : a.name}>
               {#if a.kind === 'tab'}<Globe class="size-3.5 shrink-0" />{:else}<FileText class="size-3.5 shrink-0" />{/if}
               <span class="truncate">{a.name}</span>
             </span>
@@ -66,7 +66,7 @@
         </div>
       </div>
     {:else}
-      <p class="w-fit max-w-4/5 rounded-2xl bg-user-bubble px-3 py-2 whitespace-pre-wrap">{item.text}</p>
+      <p class="w-fit max-w-4/5 rounded-2xl bg-user-bubble px-3 py-2 text-base whitespace-pre-wrap">{item.text}</p>
       {#if onedit}
         <Button
           variant="ghost"

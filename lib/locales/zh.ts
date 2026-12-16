@@ -8,6 +8,8 @@ const zh: Record<string, string> = {
   'Summarize this page': '总结这个页面',
   'List the key points as bullets': '用要点列出重点',
   'Take a screenshot and describe what you see': '截一张图并描述内容',
+  'Reference a tab': '引用标签页',
+  'Run a command': '运行命令',
   'Copy reply': '复制回复',
   'Edit and resend': '编辑并重发',
   'Edit and resend from here': '从这里编辑并重发',

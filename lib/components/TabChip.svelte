@@ -30,7 +30,7 @@
 </script>
 
 {#if readable && sharing}
-  <Badge variant="outline" class="h-10 w-full justify-start gap-2 pr-1.5 pl-3 text-sm font-normal" title={tab.url}>
+  <Badge variant="outline" class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal" title={tab.url}>
     {#if tab.loading}
       <LoaderCircle class="size-4 shrink-0 animate-spin text-muted-foreground" />
     {:else if icon}
@@ -51,7 +51,7 @@
     </Button>
   </Badge>
 {:else if readable}
-  <Button variant="outline" class="h-10 rounded-full border-dashed px-3 text-sm text-muted-foreground" onclick={onshare}>
+  <Button variant="outline" class="h-8 rounded-full border-dashed px-3 text-sm text-muted-foreground" onclick={onshare}>
     <Plus /> {t('Share this page')}
   </Button>
 {/if}

@@ -9,6 +9,7 @@
   import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Trace from '@/lib/components/ui/trace';
   import type { ToolItem } from '../host.svelte';
+  import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: ToolItem } = $props();
   const { name, status, detail, args } = $derived(item);
@@ -25,9 +26,10 @@
   } as const;
   const Icon = $derived(meta[name].icon);
   const lineStatus = $derived(status === 'done' ? undefined : status);
+  const running = $derived(status === 'running');
 </script>
 
-<Trace.Root>
+<Trace.Root class="border-l-2 border-transparent pl-2.5 transition-colors {running ? 'border-ai/50' : ''}">
   {#if detail}
     <Trace.Collapsible>
       <Trace.CollapsibleTrigger>
@@ -35,9 +37,10 @@
           <Trace.Icon><Icon /></Trace.Icon>
           <Trace.Title>{t(meta[name].label)}</Trace.Title>
           {#if target}<Trace.Description class="max-w-40 truncate">{target}</Trace.Description>{/if}
+          <TraceMarker {running} />
         </Trace.Line>
       </Trace.CollapsibleTrigger>
-      <Trace.CollapsibleContent>
+      <Trace.CollapsibleContent class="ml-0 border-l-0 pl-2">
         <CodeBlock.Root size="sm">
           <CodeBlock.Content wrap class="max-h-48" code={detail.slice(0, 2000)} />
         </CodeBlock.Root>
@@ -48,6 +51,7 @@
       <Trace.Icon><Icon /></Trace.Icon>
       <Trace.Title>{t(meta[name].label)}</Trace.Title>
           {#if target}<Trace.Description class="max-w-40 truncate">{target}</Trace.Description>{/if}
+      <TraceMarker {running} />
     </Trace.Line>
   {/if}
 </Trace.Root>

@@ -5,6 +5,7 @@
   import type { ThinkingItem } from '../host.svelte';
   import { spanLabel } from '../turns';
   import Markdown from './Markdown.svelte';
+  import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: ThinkingItem } = $props();
 
@@ -16,15 +17,16 @@
   });
 </script>
 
-<Trace.Root>
+<Trace.Root class="border-l-2 border-transparent pl-2.5 transition-colors {running ? 'border-ai/50' : ''}">
   <Trace.Collapsible>
     <Trace.CollapsibleTrigger>
       <Trace.Line status={running ? 'running' : undefined}>
         <Trace.Icon><Brain /></Trace.Icon>
         <Trace.Title>{title}</Trace.Title>
+        <TraceMarker {running} />
       </Trace.Line>
     </Trace.CollapsibleTrigger>
-    <Trace.CollapsibleContent>
+    <Trace.CollapsibleContent class="ml-0 border-l-0 pl-2">
       <div class="max-h-48 overflow-y-auto text-sm"><Markdown content={item.text} /></div>
     </Trace.CollapsibleContent>
   </Trace.Collapsible>

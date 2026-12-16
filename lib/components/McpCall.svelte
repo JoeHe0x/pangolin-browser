@@ -4,6 +4,7 @@
   import * as Trace from '@/lib/components/ui/trace';
   import { t } from '../i18n.svelte';
   import type { McpItem } from '../host.svelte';
+  import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: McpItem } = $props();
 
@@ -13,6 +14,7 @@
     return m ? { server: m[1]!, tool: m[2]! } : { server: null, tool: item.name };
   });
   const lineStatus = $derived(item.status === 'done' ? undefined : item.status);
+  const running = $derived(item.status === 'running');
   const hasDetail = $derived(Boolean(item.input && item.input !== '{}') || Boolean(item.detail));
 </script>
 
@@ -21,14 +23,15 @@
     <Trace.Icon><Wrench /></Trace.Icon>
     <Trace.Title>{source.tool}</Trace.Title>
     {#if source.server}<Trace.Description class="max-w-40 truncate">{source.server}</Trace.Description>{/if}
+    <TraceMarker {running} />
   </Trace.Line>
 {/snippet}
 
-<Trace.Root>
+<Trace.Root class="border-l-2 border-transparent pl-2.5 transition-colors {running ? 'border-ai/50' : ''}">
   {#if hasDetail}
     <Trace.Collapsible>
       <Trace.CollapsibleTrigger>{@render line()}</Trace.CollapsibleTrigger>
-      <Trace.CollapsibleContent class="flex flex-col gap-2">
+      <Trace.CollapsibleContent class="ml-0 border-l-0 pl-2 flex flex-col gap-2">
         {#if item.input && item.input !== '{}'}
           <p class="text-xs">{t('Input')}</p>
           <CodeBlock.Root size="sm"><CodeBlock.Content wrap class="max-h-32" code={item.input} /></CodeBlock.Root>

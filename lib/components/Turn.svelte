@@ -21,15 +21,15 @@
   const lastIndex = $derived(turn.items.length - 1);
 </script>
 
-<MessageScroller.Item scrollAnchor>
+<MessageScroller.Item scrollAnchor class="message-in">
   <UserMessage item={turn.user} {onedit} />
 </MessageScroller.Item>
-<MessageScroller.Item>
+<MessageScroller.Item class="message-in">
   <TurnStatus user={turn.user} live={turn.live} {expanded} ontoggle={() => (expanded = !expanded)} {onretry} />
 </MessageScroller.Item>
 {#each shown as m (m)}
   {@const Row = rows[m.role as Exclude<ChatMessage['role'], 'user'>] as Component<{ item: ChatMessage; streaming?: boolean }>}
-  <MessageScroller.Item>
+  <MessageScroller.Item class="message-in">
     <Row item={m} streaming={turn.live && m === turn.items[lastIndex]} />
   </MessageScroller.Item>
 {/each}

@@ -34,10 +34,10 @@
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
-    class={buttonVariants({ variant: 'ghost', size: 'sm' }) + ' min-w-0 rounded-full text-muted-foreground'}
+    class={buttonVariants({ variant: 'ghost' }) + ' min-w-0 rounded-full text-muted-foreground'}
     aria-label={t('Model')}
   >
-    <Sparkles class="text-warning" />
+    <Sparkles class="text-ai" />
     <span class="truncate">{label}</span>
   </DropdownMenu.Trigger>
 
@@ -70,7 +70,7 @@
 {#if effective && effective.efforts.length > 0}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger
-      class={buttonVariants({ variant: 'secondary', size: 'sm' }) + ' shrink-0 rounded-full ' + (effort ? 'text-foreground' : 'text-muted-foreground')}
+      class={buttonVariants({ variant: 'secondary' }) + ' shrink-0 rounded-full ' + (effort ? 'text-foreground' : 'text-muted-foreground')}
       aria-label={t('Effort')}
     >
       {effort ? t(effortNames[effort]) : t('Effort')}

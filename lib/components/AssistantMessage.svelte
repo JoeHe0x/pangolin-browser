@@ -19,7 +19,7 @@
 
 <Message.Root>
   <Message.Content class="group/reply">
-    <Markdown content={item.text} />
+    <Markdown content={item.text} class="text-base" />
     {#if !streaming}
       <Button
         variant="ghost"

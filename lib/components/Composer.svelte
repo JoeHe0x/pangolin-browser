@@ -210,14 +210,14 @@
   <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} />
 {/if}
 <InputGroup.Root
-  class="rounded-3xl bg-background shadow-lg dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
+  class="rounded-2xl border-composer-border bg-card shadow-composer dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
 >
   <InputGroup.Addon align="block-start" class="flex-col items-stretch">
     {#if tab}
       <TabChip {tab} {sharing} onstop={onstopsharing} {onshare} />
     {/if}
     {#if picked}
-      <Badge variant="outline" class="h-10 w-full justify-start gap-2 pr-1.5 pl-3 text-sm font-normal" title={picked.text}>
+      <Badge variant="outline" class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal" title={picked.text}>
         <SquareDashedMousePointer class="shrink-0 text-muted-foreground" />
         <span class="min-w-0 flex-1 truncate"><code class="font-code">{picked.tag}</code> {picked.text || picked.selector}</span>
         <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={onclearpicked}>
@@ -228,7 +228,7 @@
     {#if attachments.length > 0}
       <div class="flex flex-wrap gap-2">
         {#each attachments as a (a.id)}
-          <Badge variant="outline" class="h-8 max-w-full gap-1.5 pr-1 pl-2 text-sm font-normal" title={a.kind === 'tab' ? a.url : a.name}>
+          <Badge variant="outline" class="h-8 max-w-full gap-1.5 bg-background pr-1 pl-2 text-sm font-normal" title={a.kind === 'tab' ? a.url : a.name}>
             {#if a.kind === 'image'}
               <img class="size-5 shrink-0 rounded-sm object-cover" src={a.preview} alt="" />
             {:else if a.kind === 'tab'}
@@ -249,7 +249,7 @@
     {/if}
   </InputGroup.Addon>
   <InputGroup.Textarea
-    class="field-sizing-content max-h-40 min-h-10 px-4 text-base"
+    class="field-sizing-content max-h-40 min-h-10 px-4 text-sm"
     rows={1}
     bind:value={draft}
     bind:ref={textarea}
@@ -262,7 +262,7 @@
   />
   <InputGroup.Addon align="block-end" class="justify-between">
     <div class="flex items-center gap-1">
-      <InputGroup.Button size="icon-sm" variant="secondary" class="size-10 rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
+      <InputGroup.Button size="icon-sm" variant="secondary" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
         <Paperclip />
       </InputGroup.Button>
       <input
@@ -279,7 +279,7 @@
         <InputGroup.Button
           size="icon-sm"
           variant="secondary"
-          class="size-10 rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
+          class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
           aria-pressed={picking}
           aria-label={picking ? t('Cancel selecting an element') : t('Select an element on the page')}
           title={picking ? t('Click an element on the page. Esc to cancel.') : t('Select an element on the page')}
@@ -292,12 +292,12 @@
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
     {#if busy && !canSend}
-      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
+      <InputGroup.Button size="icon-sm" variant="default" class="rounded-full" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
         <Square class="fill-current" />
       </InputGroup.Button>
     {:else}
       <!-- aria-disabled, not disabled: a disabled control inside the group would grey the whole composer. -->
-      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full aria-disabled:opacity-50" aria-label={busy ? t('Queue') : t('Send')} title={busy ? t('Queue for after this run') : t('Send')} aria-disabled={!canSend} onclick={submit}>
+      <InputGroup.Button size="icon-sm" variant="default" class="rounded-full aria-disabled:opacity-50" aria-label={busy ? t('Queue') : t('Send')} title={busy ? t('Queue for after this run') : t('Send')} aria-disabled={!canSend} onclick={submit}>
         <ArrowUp />
       </InputGroup.Button>
     {/if}

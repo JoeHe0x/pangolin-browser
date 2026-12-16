@@ -75,7 +75,7 @@
   }
 </script>
 
-<div class="absolute inset-x-3 top-2 z-10 flex items-center gap-1 rounded-full border bg-background p-1 pl-3 shadow-lg" role="search">
+<div class="absolute inset-x-3 top-2 z-10 flex items-center gap-1 rounded-full border bg-popover p-1 pl-3 shadow-lg" role="search">
   <Input
     bind:ref={input}
     bind:value={query}

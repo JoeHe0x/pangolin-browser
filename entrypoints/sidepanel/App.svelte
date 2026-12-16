@@ -80,7 +80,7 @@
           {#if host.loadingSession}
             <p class="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Spinner /> {t('Loading chat…')}</p>
           {:else if host.messages.length === 0 && !host.error}
-            <Welcome disabled={!ready} onpick={send} />
+            <Welcome disabled={!ready} tab={host.tab} onpick={send} />
           {/if}
 
           {#each turns as turn, i (turn.user)}
