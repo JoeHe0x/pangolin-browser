@@ -62,6 +62,7 @@
   let textarea = $state<HTMLTextAreaElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
+  const hasTop = $derived(Boolean((tab && isReadableUrl(tab.url)) || picked || attachments.length > 0 || attachError));
 
   // --- "/" commands and "@" tab mentions: a menu over the token before the caret ---
   const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: t('Start a new chat'), argumentHint: '' }];
@@ -210,15 +211,16 @@
   <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} />
 {/if}
 <InputGroup.Root
-  class="rounded-2xl border-composer-border bg-card shadow-composer dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
+  class="rounded-3xl border-composer-border bg-background px-3.5 py-2.5 dark:bg-background shadow-composer transition-shadow focus-within:shadow-composer-focus has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
 >
-  <InputGroup.Addon align="block-start" class="flex-col items-stretch">
+  {#if hasTop}
+  <InputGroup.Addon align="block-start" class="flex-col items-stretch gap-2 p-0 pb-2">
     {#if tab}
       <TabChip {tab} {sharing} onstop={onstopsharing} {onshare} />
     {/if}
     {#if picked}
       <Badge variant="outline" class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal" title={picked.text}>
-        <SquareDashedMousePointer class="shrink-0 text-muted-foreground" />
+        <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
         <span class="min-w-0 flex-1 truncate"><code class="font-code">{picked.tag}</code> {picked.text || picked.selector}</span>
         <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={onclearpicked}>
           <X />
@@ -248,8 +250,9 @@
       <p class="px-1 text-xs text-destructive" role="alert">{attachError}</p>
     {/if}
   </InputGroup.Addon>
+  {/if}
   <InputGroup.Textarea
-    class="field-sizing-content max-h-40 min-h-10 px-4 text-sm"
+    class="field-sizing-content max-h-30 min-h-5 p-0 text-sm leading-normal"
     rows={1}
     bind:value={draft}
     bind:ref={textarea}
@@ -260,10 +263,10 @@
     onkeyup={syncCaret}
     onclick={syncCaret}
   />
-  <InputGroup.Addon align="block-end" class="justify-between">
-    <div class="flex items-center gap-1">
+  <InputGroup.Addon align="block-end" class="justify-between p-0 pt-1.5">
+    <div class="flex items-center gap-0.5">
       <InputGroup.Button size="icon-sm" variant="secondary" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
-        <Paperclip />
+        <Paperclip class="size-4.5" strokeWidth={1.8} />
       </InputGroup.Button>
       <input
         bind:this={fileInput}
@@ -278,27 +281,35 @@
       {#if tab && isReadableUrl(tab.url)}
         <InputGroup.Button
           size="icon-sm"
-          variant="secondary"
+          variant="ghost"
           class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
           aria-pressed={picking}
           aria-label={picking ? t('Cancel selecting an element') : t('Select an element on the page')}
           title={picking ? t('Click an element on the page. Esc to cancel.') : t('Select an element on the page')}
           onclick={picking ? oncancelpick : onpick}
         >
-          <SquareDashedMousePointer />
+          <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
         </InputGroup.Button>
       {/if}
     </div>
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
     {#if busy && !canSend}
-      <InputGroup.Button size="icon-sm" variant="default" class="rounded-full" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
-        <Square class="fill-current" />
+      <InputGroup.Button size="icon-sm" variant="default" class="size-7.5 rounded-full p-0" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
+        <Square class="size-4 fill-current" />
       </InputGroup.Button>
     {:else}
       <!-- aria-disabled, not disabled: a disabled control inside the group would grey the whole composer. -->
-      <InputGroup.Button size="icon-sm" variant="default" class="rounded-full aria-disabled:opacity-50" aria-label={busy ? t('Queue') : t('Send')} title={busy ? t('Queue for after this run') : t('Send')} aria-disabled={!canSend} onclick={submit}>
-        <ArrowUp />
+      <InputGroup.Button
+        size="icon-sm"
+        variant="default"
+        class="size-7.5 rounded-full p-0 hover:-translate-y-px active:translate-y-0 active:scale-96 aria-disabled:pointer-events-none aria-disabled:bg-send-standby aria-disabled:text-send-standby-mark"
+        aria-label={busy ? t('Queue') : t('Send')}
+        title={busy ? t('Queue for after this run') : t('Send')}
+        aria-disabled={!canSend}
+        onclick={submit}
+      >
+        <ArrowUp class="size-4.5" strokeWidth={1.8} />
       </InputGroup.Button>
     {/if}
     </div>

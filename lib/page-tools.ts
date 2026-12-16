@@ -27,12 +27,26 @@ async function workingTab(tabId: number | null): Promise<chrome.tabs.Tab> {
   return tab;
 }
 
+/** Chrome throws "Frame with ID 0 is showing error page" for failed navigations; give the agent something actionable. */
+function asPageError(err: unknown): Error {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/is showing error page/i.test(message)) {
+    return new Error('The page is showing a browser error page. Ask the user to reload it or open a working page.');
+  }
+  return err instanceof Error ? err : new Error(message);
+}
+
 async function getPage(tab: chrome.tabs.Tab): Promise<ToolContent[]> {
   // Articles are often rendered inside an iframe, so read every frame the extension can reach.
-  const injections = await chrome.scripting.executeScript({
-    target: { tabId: tab.id!, allFrames: true },
-    files: ['/content-scripts/page-reader.js'],
-  });
+  let injections: chrome.scripting.InjectionResult<unknown>[];
+  try {
+    injections = await chrome.scripting.executeScript({
+      target: { tabId: tab.id!, allFrames: true },
+      files: ['/content-scripts/page-reader.js'],
+    });
+  } catch (err) {
+    throw asPageError(err);
+  }
   const pages = injections.map((i) => i.result as PageSnapshot | undefined).filter((p): p is PageSnapshot => !!p);
   const [top, ...frames] = pages;
   if (!top) throw new Error('Could not read the page.');
@@ -110,20 +124,20 @@ function selectInPage(selector: string, value: string): string | null {
 /** Describe the element a `click` / `type` call targets, for the confirmation card. */
 export async function describeTarget(tabId: number | null, selector: string): Promise<ElementInfo> {
   const tab = await workingTab(tabId);
-  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: describeInPage, args: [selector] });
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: describeInPage, args: [selector] }).catch((err) => { throw asPageError(err); });
   return (r?.result as ElementInfo | undefined) ?? null;
 }
 
 async function act(tab: chrome.tabs.Tab, kind: 'click' | 'type', args: ToolArgs): Promise<ToolContent[]> {
   const selector = args.selector ?? '';
-  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: actInPage, args: [kind, selector, args.text ?? ''] });
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: actInPage, args: [kind, selector, args.text ?? ''] }).catch((err) => { throw asPageError(err); });
   const error = r?.result as string | null | undefined;
   if (error) throw new Error(error);
   return [{ type: 'text', text: kind === 'click' ? `Clicked "${selector}".` : `Typed into "${selector}".` }];
 }
 
 async function select(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
-  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: selectInPage, args: [args.selector ?? '', args.value ?? ''] });
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: selectInPage, args: [args.selector ?? '', args.value ?? ''] }).catch((err) => { throw asPageError(err); });
   const error = r?.result as string | null | undefined;
   if (error) throw new Error(error);
   return [{ type: 'text', text: `Selected "${args.value}" in "${args.selector}".` }];

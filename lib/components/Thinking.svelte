@@ -1,6 +1,5 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
-  import Brain from '@lucide/svelte/icons/brain';
   import * as Trace from '@/lib/components/ui/trace';
   import type { ThinkingItem } from '../host.svelte';
   import { spanLabel } from '../turns';
@@ -17,16 +16,18 @@
   });
 </script>
 
-<Trace.Root class="border-l-2 border-transparent pl-2.5 transition-colors {running ? 'border-ai/50' : ''}">
+<Trace.Root>
   <Trace.Collapsible>
-    <Trace.CollapsibleTrigger>
-      <Trace.Line status={running ? 'running' : undefined}>
-        <Trace.Icon><Brain /></Trace.Icon>
-        <Trace.Title>{title}</Trace.Title>
-        <TraceMarker {running} />
+    <Trace.CollapsibleTrigger class="max-w-full">
+      <Trace.Line
+        status={running ? 'running' : undefined}
+        class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring hover:bg-accent"
+      >
+        <TraceMarker status={running ? 'running' : 'done'} />
+        <Trace.Title class="text-primary">{title}</Trace.Title>
       </Trace.Line>
     </Trace.CollapsibleTrigger>
-    <Trace.CollapsibleContent class="ml-0 border-l-0 pl-2">
+    <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 border-l-0 pr-0 pl-0">
       <div class="max-h-48 overflow-y-auto text-sm"><Markdown content={item.text} /></div>
     </Trace.CollapsibleContent>
   </Trace.Collapsible>

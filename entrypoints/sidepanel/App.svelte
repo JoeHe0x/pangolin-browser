@@ -10,6 +10,7 @@
   import FindBar from '../../lib/components/FindBar.svelte';
   import ModelPicker from '../../lib/components/ModelPicker.svelte';
   import NewMessagesPill from '../../lib/components/NewMessagesPill.svelte';
+  import PageSuggestions from '../../lib/components/PageSuggestions.svelte';
   import PermissionCard from '../../lib/components/PermissionCard.svelte';
   import Turn from '../../lib/components/Turn.svelte';
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
@@ -22,6 +23,7 @@
 
   const host = new HostConnection();
   const ready = $derived(host.status === 'ready');
+  const landing = $derived(host.messages.length === 0 && !host.error && !host.loadingSession);
   const turns = $derived(groupTurns(host.messages, host.busy));
 
   // Changes whenever the transcript grows, so find and the "New messages" pill can follow a streaming reply.
@@ -48,10 +50,8 @@
   }}
 />
 
-<main class="flex h-screen flex-col bg-linear-to-b from-background to-glow font-ui">
-  <header class="flex h-10 shrink-0 items-center justify-between px-3">
-    <Diagnostics {host} />
-    <div class="flex items-center">
+<main class="app-surface flex h-screen flex-col font-ui">
+  <header class="flex shrink-0 items-center justify-end gap-1 px-3.5 py-2.5">
     <SessionList
       sessions={host.sessions}
       current={host.currentSessionId}
@@ -65,12 +65,12 @@
       class="text-muted-foreground"
       aria-label={t('New chat')}
       title={t('New chat')}
-      disabled={host.messages.length === 0 && !host.error && !host.loadingSession}
+      disabled={landing}
       onclick={() => host.newChat()}
     >
       <Plus />
     </Button>
-    </div>
+    <Diagnostics {host} />
   </header>
 
   <MessageScroller.Provider autoScroll>
@@ -79,8 +79,8 @@
         <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4">
           {#if host.loadingSession}
             <p class="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Spinner /> {t('Loading chat…')}</p>
-          {:else if host.messages.length === 0 && !host.error}
-            <Welcome disabled={!ready} tab={host.tab} onpick={send} />
+          {:else if landing}
+            <Welcome />
           {/if}
 
           {#each turns as turn, i (turn.user)}
@@ -107,7 +107,10 @@
     </MessageScroller.Root>
   </MessageScroller.Provider>
 
-  <footer class="shrink-0 p-3 pt-0">
+  <footer class="shrink-0 px-2.5 pb-2 pt-0">
+    {#if landing}
+      <PageSuggestions tab={host.tab} disabled={!ready} onpick={send} />
+    {/if}
     <QueuedMessages queue={host.queue} onremove={(i) => host.removeQueued(i)} />
     <Composer
       busy={host.busy}

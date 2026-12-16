@@ -1,10 +1,6 @@
 <script lang="ts">
-  let { running = false }: { running?: boolean } = $props();
+  let { status = 'done' }: { status?: 'running' | 'done' | 'error' } = $props();
+  const dot = $derived(status === 'running' ? 'bg-warning animate-pulse' : status === 'error' ? 'bg-destructive' : 'bg-success');
 </script>
 
-{#if running}
-  <span class="relative flex size-1.5 shrink-0" aria-hidden="true">
-    <span class="absolute inline-flex size-full animate-pulse rounded-full bg-ai/50"></span>
-    <span class="relative inline-flex size-1.5 rounded-full bg-ai"></span>
-  </span>
-{/if}
+<span class="size-1.5 shrink-0 rounded-full {dot}" aria-hidden="true"></span>

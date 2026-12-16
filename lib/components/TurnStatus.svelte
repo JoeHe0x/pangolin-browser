@@ -33,7 +33,7 @@
 <!-- Once settled, the duration toggles the turn's thinking and tool steps. -->
 <button
   type="button"
-  class="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none {user.outcome === 'failed' ? 'text-destructive' : ''}"
+  class="flex min-h-7.5 w-fit items-center gap-1 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-muted-foreground transition-colors hover:border-ring hover:text-foreground disabled:pointer-events-none {user.outcome === 'failed' ? 'text-destructive' : ''}"
   disabled={live}
   aria-expanded={expanded}
   onclick={ontoggle}

@@ -3,8 +3,10 @@
 :root {
   color-scheme: light dark;
 
-  /* Canvas is a warm off-white; white surfaces (cards, composer) sit above it. */
-  --bg-primary: #fafaf9;
+  /* Canvas pairs with a cool bottom glow; white surfaces (cards, composer) sit above it. */
+  --bg-primary: #fafafa;
+  --app-bg: #fafafa;
+  --app-glow: #dbe9fb;
   --bg-secondary: #ffffff;
   --bg-tertiary: #f4f4f2;
   --bg-elevated: #f7f7f5;
@@ -190,12 +192,10 @@
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.10);
   --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.08);
 
-  /* The composer is a persistent white surface, so it gets a tighter shadow than floating menus. */
-  --composer-border: rgba(0, 0, 0, 0.09);
-  --composer-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.04),
-    0 10px 28px -10px rgba(16, 24, 40, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  /* The composer is a borderless surface lifted by its shadow, like zuri-agent's input card. */
+  --composer-border: transparent;
+  --composer-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 4px 14px rgba(60, 64, 67, 0.08);
+  --composer-shadow-focus: 0 2px 6px rgba(60, 64, 67, 0.16), 0 6px 20px rgba(60, 64, 67, 0.12);
 }
 
 /* Dark values apply under data-theme="dark", which appearance.svelte.ts sets from the OS or the user's choice. */
@@ -206,6 +206,8 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg-primary: #181818;
+  --app-bg: #181818;
+  --app-glow: #1c2a42;
   --bg-secondary: #1f1f1f;
   --bg-tertiary: #2b2b2b;
   --bg-elevated: #242424;
@@ -292,9 +294,7 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
   --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.34);
   --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.42), 0 2px 12px rgba(0, 0, 0, 0.26);
-  --composer-border: rgba(255, 255, 255, 0.10);
-  --composer-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.30),
-    0 12px 32px -12px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --composer-border: transparent;
+  --composer-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.28);
+  --composer-shadow-focus: 0 2px 6px rgba(0, 0, 0, 0.42), 0 6px 20px rgba(0, 0, 0, 0.34);
 }

@@ -37,7 +37,11 @@ export async function attachFile(file: File): Promise<Attachment> {
 
 export async function attachTab(tab: { id: number; title: string; url: string }): Promise<Attachment> {
   if (!isReadableUrl(tab.url)) throw new Error(t('That tab cannot be read: only regular http(s) pages are supported.'));
-  const content = await runBrowserTool('get_page', tab.id);
+  const content = await runBrowserTool('get_page', tab.id).catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/error page/i.test(message)) throw new Error(t('That tab is showing an error page. Reload it, then try again.'));
+    throw err;
+  });
   const text = content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
   return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text };
 }

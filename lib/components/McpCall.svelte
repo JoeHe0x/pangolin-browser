@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Wrench from '@lucide/svelte/icons/wrench';
   import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Trace from '@/lib/components/ui/trace';
   import { t } from '../i18n.svelte';
@@ -14,24 +13,25 @@
     return m ? { server: m[1]!, tool: m[2]! } : { server: null, tool: item.name };
   });
   const lineStatus = $derived(item.status === 'done' ? undefined : item.status);
-  const running = $derived(item.status === 'running');
   const hasDetail = $derived(Boolean(item.input && item.input !== '{}') || Boolean(item.detail));
 </script>
 
 {#snippet line()}
-  <Trace.Line status={lineStatus}>
-    <Trace.Icon><Wrench /></Trace.Icon>
-    <Trace.Title>{source.tool}</Trace.Title>
+  <Trace.Line
+    status={lineStatus}
+    class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring"
+  >
+    <TraceMarker status={item.status} />
+    <Trace.Title class="text-primary">{source.tool}</Trace.Title>
     {#if source.server}<Trace.Description class="max-w-40 truncate">{source.server}</Trace.Description>{/if}
-    <TraceMarker {running} />
   </Trace.Line>
 {/snippet}
 
-<Trace.Root class="border-l-2 border-transparent pl-2.5 transition-colors {running ? 'border-ai/50' : ''}">
+<Trace.Root>
   {#if hasDetail}
     <Trace.Collapsible>
-      <Trace.CollapsibleTrigger>{@render line()}</Trace.CollapsibleTrigger>
-      <Trace.CollapsibleContent class="ml-0 border-l-0 pl-2 flex flex-col gap-2">
+      <Trace.CollapsibleTrigger class="max-w-full">{@render line()}</Trace.CollapsibleTrigger>
+      <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 flex flex-col gap-2 border-l-0 pr-0 pl-0">
         {#if item.input && item.input !== '{}'}
           <p class="text-xs">{t('Input')}</p>
           <CodeBlock.Root size="sm"><CodeBlock.Content wrap class="max-h-32" code={item.input} /></CodeBlock.Root>

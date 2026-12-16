@@ -37,12 +37,22 @@
   --color-ai: var(--ai-accent);
   --color-user-bubble: var(--user-bubble-bg);
   --color-composer-border: var(--composer-border);
+  --color-send-standby: var(--send-standby-bg);
+  --color-send-standby-mark: var(--send-standby-mark);
   --shadow-composer: var(--composer-shadow);
-  /* Faint cool wash at the bottom of the chat surface. */
-  --color-glow: color-mix(in srgb, var(--ai-accent) 7%, var(--bg-primary));
+  --shadow-composer-focus: var(--composer-shadow-focus);
   --font-ui: var(--font-sans);
   --font-code: var(--font-mono);
-  /* Explicit px type scale: the 13px document root is tuned for spacing, so rem sizes would shrink. */
+  /* The 13px document root would shrink rem-based Tailwind scales; pin spacing and radii to px like zuri-agent. */
+  --spacing: 4px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+  /* Explicit px type scale for the same reason. */
   --text-xs: 11px;
   --text-xs--line-height: 1.5;
   --text-sm: 13px;
@@ -88,10 +98,28 @@
     transform: none;
   }
 }
+/* Landing prompt chips rise in with a short stagger. */
+@utility suggestion-in {
+  animation: suggestion-in 280ms var(--ease-standard) calc(var(--i, 0) * 60ms) both;
+}
+@keyframes suggestion-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .shimmer {
+  .shimmer,
+  .suggestion-in {
     animation: none;
   }
+}
+
+/* One gradient across header, transcript and dock, with a cool glow rising from the bottom. */
+@utility app-surface {
+  background:
+    radial-gradient(120% 55% at 50% 100%, var(--app-glow), transparent 70%),
+    var(--app-bg);
 }
 
 /* In-chat find: matches painted through the CSS Custom Highlight API. */

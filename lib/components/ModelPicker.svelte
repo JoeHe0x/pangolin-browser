@@ -2,6 +2,7 @@
   import { t } from '../i18n.svelte';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { buttonVariants } from '@/lib/components/ui/button/button.svelte';
+  import { cn } from '@/lib/utils.js';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import type { Effort, ModelOption } from '../protocol';
 
@@ -34,10 +35,10 @@
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
-    class={buttonVariants({ variant: 'ghost' }) + ' min-w-0 rounded-full text-muted-foreground'}
+    class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 rounded-full px-2 text-xs text-muted-foreground')}
     aria-label={t('Model')}
   >
-    <Sparkles class="text-ai" />
+    <Sparkles class="size-3.5 text-ai" />
     <span class="truncate">{label}</span>
   </DropdownMenu.Trigger>
 
@@ -70,7 +71,7 @@
 {#if effective && effective.efforts.length > 0}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger
-      class={buttonVariants({ variant: 'secondary' }) + ' shrink-0 rounded-full ' + (effort ? 'text-foreground' : 'text-muted-foreground')}
+      class={cn(buttonVariants({ variant: 'secondary', size: 'xs' }), 'shrink-0 rounded-full px-2 text-xs', effort ? 'text-foreground' : 'text-muted-foreground')}
       aria-label={t('Effort')}
     >
       {effort ? t(effortNames[effort]) : t('Effort')}
