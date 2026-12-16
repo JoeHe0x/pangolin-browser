@@ -166,6 +166,11 @@ function browserServer(runId, signal) {
   });
 }
 
+const MAX_TOOL_TEXT = 4000; // a Native Messaging reply to Chrome is capped at 1 MB; a tool call is only shown, not replayed
+const clip = (text) => (text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}…` : text);
+const toolResultText = (content) =>
+  typeof content === 'string' ? content : (content ?? []).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
+
 const BROWSER_TOOLS = new Set(['get_page', 'screenshot', 'click', 'type', 'select', 'navigate']);
 
 /** Flatten a Claude session transcript into the entries the Side Panel draws. */
@@ -183,7 +188,7 @@ function toHistory(messages) {
         if (!item) continue;
         if (b.is_error) item.status = 'error';
         const parts = typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : (b.content ?? []);
-        item.detail = parts.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
+        item.detail = item.role === 'mcp' ? clip(toolResultText(b.content)) : parts.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
       }
       // What the user typed is the last text block; blocks before it are attachments and context.
       const shown = blocks.filter((b) => b.type === 'text' || b.type === 'image');
@@ -193,10 +198,12 @@ function toHistory(messages) {
       for (const b of blocks) {
         if (b.type === 'text' && b.text) items.push({ role: 'assistant', text: b.text });
         else if (b.type === 'thinking' && b.thinking) items.push({ role: 'thinking', text: b.thinking });
-        else if (b.type === 'tool_use' && b.name?.startsWith('mcp__browser__')) {
-          const name = b.name.slice('mcp__browser__'.length);
-          if (!BROWSER_TOOLS.has(name)) continue;
-          const item = { role: 'tool', name, status: 'done' };
+        else if (b.type === 'tool_use') {
+          const browser = b.name?.startsWith('mcp__browser__') ? b.name.slice('mcp__browser__'.length) : null;
+          if (browser && !BROWSER_TOOLS.has(browser)) continue;
+          const item = browser
+            ? { role: 'tool', name: browser, status: 'done' }
+            : { role: 'mcp', name: b.name, status: 'done', input: clip(JSON.stringify(b.input ?? {}, null, 2)) };
           tools.set(b.id, item);
           items.push(item);
         }
@@ -246,6 +253,7 @@ async function runPrompt(req, attempt = 1) {
   const abort = new AbortController();
   runs.set(id, abort);
   let full = '';
+  const browserCalls = new Set(); // tool_use ids of the browser tools, whose results the panel already has
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
   try {
     const stream = query({
@@ -273,6 +281,17 @@ async function runPrompt(req, attempt = 1) {
     });
     for await (const m of stream) {
       if ((m.type === 'assistant' || m.type === 'user') && m.uuid && !m.parent_tool_use_id) lastUuid = m.uuid;
+      if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
+        // Tools the agent runs itself (MCP servers, built-ins). The browser tools already reach the panel as tool_request.
+        for (const b of m.message.content) {
+          if (b.type === 'tool_use' && !b.name.startsWith('mcp__browser__')) {
+            send({ type: 'tool_use', id, callId: b.id, name: b.name, input: clip(JSON.stringify(b.input ?? {}, null, 2)) });
+          } else if (b.type === 'tool_result' && !browserCalls.has(b.tool_use_id)) {
+            send({ type: 'tool_end', id, callId: b.tool_use_id, ok: !b.is_error, content: clip(toolResultText(b.content)) });
+          }
+          if (b.type === 'tool_use' && b.name.startsWith('mcp__browser__')) browserCalls.add(b.id);
+        }
+      }
       if (m.type === 'system' && m.subtype === 'init') {
         send({ type: 'session', id, sessionId: m.session_id, model: m.model });
       } else if (m.type === 'stream_event') {

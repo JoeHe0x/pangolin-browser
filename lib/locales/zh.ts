@@ -32,6 +32,9 @@ const zh: Record<string, string> = {
   'Type text': '输入文字',
   'Choose option': '选择选项',
   'Open page': '打开页面',
+  Input: '输入',
+  Result: '结果',
+  Error: '错误',
   // composer
   'Waiting for the host…': '等待本地 host…',
   'Queue a message to run next…': '加入队列，稍后运行…',

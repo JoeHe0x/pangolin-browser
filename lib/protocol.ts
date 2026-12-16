@@ -18,7 +18,9 @@ export type HistoryItem =
   | { role: 'user'; text: string; parentUuid?: string; extras?: number }
   | { role: 'assistant'; text: string }
   | { role: 'thinking'; text: string }
-  | { role: 'tool'; name: ToolName; status: 'done' | 'error'; detail?: string };
+  | { role: 'tool'; name: ToolName; status: 'done' | 'error'; detail?: string }
+  /** A tool the agent ran itself (an MCP server's, a built-in): `name` is the full tool name. */
+  | { role: 'mcp'; name: string; status: 'done' | 'error'; input?: string; detail?: string };
 
 export type PromptImage = { mimeType: string; data: string };
 /** A slash command the local Claude Code offers (skills, built-ins). */
@@ -54,6 +56,8 @@ export type HostMessage =
   | { type: 'forked'; from: string; sessionId: string; error?: string }
   | { type: 'delta'; id: string; text: string }
   | { type: 'thinking'; id: string; text: string }
+  | { type: 'tool_use'; id: string; callId: string; name: string; input?: string }
+  | { type: 'tool_end'; id: string; callId: string; ok: boolean; content: string }
   | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }

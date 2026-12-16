@@ -3,6 +3,7 @@
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
   import type { ChatMessage } from '../host.svelte';
   import type { Turn } from '../turns';
+  import McpCall from './McpCall.svelte';
   import AssistantMessage from './AssistantMessage.svelte';
   import Thinking from './Thinking.svelte';
   import ToolCall from './ToolCall.svelte';
@@ -12,7 +13,7 @@
   let { turn, onedit, onretry }: { turn: Turn; onedit?: (text: string) => void; onretry?: () => void } = $props();
 
   // One row component per transcript item kind; each takes the item as its only prop.
-  const rows = { user: UserMessage, assistant: AssistantMessage, thinking: Thinking, tool: ToolCall };
+  const rows = { user: UserMessage, assistant: AssistantMessage, thinking: Thinking, tool: ToolCall, mcp: McpCall };
 
   let expanded = $state(false);
   // A settled turn keeps only the replies; thinking and tool steps fold under the status line.

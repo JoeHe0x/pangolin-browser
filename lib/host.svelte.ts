@@ -12,7 +12,9 @@ export type AssistantItem = { role: 'assistant'; text: string };
 /** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
 export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
 export type ToolItem = { role: 'tool'; name: ToolName; status: 'running' | 'done' | 'error'; args?: ToolArgs; detail?: string };
-export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem;
+/** A tool the agent ran itself, such as an MCP server's. `callId` pairs the result with the call. */
+export type McpItem = { role: 'mcp'; callId?: string; name: string; status: 'running' | 'done' | 'error'; input?: string; detail?: string };
+export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | McpItem;
 export type QueuedMessage = { text: string; element?: PickedElement; attachments: Attachment[] };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
@@ -128,6 +130,18 @@ export class HostConnection {
           const last = this.messages.at(-1);
           if (last?.role === 'thinking' && last.endedAt === undefined) last.text += msg.text;
           else this.messages.push({ role: 'thinking', text: msg.text, startedAt: Date.now() });
+          break;
+        }
+        case 'tool_use':
+          this.#endThinking();
+          this.messages.push({ role: 'mcp', callId: msg.callId, name: msg.name, status: 'running', input: msg.input });
+          break;
+        case 'tool_end': {
+          const call = this.messages.findLast((m) => m.role === 'mcp' && m.callId === msg.callId);
+          if (call?.role === 'mcp') {
+            call.status = msg.ok ? 'done' : 'error';
+            call.detail = msg.content;
+          }
           break;
         }
         case 'tool_request':
