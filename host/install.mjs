@@ -43,9 +43,12 @@ function register(root) {
 
   if (isMac) {
     // Chrome starts the host without the shell PATH, so point at the Node binary used for install.
+    // process.execPath resolves symlinks, which yields Homebrew's versioned Cellar path; use its stable bin symlink instead.
+    const cellar = process.execPath.match(/^(.*)\/Cellar\/[^/]+\/[^/]+\/bin\/node$/);
+    const nodePath = cellar ? `${cellar[1]}/bin/node` : process.execPath;
     writeFileSync(
       launcherPath,
-      `#!/bin/sh\nexec ${shQuote(process.execPath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
+      `#!/bin/sh\nexec ${shQuote(nodePath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
     );
     chmodSync(launcherPath, 0o755);
     mkdirSync(macManifestDir, { recursive: true });
