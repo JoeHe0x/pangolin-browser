@@ -139,7 +139,7 @@
         <DropdownMenu.Item class="gap-2 py-1.5" onSelect={() => oncommand(command.name)} title={command.description}>
           <Sparkles class="text-muted-foreground" />
           <span class="min-w-0 flex-1 truncate">/{command.name}</span>
-          {#if command.argumentHint}<span class="shrink-0 text-xs text-muted-foreground">{command.argumentHint}</span>{/if}
+          {#if command.argumentHint}<span class="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{command.argumentHint}</span>{/if}
         </DropdownMenu.Item>
       {/each}
       {#if commands.length > 3}

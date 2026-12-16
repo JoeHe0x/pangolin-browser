@@ -7,6 +7,11 @@
 @import "tw-animate-css";
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* bits-ui state attributes are `data-state`; map shadcn-svelte's data-* class variants to them. */
+@custom-variant data-open (&[data-state="open"]);
+@custom-variant data-closed (&[data-state="closed"]);
+@custom-variant data-checked (&[data-state="checked"]);
+@custom-variant data-unchecked (&[data-state="unchecked"]);
 @source "../../entrypoints";
 @source "../components";
 @source "../../node_modules/svelte-streamdown/**/*";

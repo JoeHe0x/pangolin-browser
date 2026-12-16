@@ -3,6 +3,7 @@
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import SquareDashedMousePointer from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import Square from '@lucide/svelte/icons/square';
+  import FileText from '@lucide/svelte/icons/file-text';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
@@ -11,6 +12,7 @@
   import type { PageTab } from '../host.svelte';
   import type { CommandInfo } from '../protocol';
   import { isReadableUrl } from '../page-tools';
+  import * as AttachmentUI from '@/lib/components/ui/attachment';
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
   import * as InputGroup from '@/lib/components/ui/input-group';
@@ -57,6 +59,7 @@
 
   let draft = $state('');
   let attachments = $state<Attachment[]>([]);
+  let pendingAttachments = 0;
   let attachError = $state<string | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -153,7 +156,7 @@
     const rest = draft.slice(caret);
     if (token.kind === 'command') {
       if (item.key === 'new') {
-        draft = '';
+        reset();
         onnew();
       } else draft = `/${item.key} ${rest}`;
     } else {
@@ -177,17 +180,27 @@
     });
   }
 
+  /** Empty the draft and attachments; the panel header's New chat calls this too. */
+  export function reset() {
+    draft = '';
+    attachments = [];
+    attachError = null;
+  }
+
   // --- attachments ---
   async function add(pending: Promise<Attachment>) {
     attachError = null;
-    if (attachments.length >= MAX_ATTACHMENTS) {
+    if (attachments.length + pendingAttachments >= MAX_ATTACHMENTS) {
       attachError = t('At most {max} attachments per message.', { max: MAX_ATTACHMENTS });
       return;
     }
+    pendingAttachments += 1;
     try {
       attachments.push(await pending);
     } catch (err) {
       attachError = err instanceof Error ? err.message : String(err);
+    } finally {
+      pendingAttachments -= 1;
     }
   }
 
@@ -197,11 +210,6 @@
 
   function removeAttachment(id: string) {
     attachments = attachments.filter((x) => x.id !== id);
-  }
-
-  function fileLabel(name: string) {
-    const dot = name.lastIndexOf('.');
-    return (dot > 0 ? name.slice(dot + 1) : 'file').toUpperCase().slice(0, 5);
   }
 
   function formatSize(bytes: number) {
@@ -258,9 +266,7 @@
       attachError = t('Images cannot be sent with a / command.');
       return;
     }
-    draft = '';
-    attachments = [];
-    attachError = null;
+    reset();
     if (text === '/new') return onnew();
     onsend(text, sent);
   }
@@ -331,39 +337,29 @@
       </Badge>
     {/if}
     {#if otherAttachments.length > 0}
-      <div class="flex flex-wrap items-start gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         {#each otherAttachments as a (a.id)}
-          {#if a.kind === 'image'}
-            <div class="relative size-13 shrink-0 overflow-hidden rounded-sm border border-border bg-card" title={a.name}>
-              <img class="size-full object-cover" src={a.preview} alt={a.name} />
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                class="absolute top-0.5 right-0.5 size-4.5 rounded-full border border-border bg-card p-0 text-muted-foreground"
-                aria-label={t('Remove {name}', { name: a.name })}
-                onclick={() => removeAttachment(a.id)}
-              >
-                <X class="size-2.5" />
-              </Button>
-            </div>
-          {:else}
-            <div class="flex h-13 w-42 max-w-full min-w-0 items-stretch overflow-hidden rounded-sm border border-border bg-card" title={a.name}>
-              <span class="grid w-11 shrink-0 place-items-center bg-muted text-xs font-semibold tracking-wide text-muted-foreground" aria-hidden="true">{fileLabel(a.name)}</span>
-              <span class="flex min-w-0 flex-1 flex-col justify-center px-2">
-                <span class="truncate text-xs leading-snug font-medium">{a.name}</span>
-                <span class="truncate text-xs leading-snug text-muted-foreground">{formatSize(a.size)}</span>
-              </span>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                class="mr-1 shrink-0 self-center rounded-full text-muted-foreground"
-                aria-label={t('Remove {name}', { name: a.name })}
-                onclick={() => removeAttachment(a.id)}
-              >
+          <AttachmentUI.Root
+            size="xs"
+            class="max-w-44 min-w-0 border-border"
+            title={a.kind === 'file' ? `${a.name} · ${formatSize(a.size)}` : a.name}
+          >
+            {#if a.kind === 'image'}
+              <AttachmentUI.Media variant="image">
+                <img src={a.preview} alt={a.name} />
+              </AttachmentUI.Media>
+            {:else}
+              <AttachmentUI.Media><FileText /></AttachmentUI.Media>
+            {/if}
+            <AttachmentUI.Content>
+              <AttachmentUI.Title>{a.name}</AttachmentUI.Title>
+            </AttachmentUI.Content>
+            <AttachmentUI.Actions>
+              <AttachmentUI.Action aria-label={t('Remove {name}', { name: a.name })} onclick={() => removeAttachment(a.id)}>
                 <X />
-              </Button>
-            </div>
-          {/if}
+              </AttachmentUI.Action>
+            </AttachmentUI.Actions>
+          </AttachmentUI.Root>
         {/each}
       </div>
     {/if}
@@ -396,9 +392,7 @@
         ondetach={(id) => (attachments = attachments.filter((x) => x.id !== id))}
         oncommand={useCommand}
         onnew={() => {
-          draft = '';
-          attachments = [];
-          attachError = null;
+          reset();
           onnew();
         }}
       />

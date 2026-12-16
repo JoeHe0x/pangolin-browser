@@ -6,6 +6,7 @@ import { arch, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { applyConfig, previewConfig, readConfig } from './config.mjs';
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
@@ -341,6 +342,24 @@ function handle(msg) {
   else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId);
   else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
   else if (msg.type === 'permission_reply') waiting.get(msg.requestId)?.(msg);
+  else if (msg.type === 'config_read') {
+    try {
+      send({ type: 'config', id: msg.id, snapshot: readConfig() });
+    } catch (err) {
+      send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not read configuration.' });
+    }
+  } else if (msg.type === 'config_write') {
+    try {
+      if (typeof msg.token === 'string') {
+        const snapshot = applyConfig(msg.change, msg.token);
+        send({ type: 'config', id: msg.id, snapshot, applied: true });
+      } else {
+        send({ type: 'config', id: msg.id, preview: previewConfig(msg.change) });
+      }
+    } catch (err) {
+      send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Configuration update failed.' });
+    }
+  }
 }
 
 let buffer = Buffer.alloc(0);

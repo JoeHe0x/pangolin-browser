@@ -130,7 +130,7 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 页面内容属于不可信输入。界面上标注哪些内容来自网页，确认卡片显示将要执行的具体操作。
 - 在 UI 里放开 Bash 或文件工具时，要有明确的风险提示。
 
-### 4.6 Skill 与 MCP 配置（P1，未实现）
+### 4.6 Skill 与 MCP 配置（P1，已实现）
 
 作用对象是**本地 Agent 的配置**，扩展不自建存储：
 
@@ -139,6 +139,7 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 手动添加 skill：选择目录或粘贴 `SKILL.md`。
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
 - 密钥类环境变量不回显，不写入日志。
+- 实现备注（2026-12-17）：host 的 `cwd` 是 `homedir()`，因此"项目级"指向 home（项目 `.mcp.json` 即 `~/.mcp.json`，项目 skill 目录与用户 skill 目录相同）。Claude Code 没有用户/本地 MCP 的停用标记，停用项保存在 `~/.claude.json` 的 `pangolinDisabledMcpServers`；项目级使用官方的 `enabledMcpjsonServers` / `disabledMcpjsonServers`。
 
 ### 4.7 会话（P1，已实现）
 
@@ -260,19 +261,22 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 | M1.5（已实现） | 迁移到 Svelte + Tailwind，套用旧 token；在 Chrome 中验证连接 | 侧边栏显示 host 已连接（状态点变绿），能收发消息 |
 | M2（已实现） | 进程内浏览器工具（`get_page`、`screenshot`）、权限确认通路 | Agent 能读取当前页并回答；未预批准的工具会弹确认卡片 |
 | M3（已实现） | 元素选取、模型选择、点击与输入工具、"本会话允许" | 选元素提问；有副作用操作需确认 |
-| M4（部分） | Skill 与 MCP 配置页、会话列表与恢复 | 不改文件即可添加 MCP 并被 Agent 使用 |
+| M4（已实现） | Skill 与 MCP 配置页、会话列表与恢复 | 不改文件即可添加 MCP 并被 Agent 使用 |
 | M5（已实现） | 诊断、国际化、安装器、打包 | 干净的 Windows 机器上可安装使用 |
 
-状态说明（2026-12-16）：
+状态说明（2026-12-17）：
 
-- M4：会话列表与恢复已实现（§4.7）；**Skill 与 MCP 配置页（§4.6）未做**。Agent 已能使用 Claude Code 里现有的 MCP 与
-  skill，对话中会显示它们的调用，但添加、编辑、停用仍需在 Claude Code 里完成。
+- M4：会话列表与恢复（§4.7）与 Skill 与 MCP 配置页（§4.6）已实现。配置页可列出、添加、编辑、删除、启用或停用
+  用户/项目/本地 MCP server 与 skill；写入前由 host 生成 diff 并经用户确认，密钥值不回显（编辑时留空保留原值，
+  diff 仅显示脱敏指纹）。已在 Chrome 中使用 360px 侧边栏宽度和临时 HOME 验证增删改、启停、粘贴与文件夹添加 skill、
+  取消与确认写入；项目级配置受 host `cwd = homedir()` 限制而指向 home。
 - M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
   安装流程在临时目录里按发布包完整走过一遍（解压、安装依赖、注册、按 Chrome 的方式启动 host、卸载），
   **尚未在没有 Node、没有登录 Claude 的干净 Windows 机器上验证**；扩展仍需手动"加载已解压的扩展程序"。
   macOS 已支持源码方式注册 host（`npm run host:install`，生成 `host/host.sh`），发布安装包仍只支持 Windows。
-- 在 Chrome 里端到端点过的范围以实际操作为准：上述标注依据代码与命令行验证，界面交互（会话切换、共享标签页
-  与错误页、队列、编辑重发、附件、元素选取预览、`+` / `@` / `/` 菜单、查找、主题与语言切换）还没有系统地在 Chrome 中走查。
+- 在 Chrome 里端到端点过的范围以实际操作为准：对话界面交互（会话切换、共享标签页与错误页、队列、编辑重发、附件、
+  元素选取预览、`+` / `@` / `/` 菜单、查找、主题与语言切换）已走查；配置页的界面验证使用扩展自带的
+  `sidepanel.html`（360px 宽）与临时 HOME，尚未在真实侧边栏窗口、Windows 安装包和干净机器上逐一复核。
 - 超出原里程碑、已实现的对话能力：回合视图与折叠、thinking 展示、发送队列、重试、编辑后重发（分叉会话）、
   附件、空页面建议、共享标签页（多标签与错误页标记）、`@` 引用标签页、`/` 命令与 skill、对话内查找、MCP 调用行、
   元素选取截图预览。

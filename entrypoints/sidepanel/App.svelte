@@ -1,11 +1,13 @@
 <script lang="ts">
   import { t } from '../../lib/i18n.svelte';
+  import Blocks from '@lucide/svelte/icons/blocks';
   import Plus from '@lucide/svelte/icons/plus';
   import { Button } from '@/lib/components/ui/button';
   import { onMount } from 'svelte';
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
   import Diagnostics from '../../lib/components/Diagnostics.svelte';
   import Composer from '../../lib/components/Composer.svelte';
+  import ConfigPage from '../../lib/components/ConfigPage.svelte';
   import ErrorNotice from '../../lib/components/ErrorNotice.svelte';
   import FindBar from '../../lib/components/FindBar.svelte';
   import ModelPicker from '../../lib/components/ModelPicker.svelte';
@@ -33,6 +35,8 @@
   });
   let finding = $state(false);
   let transcript = $state<HTMLElement | null>(null);
+  let composer = $state<ReturnType<typeof Composer> | null>(null);
+  let showConfig = $state(false);
 
   onMount(() => host.connect());
 
@@ -67,6 +71,9 @@
   }}
 />
 
+{#if showConfig}
+  <ConfigPage {host} onclose={() => (showConfig = false)} />
+{:else}
 <main class="app-surface flex h-screen flex-col font-ui">
   <header class="flex shrink-0 items-center justify-end gap-1 px-3.5 py-2.5">
     <SessionList
@@ -83,9 +90,22 @@
       aria-label={t('New chat')}
       title={t('New chat')}
       disabled={landing}
-      onclick={() => host.newChat()}
+      onclick={() => {
+        host.newChat();
+        composer?.reset();
+      }}
     >
       <Plus />
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon"
+      class="text-muted-foreground"
+      aria-label={t('Skills & MCP')}
+      title={t('Skills & MCP')}
+      onclick={() => (showConfig = true)}
+    >
+      <Blocks />
     </Button>
     <Diagnostics {host} />
   </header>
@@ -130,6 +150,7 @@
     {/if}
     <QueuedMessages queue={host.queue} onremove={(i) => host.removeQueued(i)} />
     <Composer
+      bind:this={composer}
       busy={host.busy}
       disabled={!ready}
       tab={host.tab}
@@ -160,3 +181,4 @@
     </Composer>
   </footer>
 </main>
+{/if}

@@ -3,7 +3,7 @@ import { contextBlocks, imageBlocks, type Attachment } from './attachments';
 import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, isErrorPageTab, isReadableUrl, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type ClientMessage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -61,6 +61,10 @@ export class HostConnection {
   queue = $state<QueuedMessage[]>([]);
 
   #port: chrome.runtime.Port | null = null;
+  #configPending = new Map<
+    string,
+    { resolve: (message: Extract<HostMessage, { type: 'config' }>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
   #sessionId: string | undefined;
   #activeId: string | null = null;
   #cancelled = false;
@@ -109,6 +113,15 @@ export class HostConnection {
         this.modelsError = msg.error ?? null;
         // A saved choice may no longer exist (model retired, different account).
         if (msg.models.length && this.model && !msg.models.some((m) => m.value === this.model)) this.setModel(null);
+        return;
+      }
+      if (msg.type === 'config') {
+        const pending = this.#configPending.get(msg.id);
+        if (!pending) return;
+        this.#configPending.delete(msg.id);
+        clearTimeout(pending.timer);
+        if (msg.error) pending.reject(new Error(msg.error));
+        else pending.resolve(msg);
         return;
       }
       if (msg.id !== this.#activeId) return; // late event from an obsolete run
@@ -166,7 +179,13 @@ export class HostConnection {
     port.onDisconnect.addListener(() => {
       this.status = 'disconnected';
       this.#finish('failed');
-      this.error = chrome.runtime.lastError?.message ?? t('Host disconnected');
+      const reason = new Error(chrome.runtime.lastError?.message ?? t('Host disconnected'));
+      for (const pending of this.#configPending.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(reason);
+      }
+      this.#configPending.clear();
+      this.error = reason.message;
     });
 
     return () => {
@@ -332,6 +351,43 @@ export class HostConnection {
       effort: this.effort ?? undefined,
     };
     this.#port.postMessage(msg);
+  }
+
+  /** Ask the host for the Claude Code skill/MCP configuration. */
+  readConfig(): Promise<ConfigSnapshot> {
+    return this.#configRequest({ type: 'config_read' }).then((msg) => {
+      if (!msg.snapshot) throw new Error(t('The host returned no configuration.'));
+      return msg.snapshot;
+    });
+  }
+
+  /** Ask for a diff preview; nothing is written until `applyConfig` is called with its token. */
+  previewConfig(change: ConfigChange): Promise<ConfigPreview> {
+    return this.#configRequest({ type: 'config_write', change }).then((msg) => {
+      if (!msg.preview) throw new Error(t('The host returned no preview.'));
+      return msg.preview;
+    });
+  }
+
+  /** Write a reviewed configuration change and return the refreshed snapshot. */
+  applyConfig(change: ConfigChange, token: string): Promise<ConfigSnapshot> {
+    return this.#configRequest({ type: 'config_write', change, token }).then((msg) => {
+      if (!msg.snapshot) throw new Error(t('The host did not return the updated configuration.'));
+      return msg.snapshot;
+    });
+  }
+
+  #configRequest(message: { type: 'config_read' } | { type: 'config_write'; change: ConfigChange; token?: string }): Promise<Extract<HostMessage, { type: 'config' }>> {
+    if (this.status !== 'ready' || !this.#port) return Promise.reject(new Error(t('The local host is not connected.')));
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#configPending.delete(id);
+        reject(new Error(t('The host did not respond.')));
+      }, 15_000);
+      this.#configPending.set(id, { resolve, reject, timer });
+      this.#port?.postMessage({ ...message, id } as ClientMessage);
+    });
   }
 
   cancel() {

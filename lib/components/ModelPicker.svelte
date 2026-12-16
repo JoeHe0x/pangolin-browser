@@ -35,7 +35,7 @@
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
-    class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 rounded-full px-2 text-xs text-muted-foreground')}
+    class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-xs text-muted-foreground')}
     aria-label={t('Model')}
   >
     <Sparkles class="size-3.5 text-ai" />

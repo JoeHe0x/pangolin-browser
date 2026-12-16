@@ -26,6 +26,57 @@ export type PromptImage = { mimeType: string; data: string };
 /** A slash command the local Claude Code offers (skills, built-ins). */
 export type CommandInfo = { name: string; description: string; argumentHint: string };
 
+export type ConfigScope = 'user' | 'project' | 'local';
+export type SkillScope = 'user' | 'project';
+export type McpTransport = 'stdio' | 'http' | 'sse';
+
+/** One env/header row. Secret values are never sent from the host: only `hasValue`; edits send `keep` to preserve them. */
+export type ConfigValueEntry = { key: string; value?: string; secret: boolean; hasValue?: boolean; keep?: boolean };
+
+export type McpServerEntry = {
+  name: string;
+  scope: ConfigScope;
+  transport: McpTransport;
+  command?: string;
+  args?: string[];
+  env?: ConfigValueEntry[];
+  url?: string;
+  headers?: ConfigValueEntry[];
+  enabled: boolean;
+};
+
+export type SkillEntry = { name: string; scope: SkillScope; description: string; enabled: boolean };
+export type ConfigSnapshot = { mcp: McpServerEntry[]; skills: SkillEntry[] };
+
+export type DiffLine = { type: 'same' | 'add' | 'del'; text: string };
+export type ConfigDiffFile = {
+  path: string;
+  kind: 'added' | 'modified' | 'deleted' | 'binary';
+  hunks: DiffLine[][];
+  note?: string;
+};
+export type ConfigPreview = { token: string; files: ConfigDiffFile[] };
+
+export type McpServerInput = {
+  name: string;
+  scope: ConfigScope;
+  transport: McpTransport;
+  command?: string;
+  args?: string[];
+  env?: ConfigValueEntry[];
+  url?: string;
+  headers?: ConfigValueEntry[];
+  enabled?: boolean;
+};
+
+export type ConfigChange =
+  | { kind: 'mcp_upsert'; original?: { name: string; scope: ConfigScope }; server: McpServerInput }
+  | { kind: 'mcp_toggle'; name: string; scope: ConfigScope; enabled: boolean }
+  | { kind: 'mcp_delete'; name: string; scope: ConfigScope }
+  | { kind: 'skill_toggle'; name: string; scope: SkillScope; enabled: boolean }
+  | { kind: 'skill_add'; scope: SkillScope; name: string; files: { path: string; contentBase64: string }[] }
+  | { kind: 'skill_delete'; name: string; scope: SkillScope };
+
 /** What the host can tell about itself and the local Claude Code; nothing that identifies the account. */
 export type HostInfo = {
   node: string;
@@ -45,7 +96,10 @@ export type ClientMessage =
   | { type: 'cancel'; id: string }
   | { type: 'tool_result'; callId: string; ok: true; content: ToolContent[] }
   | { type: 'tool_result'; callId: string; ok: false; error: string }
-  | { type: 'permission_reply'; requestId: string; allow: boolean };
+  | { type: 'permission_reply'; requestId: string; allow: boolean }
+  | { type: 'config_read'; id: string }
+  /** Without `token` this asks for a diff preview; with it, applies the reviewed plan. */
+  | { type: 'config_write'; id: string; change: ConfigChange; token?: string };
 
 export type HostMessage =
   | { type: 'ready'; version: string }
@@ -62,4 +116,5 @@ export type HostMessage =
   | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
-  | { type: 'error'; id: string; message: string };
+  | { type: 'error'; id: string; message: string }
+  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; applied?: boolean; error?: string };

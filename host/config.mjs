@@ -1,0 +1,945 @@
+// Reads and writes Claude Code's own skill and MCP configuration files for the Side Panel.
+// Every write is planned first so the panel can show a diff; secrets are never returned or logged.
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve, sep } from 'node:path';
+
+// The agent runs with cwd = homedir() (host/host.mjs), so that is the project whose config it loads.
+const projectDir = () => homedir();
+const claudeJsonPath = () => join(homedir(), '.claude.json');
+const userSettingsPath = () => join(homedir(), '.claude', 'settings.json');
+const localSettingsPath = () => join(projectDir(), '.claude', 'settings.local.json');
+const projectMcpPath = () => join(projectDir(), '.mcp.json');
+const userSkillsDir = () => join(homedir(), '.claude', 'skills');
+const projectSkillsDir = () => join(projectDir(), '.claude', 'skills');
+
+const MAX_SKILL_BYTES = 512_000;
+const MAX_SKILL_FILES = 100;
+const MAX_DIFF_LINES = 400;
+
+const SECRET_KEY = /(api[-_]?key|access[-_]?key|private[-_]?key|secret|token|password|passwd|credential|authorization|auth|cookie|bearer)/i;
+function isSecretKey(key) {
+  return typeof key === 'string' && (SECRET_KEY.test(key) || /(^|[-_])key($|[-_])/i.test(key) || /key$/i.test(key));
+}
+
+function label(path) {
+  const home = homedir();
+  if (path === home) return '~';
+  if (path.startsWith(home + sep)) return '~/' + path.slice(home.length + 1).split(sep).join('/');
+  return path.split(sep).join('/');
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readText(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw new Error(`Could not read ${label(path)}.`);
+  }
+}
+
+function parseJsonText(path, text, empty) {
+  if (text === null || text.trim() === '') return empty;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label(path)} is not valid JSON. Fix it manually and try again.`);
+  }
+}
+
+function jsonOnDisk(path, empty = {}) {
+  const text = readText(path);
+  const data = parseJsonText(path, text, empty);
+  return isPlainObject(data) ? data : empty;
+}
+
+/** Replace secret values with a short fingerprint so a diff can show a change without echoing the value. */
+function redactSecrets(value) {
+  if (Array.isArray(value)) return value.map(redactSecrets);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if (isSecretKey(key) && typeof item === 'string') {
+        const print = createHash('sha256').update(item).digest('hex').slice(0, 6);
+        return [key, item ? `•••••• (${print})` : ''];
+      }
+      return [key, redactSecrets(item)];
+    }),
+  );
+}
+
+function snapshotEnv(map) {
+  if (!isPlainObject(map)) return [];
+  return Object.entries(map).map(([key, value]) => {
+    const text = typeof value === 'string' ? value : String(value ?? '');
+    if (isSecretKey(key)) return { key, secret: true, hasValue: text.length > 0 };
+    return { key, secret: false, value: text };
+  });
+}
+
+function transportOf(config) {
+  if (config.url !== undefined || config.type === 'http' || config.type === 'sse' || config.type === 'ws') {
+    return config.type === 'sse' ? 'sse' : 'http';
+  }
+  return 'stdio';
+}
+
+function snapshotServer(name, scope, config, enabled) {
+  if (!isPlainObject(config)) return null;
+  const transport = transportOf(config);
+  const entry = { name, scope, transport, enabled: Boolean(enabled) };
+  if (transport === 'stdio') {
+    entry.command = typeof config.command === 'string' ? config.command : '';
+    if (Array.isArray(config.args)) entry.args = config.args.filter((a) => typeof a === 'string');
+    entry.env = snapshotEnv(config.env);
+  } else {
+    entry.url = typeof config.url === 'string' ? config.url : '';
+    entry.headers = snapshotEnv(config.headers);
+  }
+  return entry;
+}
+
+// --- skills ---
+function parseFrontmatter(text) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!match) return null;
+  const lines = match[1].split(/\r?\n/);
+  const fields = {};
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const [, key, raw] = m;
+    let value = raw.trim();
+    if (/^[>|][-+]?$/.test(value)) {
+      const block = [];
+      while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) {
+        i += 1;
+        block.push(lines[i].trim());
+      }
+      value = value.startsWith('|') ? block.join('\n') : block.join(' ');
+    } else if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.slice(1, -1);
+    }
+    fields[key] = value;
+  }
+  return fields;
+}
+
+function readSkills(scope, dir) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    const skillDir = join(dir, entry.name);
+    const skillFile = join(skillDir, 'SKILL.md');
+    if (!existsSync(skillFile)) continue;
+    try {
+      const fm = parseFrontmatter(readFileSync(skillFile, 'utf8')) ?? {};
+      out.push({ name: entry.name, scope, dir: skillDir, description: fm.description ?? '' });
+    } catch {
+      // Unreadable skill folder; skip rather than blocking the whole page.
+    }
+  }
+  return out;
+}
+
+function effectiveSkillOverrides() {
+  const merged = {};
+  const seen = new Set();
+  for (const path of [userSettingsPath(), join(projectDir(), '.claude', 'settings.json'), localSettingsPath()]) {
+    const key = resolve(path);
+    if (seen.has(key) || !existsSync(path)) continue;
+    seen.add(key);
+    const data = jsonOnDisk(path);
+    if (isPlainObject(data.skillOverrides)) Object.assign(merged, data.skillOverrides);
+  }
+  return merged;
+}
+
+// --- snapshot ---
+export function readConfig() {
+  const claude = jsonOnDisk(claudeJsonPath());
+  const project = isPlainObject(claude.projects?.[projectDir()]) ? claude.projects[projectDir()] : {};
+  const projectMcp = jsonOnDisk(projectMcpPath());
+  const overrides = effectiveSkillOverrides();
+
+  const disabledUser = isPlainObject(claude.pangolinDisabledMcpServers) ? claude.pangolinDisabledMcpServers : {};
+  const disabledLocal = isPlainObject(project.pangolinDisabledMcpServers) ? project.pangolinDisabledMcpServers : {};
+  const projectDisabled = new Set(Array.isArray(project.disabledMcpjsonServers) ? project.disabledMcpjsonServers : []);
+  const projectEnabled = new Set(Array.isArray(project.enabledMcpjsonServers) ? project.enabledMcpjsonServers : []);
+  const projectAll = project.enableAllProjectMcpServers === true;
+
+  const mcp = [];
+  const addScope = (scope, active, disabled, enabledOf) => {
+    if (isPlainObject(active)) {
+      for (const [name, config] of Object.entries(active)) {
+        const entry = snapshotServer(name, scope, config, enabledOf(name));
+        if (entry) mcp.push(entry);
+      }
+    }
+    if (isPlainObject(disabled)) {
+      for (const [name, config] of Object.entries(disabled)) {
+        if (isPlainObject(active) && Object.hasOwn(active, name)) continue;
+        const entry = snapshotServer(name, scope, config, false);
+        if (entry) mcp.push(entry);
+      }
+    }
+  };
+  addScope('user', claude.mcpServers, disabledUser, () => true);
+  addScope('local', project.mcpServers, disabledLocal, () => true);
+  addScope('project', projectMcp.mcpServers, null, (name) => !projectDisabled.has(name) && (projectAll || projectEnabled.has(name)));
+
+  const skills = [];
+  const userSkills = readSkills('user', userSkillsDir());
+  skills.push(...userSkills.map((s) => ({ name: s.name, scope: s.scope, description: s.description, enabled: overrides[s.name] !== 'off' })));
+  const projectSkillsPath = projectSkillsDir();
+  if (resolve(projectSkillsPath) !== resolve(userSkillsDir())) {
+    skills.push(
+      ...readSkills('project', projectSkillsPath).map((s) => ({
+        name: s.name,
+        scope: s.scope,
+        description: s.description,
+        enabled: overrides[s.name] !== 'off',
+      })),
+    );
+  }
+  skills.sort((a, b) => a.name.localeCompare(b.name));
+
+  return { mcp, skills };
+}
+
+// --- writing plan ---
+function loadJsonFile(state, path) {
+  if (state.has(path)) return state.get(path);
+  const beforeText = readText(path);
+  const data = parseJsonText(path, beforeText, {});
+  const entry = { path, kind: 'json', beforeText, data: isPlainObject(data) ? data : {} };
+  state.set(path, entry);
+  return entry;
+}
+
+function loadTextFile(state, path) {
+  if (state.has(path)) return state.get(path);
+  const beforeText = readText(path);
+  const entry = { path, kind: 'text', beforeText };
+  state.set(path, entry);
+  return entry;
+}
+
+function ensureObject(parent, key) {
+  if (!isPlainObject(parent[key])) parent[key] = {};
+  return parent[key];
+}
+
+function ensureProject(claude) {
+  const projects = ensureObject(claude, 'projects');
+  if (!isPlainObject(projects[projectDir()])) projects[projectDir()] = {};
+  return projects[projectDir()];
+}
+
+function claudeFile(state, touch = true) {
+  const file = loadJsonFile(state, claudeJsonPath());
+  if (touch) file.touched = true;
+  return file;
+}
+
+function mcpFileForScope(state, scope, create) {
+  if (scope === 'project') {
+    const file = loadJsonFile(state, projectMcpPath());
+    if (create) {
+      file.touched = true;
+      ensureObject(file.data, 'mcpServers');
+    }
+    return { file, map: isPlainObject(file.data.mcpServers) ? file.data.mcpServers : null };
+  }
+  if (!create && !existsSync(claudeJsonPath())) return { file: null, map: null };
+  const file = claudeFile(state, create);
+  if (scope === 'user') {
+    if (create) {
+      file.touched = true;
+      ensureObject(file.data, 'mcpServers');
+    }
+    return { file, map: isPlainObject(file.data.mcpServers) ? file.data.mcpServers : null };
+  }
+  const project = create ? ensureProject(file.data) : file.data.projects?.[projectDir()];
+  if (create) {
+    file.touched = true;
+    ensureObject(project, 'mcpServers');
+  }
+  return { file, map: isPlainObject(project?.mcpServers) ? project.mcpServers : null };
+}
+
+function disabledMapForScope(state, scope, create) {
+  if (scope === 'project') return { file: null, map: null };
+  const file = create ? claudeFile(state, true) : loadJsonFile(state, claudeJsonPath());
+  let holder;
+  if (scope === 'user') holder = file.data;
+  else holder = create ? ensureProject(file.data) : file.data.projects?.[projectDir()];
+  if (create) {
+    file.touched = true;
+    ensureObject(holder, 'pangolinDisabledMcpServers');
+  }
+  return { file, map: isPlainObject(holder?.pangolinDisabledMcpServers) ? holder.pangolinDisabledMcpServers : null };
+}
+
+function validName(name) {
+  return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name);
+}
+
+function validScope(scope) {
+  return scope === 'user' || scope === 'project' || scope === 'local';
+}
+
+function validateEntries(entries, kind) {
+  if (entries === undefined) return [];
+  if (!Array.isArray(entries)) throw new Error(`${kind} must be a list.`);
+  if (entries.length > 100) throw new Error(`Too many ${kind.toLowerCase()} entries.`);
+  return entries.map((entry) => {
+    if (!isPlainObject(entry) || typeof entry.key !== 'string' || !entry.key.trim()) throw new Error('Every entry needs a key.');
+    const key = entry.key.trim();
+    if (kind === 'Environment') {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`Invalid environment variable name: ${key}`);
+    } else if (/[\r\n:]/.test(key)) {
+      throw new Error('Header names cannot contain colons or newlines.');
+    }
+    if (entry.value !== undefined && typeof entry.value !== 'string') throw new Error(`Value for ${key} must be text.`);
+    return { key, value: entry.value, keep: entry.keep === true };
+  });
+}
+
+function resolveEntries(entries, existing, kind) {
+  const out = {};
+  const existingMap = isPlainObject(existing) ? existing : {};
+  const seen = new Set();
+  for (const entry of entries) {
+    if (seen.has(entry.key)) throw new Error(`Duplicate ${kind.toLowerCase()} entry: ${entry.key}`);
+    seen.add(entry.key);
+    if (entry.keep) {
+      if (!Object.hasOwn(existingMap, entry.key)) throw new Error(`The saved value for ${entry.key} is no longer available. Enter it again.`);
+      out[entry.key] = String(existingMap[entry.key] ?? '');
+    } else {
+      out[entry.key] = entry.value ?? '';
+    }
+  }
+  return out;
+}
+
+function buildServerConfig(input, existingRaw) {
+  const base = isPlainObject(existingRaw) ? { ...existingRaw } : {};
+  for (const key of ['type', 'command', 'args', 'env', 'url', 'headers']) delete base[key];
+  if (input.transport === 'stdio') {
+    if (typeof input.command !== 'string' || !input.command.trim()) throw new Error('A command is required for a standard MCP server.');
+    const args = Array.isArray(input.args) ? input.args : [];
+    if (args.length > 100 || args.some((a) => typeof a !== 'string' || a.length > 4000)) throw new Error('Arguments must be short text values.');
+    const env = resolveEntries(validateEntries(input.env, 'Environment'), existingRaw?.env, 'Environment');
+    base.type = 'stdio';
+    base.command = input.command.trim();
+    if (args.length) base.args = args;
+    if (Object.keys(env).length) base.env = env;
+  } else {
+    let url;
+    try {
+      url = new URL(String(input.url ?? ''));
+    } catch {
+      throw new Error('Enter a valid http(s) URL.');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Enter a valid http(s) URL.');
+    if (String(input.url).length > 2048) throw new Error('URL is too long.');
+    const headers = resolveEntries(validateEntries(input.headers, 'Header'), existingRaw?.headers, 'Header');
+    base.type = input.transport;
+    base.url = String(input.url);
+    if (Object.keys(headers).length) base.headers = headers;
+  }
+  return base;
+}
+
+function setList(holder, key, values) {
+  const unique = [...new Set(values)];
+  if (unique.length) holder[key] = unique;
+  else delete holder[key];
+}
+
+function removeApproval(file, name) {
+  const project = ensureProject(file.data);
+  const enabled = Array.isArray(project.enabledMcpjsonServers) ? project.enabledMcpjsonServers : [];
+  const disabled = Array.isArray(project.disabledMcpjsonServers) ? project.disabledMcpjsonServers : [];
+  if (enabled.includes(name)) setList(project, 'enabledMcpjsonServers', enabled.filter((n) => n !== name));
+  if (disabled.includes(name)) setList(project, 'disabledMcpjsonServers', disabled.filter((n) => n !== name));
+}
+
+function setProjectEnabled(file, name, enabled) {
+  const project = ensureProject(file.data);
+  const currentEnabled = Array.isArray(project.enabledMcpjsonServers) ? project.enabledMcpjsonServers : [];
+  const currentDisabled = Array.isArray(project.disabledMcpjsonServers) ? project.disabledMcpjsonServers : [];
+  if (enabled) {
+    if (currentDisabled.includes(name)) setList(project, 'disabledMcpjsonServers', currentDisabled.filter((n) => n !== name));
+    if (!currentEnabled.includes(name)) setList(project, 'enabledMcpjsonServers', [...currentEnabled, name]);
+  } else {
+    if (currentEnabled.includes(name)) setList(project, 'enabledMcpjsonServers', currentEnabled.filter((n) => n !== name));
+    if (!currentDisabled.includes(name)) setList(project, 'disabledMcpjsonServers', [...currentDisabled, name]);
+  }
+  file.touched = true;
+}
+
+function planMcpUpsert(state, change) {
+  const input = change.server;
+  if (!isPlainObject(input)) throw new Error('Missing server details.');
+  if (!validScope(input.scope)) throw new Error('Unknown MCP scope.');
+  if (!validName(input.name)) throw new Error('Server names may contain letters, numbers, underscores and hyphens (max 64).');
+  if (!['stdio', 'http', 'sse'].includes(input.transport)) throw new Error('Unknown transport.');
+  const original = change.original;
+  if (original !== undefined && (!validName(original.name) || !validScope(original.scope))) throw new Error('Invalid original server.');
+
+  let existingRaw;
+  let originalFound = false;
+  if (original) {
+    const active = mcpFileForScope(state, original.scope, false);
+    if (active.map && Object.hasOwn(active.map, original.name)) {
+      existingRaw = active.map[original.name];
+      originalFound = true;
+    } else {
+      const disabled = disabledMapForScope(state, original.scope, false);
+      if (disabled.map && Object.hasOwn(disabled.map, original.name)) {
+        existingRaw = disabled.map[original.name];
+        originalFound = true;
+      }
+    }
+    if (!originalFound) throw new Error(`MCP server "${original.name}" no longer exists.`);
+  }
+
+  const config = buildServerConfig(input, existingRaw);
+  const sameTarget = Boolean(original && original.name === input.name && original.scope === input.scope);
+
+  const activeNow = mcpFileForScope(state, input.scope, false);
+  const disabledNow = disabledMapForScope(state, input.scope, false);
+  const existingDisabled = Boolean(disabledNow.map && Object.hasOwn(disabledNow.map, input.name));
+  // A disabled user/local server stays disabled while edited; new servers default to enabled.
+  const enabled = input.enabled !== undefined ? input.enabled !== false : !existingDisabled;
+
+  // Refuse to overwrite a different server.
+  if (!sameTarget) {
+    const exists =
+      (activeNow.map && Object.hasOwn(activeNow.map, input.name)) ||
+      (disabledNow.map && Object.hasOwn(disabledNow.map, input.name));
+    if (exists) throw new Error(`An MCP server named "${input.name}" already exists in that scope.`);
+  }
+
+  if (original && !sameTarget) {
+    if (activeNow.map && Object.hasOwn(activeNow.map, original.name) && original.scope === input.scope) {
+      delete activeNow.map[original.name];
+      if (activeNow.file) activeNow.file.touched = true;
+    }
+    const oldActive = mcpFileForScope(state, original.scope, false);
+    if (oldActive.map && Object.hasOwn(oldActive.map, original.name)) {
+      delete oldActive.map[original.name];
+      if (oldActive.file) oldActive.file.touched = true;
+    }
+    const oldDisabled = disabledMapForScope(state, original.scope, false);
+    if (oldDisabled.map && Object.hasOwn(oldDisabled.map, original.name)) {
+      delete oldDisabled.map[original.name];
+      if (oldDisabled.file) oldDisabled.file.touched = true;
+    }
+    if (original.scope === 'project') {
+      const cf = claudeFile(state, true);
+      removeApproval(cf, original.name);
+    }
+  }
+
+  if (input.scope === 'project') {
+    const targetActive = mcpFileForScope(state, 'project', true);
+    targetActive.file.touched = true;
+    targetActive.map[input.name] = config;
+    const cf = claudeFile(state, true);
+    setProjectEnabled(cf, input.name, enabled);
+    return;
+  }
+
+  if (enabled) {
+    if (disabledNow.map && Object.hasOwn(disabledNow.map, input.name)) {
+      delete disabledNow.map[input.name];
+      if (disabledNow.file) disabledNow.file.touched = true;
+    }
+    const targetActive = mcpFileForScope(state, input.scope, true);
+    targetActive.file.touched = true;
+    targetActive.map[input.name] = config;
+  } else {
+    if (activeNow.map && Object.hasOwn(activeNow.map, input.name)) {
+      delete activeNow.map[input.name];
+      if (activeNow.file) activeNow.file.touched = true;
+    }
+    const targetDisabled = disabledMapForScope(state, input.scope, true);
+    targetDisabled.map[input.name] = config;
+    targetDisabled.file.touched = true;
+  }
+}
+
+function planMcpToggle(state, change) {
+  const { name, scope, enabled } = change;
+  if (!validName(name) || !validScope(scope)) throw new Error('Invalid server.');
+  if (scope === 'project') {
+    const active = mcpFileForScope(state, 'project', false);
+    if (!active.map || !Object.hasOwn(active.map, name)) throw new Error(`MCP server "${name}" no longer exists.`);
+    const cf = claudeFile(state, true);
+    setProjectEnabled(cf, name, enabled);
+    return;
+  }
+  const active = mcpFileForScope(state, scope, false);
+  const disabled = disabledMapForScope(state, scope, false);
+  if (enabled) {
+    if (!disabled.map || !Object.hasOwn(disabled.map, name)) {
+      if (active.map && Object.hasOwn(active.map, name)) return; // already enabled
+      throw new Error(`MCP server "${name}" no longer exists.`);
+    }
+    const config = disabled.map[name];
+    delete disabled.map[name];
+    if (disabled.file) disabled.file.touched = true;
+    const targetActive = mcpFileForScope(state, scope, true);
+    targetActive.file.touched = true;
+    targetActive.map[name] = config;
+  } else {
+    if (!active.map || !Object.hasOwn(active.map, name)) {
+      if (disabled.map && Object.hasOwn(disabled.map, name)) return; // already disabled
+      throw new Error(`MCP server "${name}" no longer exists.`);
+    }
+    const config = active.map[name];
+    delete active.map[name];
+    active.file.touched = true;
+    const targetDisabled = disabledMapForScope(state, scope, true);
+    targetDisabled.map[name] = config;
+    targetDisabled.file.touched = true;
+  }
+}
+
+function planMcpDelete(state, change) {
+  const { name, scope } = change;
+  if (!validName(name) || !validScope(scope)) throw new Error('Invalid server.');
+  if (scope === 'project') {
+    const active = mcpFileForScope(state, 'project', false);
+    if (!active.map || !Object.hasOwn(active.map, name)) throw new Error(`MCP server "${name}" no longer exists.`);
+    delete active.map[name];
+    active.file.touched = true;
+    const cf = claudeFile(state, true);
+    removeApproval(cf, name);
+    return;
+  }
+  const active = mcpFileForScope(state, scope, false);
+  const disabled = disabledMapForScope(state, scope, false);
+  const inActive = Boolean(active.map && Object.hasOwn(active.map, name));
+  const inDisabled = Boolean(disabled.map && Object.hasOwn(disabled.map, name));
+  if (!inActive && !inDisabled) throw new Error(`MCP server "${name}" no longer exists.`);
+  if (inActive) {
+    delete active.map[name];
+    active.file.touched = true;
+  }
+  if (inDisabled) {
+    delete disabled.map[name];
+    disabled.file.touched = true;
+  }
+}
+
+function skillRoot(scope) {
+  if (scope === 'user') return userSkillsDir();
+  if (scope === 'project') return projectSkillsDir();
+  throw new Error('Unknown skill scope.');
+}
+
+function safeSkillPath(root, relativePath) {
+  if (typeof relativePath !== 'string' || !relativePath || relativePath.includes('\0')) throw new Error('Invalid file path in skill.');
+  const normalized = relativePath.replaceAll('\\', '/');
+  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) throw new Error('Invalid file path in skill.');
+  const parts = normalized.split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) throw new Error('Invalid file path in skill.');
+  const target = resolve(root, normalized);
+  const base = resolve(root);
+  if (target !== base && !target.startsWith(base + sep)) throw new Error('Invalid file path in skill.');
+  return { target, relative: normalized };
+}
+
+function walkFiles(dir) {
+  const out = [];
+  const stack = [dir];
+  while (stack.length) {
+    const current = stack.pop();
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      const stat = lstatSync(full);
+      if (stat.isSymbolicLink()) throw new Error('This skill folder contains a symbolic link. Remove it manually first.');
+      if (stat.isDirectory()) stack.push(full);
+      else if (stat.isFile()) out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+function skillRelative(root, full) {
+  return full.slice(resolve(root).length + 1).split(sep).join('/');
+}
+
+function planSkillAdd(state, change) {
+  const { scope, name, files } = change;
+  const root = skillRoot(scope);
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error('Skill names use lowercase letters, numbers and hyphens (max 64).');
+  if (!Array.isArray(files) || files.length === 0) throw new Error('Add a SKILL.md file.');
+  if (files.length > MAX_SKILL_FILES) throw new Error(`A skill can contain at most ${MAX_SKILL_FILES} files.`);
+  const targetDir = resolve(root, name);
+  if (existsSync(targetDir)) throw new Error(`A skill named "${name}" already exists.`);
+
+  let total = 0;
+  let skillMd = null;
+  const decoded = [];
+  for (const file of files) {
+    if (!isPlainObject(file) || typeof file.path !== 'string' || typeof file.contentBase64 !== 'string') throw new Error('Invalid file in skill.');
+    const { target, relative } = safeSkillPath(targetDir, file.path);
+    const bytes = Buffer.from(file.contentBase64, 'base64');
+    total += bytes.length;
+    if (total > MAX_SKILL_BYTES) throw new Error('Skill files are too large (limit 500 KB).');
+    if (relative === 'SKILL.md') skillMd = bytes;
+    decoded.push({ target, relative, bytes });
+  }
+  if (!skillMd) throw new Error('The skill folder needs a SKILL.md at its root.');
+  const text = skillMd.toString('utf8');
+  if (text.includes('\0')) throw new Error('SKILL.md must be a text file.');
+  const fm = parseFrontmatter(text);
+  if (!fm) throw new Error('SKILL.md must start with YAML frontmatter (---).');
+  if (!fm.name) throw new Error('SKILL.md frontmatter needs a name.');
+  if (fm.name !== name) throw new Error(`The skill name must match "name: ${fm.name}" in SKILL.md.`);
+  if (!fm.description) throw new Error('SKILL.md frontmatter needs a description.');
+
+  for (const file of decoded) {
+    const entry = { path: file.target, kind: 'text', beforeText: null, afterContent: file.bytes };
+    state.set(file.target, entry);
+  }
+}
+
+function planSkillDelete(state, change) {
+  const { scope, name } = change;
+  const root = skillRoot(scope);
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error('Invalid skill.');
+  const targetDir = resolve(root, name);
+  if (targetDir !== resolve(root) && !targetDir.startsWith(resolve(root) + sep)) throw new Error('Invalid skill.');
+  if (!existsSync(targetDir)) throw new Error(`Skill "${name}" no longer exists.`);
+  const files = walkFiles(targetDir);
+  state.set(`\0delete:${targetDir}`, { path: targetDir, kind: 'removedDir', dir: targetDir, files });
+}
+
+function planSkillToggle(state, change) {
+  const { scope, name, enabled } = change;
+  const root = skillRoot(scope);
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error('Invalid skill.');
+  if (!existsSync(join(root, name, 'SKILL.md'))) throw new Error(`Skill "${name}" no longer exists.`);
+  const path = scope === 'project' ? localSettingsPath() : userSettingsPath();
+  const file = loadJsonFile(state, path);
+  file.touched = true;
+  const overrides = ensureObject(file.data, 'skillOverrides');
+  overrides[name] = enabled ? 'on' : 'off';
+}
+
+/** Find every file the change would touch, without writing anything. */
+function plan(change) {
+  if (!isPlainObject(change) || typeof change.kind !== 'string') throw new Error('Invalid configuration change.');
+  const state = new Map();
+  switch (change.kind) {
+    case 'mcp_upsert':
+      planMcpUpsert(state, change);
+      break;
+    case 'mcp_toggle':
+      planMcpToggle(state, change);
+      break;
+    case 'mcp_delete':
+      planMcpDelete(state, change);
+      break;
+    case 'skill_add':
+      planSkillAdd(state, change);
+      break;
+    case 'skill_delete':
+      planSkillDelete(state, change);
+      break;
+    case 'skill_toggle':
+      planSkillToggle(state, change);
+      break;
+    default:
+      throw new Error('Unknown configuration change.');
+  }
+
+  const claude = state.get(claudeJsonPath());
+  if (claude?.kind === 'json') {
+    if (isPlainObject(claude.data.pangolinDisabledMcpServers) && Object.keys(claude.data.pangolinDisabledMcpServers).length === 0) {
+      delete claude.data.pangolinDisabledMcpServers;
+    }
+    const project = claude.data.projects?.[projectDir()];
+    if (isPlainObject(project?.pangolinDisabledMcpServers) && Object.keys(project.pangolinDisabledMcpServers).length === 0) {
+      delete project.pangolinDisabledMcpServers;
+    }
+  }
+
+  const changes = [];
+  const removals = [];
+  for (const entry of state.values()) {
+    if (entry.kind === 'removedDir') {
+      removals.push(entry.dir);
+      for (const full of entry.files) {
+        const bytes = readFileSync(full);
+        changes.push({
+          path: full,
+          label: label(full),
+          before: bytes,
+          after: null,
+          kind: 'deleted',
+        });
+      }
+      continue;
+    }
+    if (entry.kind === 'json') {
+      if (!entry.touched) continue;
+      const eol = entry.beforeText === null ? '\n' : entry.beforeText.endsWith('\n') ? '\n' : '';
+      const indent = entry.beforeText?.match(/^[ \t]+/m)?.[0]?.includes('\t') ? '\t' : '  ';
+      const afterText = JSON.stringify(entry.data, null, indent) + eol;
+      if (afterText === entry.beforeText) continue;
+      changes.push({
+        path: entry.path,
+        label: label(entry.path),
+        before: entry.beforeText,
+        after: afterText,
+        kind: entry.beforeText === null ? 'added' : 'modified',
+        json: true,
+      });
+      continue;
+    }
+    if (entry.kind === 'text') {
+      const beforeText = entry.beforeText;
+      const afterBuffer = entry.afterContent;
+      const beforeBuffer = beforeText === null ? null : Buffer.from(beforeText);
+      if (Buffer.isBuffer(afterBuffer) && beforeBuffer && beforeBuffer.equals(afterBuffer)) continue;
+      changes.push({
+        path: entry.path,
+        label: label(entry.path),
+        before: beforeBuffer,
+        after: afterBuffer,
+        kind: beforeBuffer === null ? 'added' : 'modified',
+      });
+    }
+  }
+  changes.sort((a, b) => a.label.localeCompare(b.label));
+  return { changes, removals };
+}
+
+function bytesOf(value) {
+  if (value === null || value === undefined) return Buffer.alloc(0);
+  return Buffer.isBuffer(value) ? value : Buffer.from(value, 'utf8');
+}
+
+function tokenFor({ changes, removals }) {
+  const hash = createHash('sha256');
+  for (const change of changes) {
+    hash.update(change.label);
+    hash.update('\0');
+    hash.update(change.kind);
+    hash.update('\0');
+    hash.update(bytesOf(change.before));
+    hash.update('\0');
+    hash.update(bytesOf(change.after));
+    hash.update('\0');
+  }
+  for (const dir of removals.sort()) {
+    hash.update(`remove:${dir}\0`);
+  }
+  return hash.digest('hex');
+}
+
+// --- line diff (Myers) ---
+function diffOps(a, b) {
+  const n = a.length;
+  const m = b.length;
+  const max = n + m;
+  let v = new Map([[1, 0]]);
+  const trace = [];
+  for (let d = 0; d <= max; d += 1) {
+    trace.push(new Map(v));
+    for (let k = -d; k <= d; k += 2) {
+      let x;
+      if (k === -d || (k !== d && (v.get(k - 1) ?? -Infinity) < (v.get(k + 1) ?? -Infinity))) x = v.get(k + 1) ?? 0;
+      else x = (v.get(k - 1) ?? 0) + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) {
+        x += 1;
+        y += 1;
+      }
+      v.set(k, x);
+      if (x >= n && y >= m) {
+        const ops = [];
+        let px = n;
+        let py = m;
+        for (let dd = d; dd >= 0; dd -= 1) {
+          const vv = trace[dd];
+          const kk = px - py;
+          let prevK;
+          if (kk === -dd || (kk !== dd && (vv.get(kk - 1) ?? -Infinity) < (vv.get(kk + 1) ?? -Infinity))) prevK = kk + 1;
+          else prevK = kk - 1;
+          const prevX = vv.get(prevK) ?? 0;
+          const prevY = prevX - prevK;
+          while (px > prevX && py > prevY) {
+            ops.push(['same', a[px - 1]]);
+            px -= 1;
+            py -= 1;
+          }
+          if (dd > 0) {
+            if (px === prevX) {
+              ops.push(['add', b[py - 1]]);
+              py -= 1;
+            } else {
+              ops.push(['del', a[px - 1]]);
+              px -= 1;
+            }
+          }
+        }
+        ops.reverse();
+        return ops;
+      }
+    }
+  }
+  return [];
+}
+
+function splitLines(text) {
+  if (text === null) return [];
+  if (text === '') return [];
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
+function hunksOf(beforeText, afterText) {
+  const before = splitLines(beforeText).map((line) => line.replace(/\r$/, ''));
+  const after = splitLines(afterText).map((line) => line.replace(/\r$/, ''));
+  const ops = diffOps(before, after);
+  const context = 3;
+  const changed = [];
+  ops.forEach((op, i) => {
+    if (op[0] !== 'same') changed.push(i);
+  });
+  if (!changed.length) return [];
+  const ranges = [];
+  let start = Math.max(0, changed[0] - context);
+  let end = Math.min(ops.length - 1, changed[0] + context);
+  for (const index of changed.slice(1)) {
+    if (index - context <= end + 1) end = Math.min(ops.length - 1, index + context);
+    else {
+      ranges.push([start, end]);
+      start = Math.max(0, index - context);
+      end = Math.min(ops.length - 1, index + context);
+    }
+  }
+  ranges.push([start, end]);
+  return ranges.map(([s, e]) =>
+    ops.slice(s, e + 1).map(([kind, text]) => ({
+      type: kind === 'same' ? 'same' : kind === 'add' ? 'add' : 'del',
+      text,
+    })),
+  );
+}
+
+function displayJson(raw) {
+  if (raw === null || raw === undefined) return null;
+  const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : raw;
+  try {
+    return JSON.stringify(redactSecrets(JSON.parse(text)), null, 2) + '\n';
+  } catch {
+    return text;
+  }
+}
+
+function previewOf(planResult) {
+  const files = [];
+  for (const change of planResult.changes) {
+    const beforeBytes = change.before;
+    const afterBytes = change.after;
+    const beforeText = beforeBytes === null ? null : Buffer.isBuffer(beforeBytes) ? beforeBytes.toString('utf8') : beforeBytes;
+    const afterText = afterBytes === null ? null : Buffer.isBuffer(afterBytes) ? afterBytes.toString('utf8') : afterBytes;
+    const binaryBefore = Boolean(beforeBytes && bytesOf(beforeBytes).includes(0));
+    const binaryAfter = Boolean(afterBytes && bytesOf(afterBytes).includes(0));
+    if (binaryBefore || binaryAfter) {
+      const size = bytesOf(afterBytes ?? beforeBytes).length;
+      files.push({
+        path: change.label,
+        kind: 'binary',
+        hunks: [[{ type: change.after === null ? 'del' : 'add', text: `${change.after === null ? 'Deleted' : 'Binary file'} (${size} bytes)` }]],
+      });
+      continue;
+    }
+    const beforeDisplay = change.json ? displayJson(beforeText) : beforeText;
+    const afterDisplay = change.json ? displayJson(afterText) : afterText;
+    const hunks = hunksOf(beforeDisplay, afterDisplay);
+    const capped = hunks.slice(0, 40).map((lines) => (lines.length > MAX_DIFF_LINES ? lines.slice(0, MAX_DIFF_LINES) : lines));
+    const note = capped.length < hunks.length ? `Showing the first ${capped.length} of ${hunks.length} changed sections.` : undefined;
+    files.push({ path: change.label, kind: change.kind, hunks: capped, ...(note ? { note } : {}) });
+  }
+  return { token: tokenFor(planResult), files };
+}
+
+export function previewConfig(change) {
+  return previewOf(plan(change));
+}
+
+function writeAtomic(path, content, defaultMode) {
+  mkdirSync(dirname(path), { recursive: true });
+  let mode = defaultMode;
+  try {
+    mode = statSync(path).mode & 0o777;
+  } catch {
+    // new file
+  }
+  const temp = `${path}.pangolin-${process.pid}-${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, content, { mode });
+    chmodSync(temp, mode);
+    renameSync(temp, path);
+  } catch (err) {
+    try {
+      unlinkSync(temp);
+    } catch {
+      // best effort
+    }
+    throw err;
+  }
+}
+
+export function applyConfig(change, token) {
+  const planResult = plan(change);
+  const expected = tokenFor(planResult);
+  if (typeof token !== 'string' || token !== expected) {
+    throw new Error('The configuration changed on disk after the preview. Review the new diff and try again.');
+  }
+  for (const dir of planResult.removals) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  for (const changeFile of planResult.changes) {
+    if (changeFile.after === null) {
+      try {
+        unlinkSync(changeFile.path);
+      } catch (err) {
+        if (err?.code !== 'ENOENT') throw err;
+      }
+      continue;
+    }
+    const defaultMode = changeFile.path.startsWith(resolve(homedir(), '.claude', 'skills')) ? 0o644 : 0o600;
+    writeAtomic(changeFile.path, changeFile.after, defaultMode);
+  }
+  return readConfig();
+}
