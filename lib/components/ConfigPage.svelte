@@ -13,6 +13,7 @@
   import * as InputGroup from '@/lib/components/ui/input-group';
   import { Spinner } from '@/lib/components/ui/spinner';
   import type { HostConnection } from '../host.svelte';
+  import { folderName } from '../project';
   import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry, McpStatus, SkillDetail as SkillDetailData } from '../protocol';
   import ConfigRow, { type RowState } from './ConfigRow.svelte';
   import McpServerForm from './McpServerForm.svelte';
@@ -270,7 +271,12 @@
     <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Back')} title={t('Back')} onclick={onclose}>
       <ArrowLeft />
     </Button>
-    <h1 class="min-w-0 flex-1 truncate text-base font-medium">{t('Skills & MCP')}</h1>
+    <div class="min-w-0 flex-1">
+      <h1 class="truncate text-base leading-tight font-medium">{t('Skills & MCP')}</h1>
+      <p class="truncate text-xs text-muted-foreground" title={host.project ?? undefined}>
+        {t('Project: {name}', { name: host.project ? folderName(host.project) : t('Home') })}
+      </p>
+    </div>
     <Button
       variant="ghost"
       size="icon"

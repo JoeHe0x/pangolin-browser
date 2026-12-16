@@ -102,20 +102,23 @@ export type HostInfo = {
 
 export type ClientMessage =
   /** `context` blocks (files, pages, the picked element) go ahead of `text`, which is what the user typed. */
-  | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; sessionId?: string; model?: string; effort?: Effort }
-  | { type: 'list_models' }
-  | { type: 'load_session'; sessionId: string }
-  | { type: 'rename_session'; sessionId: string; title: string }
-  | { type: 'fork_session'; sessionId: string; upToMessageId: string }
+  | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; sessionId?: string; model?: string; effort?: Effort; cwd?: string }
+  /** `cwd` is the project folder; absent means the home folder. Every message that touches Claude Code state carries it. */
+  | { type: 'list_models'; cwd?: string }
+  /** Ask the host to open the system folder dialog; the browser cannot return absolute paths. Answered by `folder`. */
+  | { type: 'pick_folder'; id: string }
+  | { type: 'load_session'; sessionId: string; cwd?: string }
+  | { type: 'rename_session'; sessionId: string; title: string; cwd?: string }
+  | { type: 'fork_session'; sessionId: string; upToMessageId: string; cwd?: string }
   | { type: 'cancel'; id: string }
   | { type: 'tool_result'; callId: string; ok: true; content: ToolContent[] }
   | { type: 'tool_result'; callId: string; ok: false; error: string }
   | { type: 'permission_reply'; requestId: string; allow: boolean }
-  | { type: 'config_read'; id: string }
+  | { type: 'config_read'; id: string; cwd?: string }
   /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
-  | { type: 'config_status'; id: string }
+  | { type: 'config_status'; id: string; cwd?: string }
   /** Try an unsaved server on its own. `original` lets kept secrets be read from the saved entry. */
-  | { type: 'config_skill'; id: string; scope: SkillScope; name: string }
+  | { type: 'config_skill'; id: string; scope: SkillScope; name: string; cwd?: string }
   | { type: 'config_test'; id: string; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
   /** Without `token` this asks for a diff preview; with it, applies the reviewed plan. */
   | { type: 'config_write'; id: string; change: ConfigChange; token?: string };
@@ -136,4 +139,5 @@ export type HostMessage =
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }
+  | { type: 'folder'; id: string; path?: string; cancelled?: boolean; error?: string }
   | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; skill?: SkillDetail; applied?: boolean; error?: string };

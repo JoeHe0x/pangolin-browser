@@ -1,8 +1,10 @@
 // Native Messaging host: bridges the Side Panel to a local Claude Code session through the Agent SDK.
 // stdout carries only framed protocol messages; every log goes to stderr.
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { arch, homedir } from 'node:os';
+import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -20,8 +22,26 @@ function send(msg) {
   process.stdout.write(Buffer.concat([header, body]));
 }
 
-let modelsPromise = null;
-let commandList = [];
+/**
+ * The folder a request runs in. Absent means the home folder (the original behaviour); a given one must be an existing
+ * absolute folder. The extension only sends folders the user picked, and Claude Code loads that folder's own
+ * .mcp.json, settings and skills, so picking a folder means trusting it.
+ */
+function resolveCwd(value) {
+  if (value === undefined || value === null || value === '') return homedir();
+  if (typeof value !== 'string' || !isAbsolute(value)) throw new Error('The project folder must be an absolute path.');
+  const dir = resolve(value);
+  let stat;
+  try {
+    stat = statSync(dir);
+  } catch {
+    throw new Error('The project folder no longer exists.');
+  }
+  if (!stat.isDirectory()) throw new Error('The project folder is not a folder.');
+  return dir;
+}
+
+const modelCache = new Map(); // cwd -> Promise<{ models, commands }>; slash commands include the project's skills
 let account = null; // filled while the model list loads; never holds the email or organization
 
 /** Versions and sign-in state for the Side Panel's diagnostics. No paths, no account identity, no secrets. */
@@ -48,111 +68,59 @@ function diagnostics() {
   };
 }
 
-/** List the selectable models once. An idle streaming input keeps the query from sending any prompt. */
-function loadModels() {
-  modelsPromise ??= (async () => {
-    let release;
-    const idle = (async function* () {
-      await new Promise((resolve) => (release = resolve));
-    })();
-    const abort = new AbortController();
-    const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [] } });
-    try {
-      commandList = await q.supportedCommands().then(
-        (list) => list.map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
-        () => [], // commands are a convenience; the model list is what matters
-      );
-      account = await q.accountInfo().then(
-        (a) => ({
-          signedIn: Boolean(a.email || a.tokenSource || a.apiKeySource) || (!!a.apiProvider && a.apiProvider !== 'firstParty'),
-          provider: a.apiProvider,
-          plan: a.subscriptionType,
-        }),
-        () => null,
-      );
-      const list = await q.supportedModels();
-      return list
-        .filter((m) => m.value !== 'default') // "default" resolves differently from what Claude Code actually uses
-        .map((m) => ({
-          value: m.value,
-          resolved: m.resolvedModel ?? m.value,
-          name: m.displayName,
-          description: m.description,
-          efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []) : [],
-        }));
-    } finally {
-      release?.();
-      abort.abort();
-    }
-  })().catch((err) => {
-    modelsPromise = null; // let the next request retry
-    throw err;
-  });
-  return modelsPromise;
-}
-
-const MCP_PROBE_MS = 10_000;
-const clipText = (text, max) => (typeof text === 'string' && text.length > max ? `${text.slice(0, max)}…` : text);
-let mcpProbe = null;
-const TEST_SERVER = 'pangolin-test';
-
-/** Start Claude Code with an idle input and report the MCP servers once none is still connecting. */
-async function probeMcp(options = {}) {
-  let release;
-  const idle = (async function* () {
-    await new Promise((resolve) => (release = resolve));
-  })();
-  const abort = new AbortController();
-  const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [], ...options } });
-  try {
-    const deadline = Date.now() + MCP_PROBE_MS;
-    let list = await q.mcpServerStatus();
-    while ((list.length === 0 || list.some((s) => s.status === 'pending')) && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      list = await q.mcpServerStatus();
-    }
-    return list.map((s) => ({
-      name: s.name,
-      state: s.status,
-      error: s.status === 'failed' ? clipText(s.error, 300) : undefined,
-      serverInfo: s.serverInfo,
-      tools: s.tools?.slice(0, 200).map((t) => ({
-        name: t.name,
-        description: clipText(t.description, 300),
-        readOnly: t.annotations?.readOnly,
-        destructive: t.annotations?.destructive,
-      })),
-    }));
-  } finally {
-    release?.();
-    abort.abort();
+/** List the selectable models and slash commands once per folder. An idle streaming input keeps the query from sending any prompt. */
+function loadModels(cwd) {
+  let cached = modelCache.get(cwd);
+  if (!cached) {
+    cached = (async () => {
+      let release;
+      const idle = (async function* () {
+        await new Promise((resolve) => (release = resolve));
+      })();
+      const abort = new AbortController();
+      const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [] } });
+      try {
+        const commands = await q.supportedCommands().then(
+          (list) => list.map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
+          () => [], // commands are a convenience; the model list is what matters
+        );
+        account = await q.accountInfo().then(
+          (a) => ({
+            signedIn: Boolean(a.email || a.tokenSource || a.apiKeySource) || (!!a.apiProvider && a.apiProvider !== 'firstParty'),
+            provider: a.apiProvider,
+            plan: a.subscriptionType,
+          }),
+          () => null,
+        );
+        const list = await q.supportedModels();
+        const models = list
+          .filter((m) => m.value !== 'default') // "default" resolves differently from what Claude Code actually uses
+          .map((m) => ({
+            value: m.value,
+            resolved: m.resolvedModel ?? m.value,
+            name: m.displayName,
+            description: m.description,
+            efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []) : [],
+          }));
+        return { models, commands };
+      } finally {
+        release?.();
+        abort.abort();
+      }
+    })().catch((err) => {
+      modelCache.delete(cwd); // let the next request retry
+      throw err;
+    });
+    modelCache.set(cwd, cached);
   }
+  return cached;
 }
 
-/**
- * Connection state and tool list of the configured MCP servers, as a real run would see them (same cwd and settings).
- * Config values (env, headers) are never returned, and error text is clipped, since a failing server may echo what it was started with.
- */
-function loadMcpStatus() {
-  mcpProbe ??= probeMcp().finally(() => {
-    mcpProbe = null;
-  });
-  return mcpProbe;
-}
-
-/** Try an unsaved server from the form on its own. The user asked for it by pressing Test, and sees the command first. */
-async function testMcpServer(server, original) {
-  const config = serverConfigForTest(server, original);
-  const list = await probeMcp({ strictMcpConfig: true, mcpServers: { [TEST_SERVER]: config } });
-  const result = list.find((s) => s.name === TEST_SERVER);
-  if (!result) throw new Error('Claude Code did not report this server.');
-  return { ...result, name: server.name };
-}
-
-async function sendModels() {
+async function sendModels(cwdValue) {
   try {
-    send({ type: 'models', models: await loadModels() });
-    send({ type: 'commands', commands: commandList });
+    const { models, commands } = await loadModels(resolveCwd(cwdValue));
+    send({ type: 'models', models });
+    send({ type: 'commands', commands });
     send(diagnostics());
   } catch (err) {
     console.error(err);
@@ -275,9 +243,9 @@ function toHistory(messages) {
   return items;
 }
 
-async function loadSession(sessionId) {
+async function loadSession(sessionId, cwdValue) {
   try {
-    const messages = await getSessionMessages(sessionId, { dir: homedir() });
+    const messages = await getSessionMessages(sessionId, { dir: resolveCwd(cwdValue) });
     const main = messages.filter((m) => !m.parent_tool_use_id);
     send({ type: 'history', sessionId, items: toHistory(main), lastUuid: main.at(-1)?.uuid });
   } catch (err) {
@@ -286,9 +254,9 @@ async function loadSession(sessionId) {
   }
 }
 
-async function fork(sessionId, upToMessageId) {
+async function fork(sessionId, upToMessageId, cwdValue) {
   try {
-    const { sessionId: forked } = await forkSession(sessionId, { dir: homedir(), upToMessageId });
+    const { sessionId: forked } = await forkSession(sessionId, { dir: resolveCwd(cwdValue), upToMessageId });
     send({ type: 'forked', from: sessionId, sessionId: forked });
   } catch (err) {
     console.error(err);
@@ -312,18 +280,19 @@ function promptInput(text, context = [], images = []) {
 }
 
 async function runPrompt(req, attempt = 1) {
-  const { id, text, context, images, sessionId, model, effort } = req;
+  const { id, text, context, images, sessionId, model, effort, cwd: cwdValue } = req;
   const abort = new AbortController();
   runs.set(id, abort);
   let full = '';
   const browserCalls = new Set(); // tool_use ids of the browser tools, whose results the panel already has
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
   try {
+    const cwd = resolveCwd(cwdValue);
     const stream = query({
       prompt: promptInput(text, context, images),
       options: {
         abortController: abort,
-        cwd: homedir(),
+        cwd,
         resume: sessionId,
         ...(typeof model === 'string' && model ? { model } : {}), // absent: follow the local Claude Code setting
         ...(typeof effort === 'string' && effort ? { effort } : {}),
@@ -391,50 +360,111 @@ async function runPrompt(req, attempt = 1) {
   }
 }
 
+const FOLDER_DIALOG_PS = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = 'Choose a project folder'
+if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) }
+`;
+
+let folderDialog = null; // the running dialog process, so a second request is refused and exit can close it
+
+/** Ask the OS for a folder. The extension cannot get absolute paths from the browser, so the host opens the dialog. */
+function pickFolder(id) {
+  const reply = (fields) => send({ type: 'folder', id, ...fields });
+  if (folderDialog) return reply({ error: 'A folder dialog is already open.' });
+  let command;
+  if (process.platform === 'win32') command = ['powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', FOLDER_DIALOG_PS]];
+  else if (process.platform === 'darwin') command = ['osascript', ['-e', 'POSIX path of (choose folder with prompt "Choose a project folder")']];
+  else return reply({ error: 'Choosing a folder is not supported on this system.' });
+  let out = '';
+  let err = '';
+  const child = spawn(command[0], command[1], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  folderDialog = child;
+  child.stdout.setEncoding('utf8').on('data', (chunk) => (out += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (err += chunk));
+  child.on('error', (e) => {
+    folderDialog = null;
+    reply({ error: e.message });
+  });
+  child.on('close', (code) => {
+    folderDialog = null;
+    const path = out.trim();
+    if (path) {
+      try {
+        reply({ path: resolveCwd(path) });
+      } catch (e) {
+        reply({ error: e instanceof Error ? e.message : String(e) });
+      }
+    } else if (code === 0 || err.includes('-128')) {
+      reply({ cancelled: true }); // closed without choosing (osascript reports error -128)
+    } else {
+      console.error(err);
+      reply({ error: 'Could not open the folder dialog.' });
+    }
+  });
+}
+
+const reasonOf = (err, fallback) => (err instanceof Error ? err.message : fallback);
+
 function handle(msg) {
   if (msg.type === 'prompt') void runPrompt(msg);
   else if (msg.type === 'cancel') runs.get(msg.id)?.abort();
-  else if (msg.type === 'list_models') void sendModels();
-  else if (msg.type === 'load_session') void loadSession(msg.sessionId);
-  else if (msg.type === 'rename_session') void renameSession(msg.sessionId, msg.title, { dir: homedir() }).catch((err) => console.error(err));
-  else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId);
+  else if (msg.type === 'list_models') void sendModels(msg.cwd);
+  else if (msg.type === 'pick_folder') pickFolder(msg.id);
+  else if (msg.type === 'load_session') void loadSession(msg.sessionId, msg.cwd);
+  else if (msg.type === 'rename_session') {
+    try {
+      void renameSession(msg.sessionId, msg.title, { dir: resolveCwd(msg.cwd) }).catch((err) => console.error(err));
+    } catch (err) {
+      console.error(err);
+    }
+  } else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId, msg.cwd);
   else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
   else if (msg.type === 'permission_reply') waiting.get(msg.requestId)?.(msg);
   else if (msg.type === 'config_read') {
     try {
-      send({ type: 'config', id: msg.id, snapshot: readConfig() });
+      send({ type: 'config', id: msg.id, snapshot: readConfig(resolveCwd(msg.cwd)) });
     } catch (err) {
-      send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not read configuration.' });
+      send({ type: 'config', id: msg.id, error: reasonOf(err, 'Could not read configuration.') });
     }
   } else if (msg.type === 'config_status') {
-    loadMcpStatus().then(
-      (status) => send({ type: 'config', id: msg.id, status }),
-      (err) => {
-        console.error(err);
-        send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not check MCP servers.' });
-      },
-    );
+    Promise.resolve()
+      .then(() => loadMcpStatus(resolveCwd(msg.cwd)))
+      .then(
+        (status) => send({ type: 'config', id: msg.id, status }),
+        (err) => {
+          console.error(err);
+          send({ type: 'config', id: msg.id, error: reasonOf(err, 'Could not check MCP servers.') });
+        },
+      );
   } else if (msg.type === 'config_skill') {
     try {
-      send({ type: 'config', id: msg.id, skill: readSkillDetail(msg.scope, msg.name) });
+      send({ type: 'config', id: msg.id, skill: readSkillDetail(msg.scope, msg.name, resolveCwd(msg.cwd)) });
     } catch (err) {
-      send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not read the skill.' });
+      send({ type: 'config', id: msg.id, error: reasonOf(err, 'Could not read the skill.') });
     }
   } else if (msg.type === 'config_test') {
-    testMcpServer(msg.server, msg.original).then(
-      (result) => send({ type: 'config', id: msg.id, tested: result }),
-      (err) => send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not test the server.' }),
-    );
+    Promise.resolve()
+      .then(() => testMcpServer(msg.server, msg.original, resolveCwd(msg.cwd)))
+      .then(
+        (result) => send({ type: 'config', id: msg.id, tested: result }),
+        (err) => send({ type: 'config', id: msg.id, error: reasonOf(err, 'Could not test the server.') }),
+      );
   } else if (msg.type === 'config_write') {
     try {
+      const cwd = resolveCwd(msg.cwd);
       if (typeof msg.token === 'string') {
-        const snapshot = applyConfig(msg.change, msg.token);
+        const snapshot = applyConfig(msg.change, msg.token, cwd);
         send({ type: 'config', id: msg.id, snapshot, applied: true });
       } else {
-        send({ type: 'config', id: msg.id, preview: previewConfig(msg.change) });
+        send({ type: 'config', id: msg.id, preview: previewConfig(msg.change, cwd) });
       }
     } catch (err) {
-      send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Configuration update failed.' });
+      send({ type: 'config', id: msg.id, error: reasonOf(err, 'Configuration update failed.') });
     }
   }
 }
@@ -456,6 +486,7 @@ process.stdin.on('data', (chunk) => {
 });
 process.stdin.on('end', () => {
   for (const abort of runs.values()) abort.abort();
+  folderDialog?.kill();
   process.exit(0);
 });
 

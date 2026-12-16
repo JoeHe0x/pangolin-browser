@@ -5,6 +5,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
+  import { folderName } from '../project';
   import type { SessionRecord } from '../sessions.svelte';
 
   let {
@@ -49,7 +50,9 @@
       <DropdownMenu.Item class="group/session gap-1 py-1.5 {s.id === current ? 'bg-accent' : ''}" onSelect={() => onopen(s.id)}>
         <span class="min-w-0 flex-1">
           <span class="block truncate">{s.title}</span>
-          <span class="block text-muted-foreground">{new Date(s.updatedAt).toLocaleString()}</span>
+          <span class="block truncate text-muted-foreground">
+            {new Date(s.updatedAt).toLocaleString()}{s.cwd ? ` · ${folderName(s.cwd)}` : ''}
+          </span>
         </span>
         <button
           type="button"

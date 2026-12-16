@@ -18,6 +18,8 @@ export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | M
 export type QueuedMessage = { text: string; element?: PickedElement; attachments: Attachment[] };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
+const PROJECT_KEY = 'pangolin.project';
+const MAX_RECENT_PROJECTS = 8;
 
 export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean; error?: boolean };
 export type PermissionPrompt = {
@@ -52,6 +54,10 @@ export class HostConnection {
   effort = $state<Effort | null>(null);
   /** Model id reported by the last run, so "Default" can say what it resolves to. */
   activeModelId = $state<string | null>(null);
+  /** Project folder of the current chat, and of the next new one. `null` is the home folder. */
+  project = $state<string | null>(null);
+  /** Folders used before, newest first, for quick switching. */
+  recentProjects = $state<string[]>([]);
   /** Past chats of this extension, newest first. */
   sessions = $state<SessionRecord[]>([]);
   /** The chat being shown; set once the host reports a session or a restored one has loaded. */
@@ -65,6 +71,8 @@ export class HostConnection {
     string,
     { resolve: (message: Extract<HostMessage, { type: 'config' }>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
+  #folderPending = new Map<string, { resolve: (path: string | null) => void; reject: (error: Error) => void }>();
+  #projectLoaded: Promise<void> = Promise.resolve();
   #sessionId: string | undefined;
   #activeId: string | null = null;
   #cancelled = false;
@@ -78,6 +86,7 @@ export class HostConnection {
 
   connect(): () => void {
     void this.#loadPreference();
+    this.#projectLoaded = this.#loadProject();
     void loadSessionRecords().then((records) => (this.sessions = records));
     const stopWatching = this.#watchTab();
     const port = chrome.runtime.connectNative(HOST_NAME);
@@ -87,8 +96,10 @@ export class HostConnection {
       if (msg.type === 'ready') {
         this.status = 'ready';
         this.hostVersion = msg.version;
-        port.postMessage({ type: 'list_models' } satisfies ClientMessage);
-        void this.#restoreLatest();
+        void this.#projectLoaded.then(() => {
+          port.postMessage({ type: 'list_models', cwd: this.project ?? undefined } satisfies ClientMessage);
+          return this.#restoreLatest();
+        });
         return;
       }
       if (msg.type === 'info') {
@@ -113,6 +124,13 @@ export class HostConnection {
         this.modelsError = msg.error ?? null;
         // A saved choice may no longer exist (model retired, different account).
         if (msg.models.length && this.model && !msg.models.some((m) => m.value === this.model)) this.setModel(null);
+        return;
+      }
+      if (msg.type === 'folder') {
+        const pending = this.#folderPending.get(msg.id);
+        this.#folderPending.delete(msg.id);
+        if (msg.error) pending?.reject(new Error(msg.error));
+        else pending?.resolve(msg.path ?? null);
         return;
       }
       if (msg.type === 'config') {
@@ -185,6 +203,8 @@ export class HostConnection {
         pending.reject(reason);
       }
       this.#configPending.clear();
+      for (const pending of this.#folderPending.values()) pending.reject(reason);
+      this.#folderPending.clear();
       this.error = reason.message;
     });
 
@@ -306,7 +326,7 @@ export class HostConnection {
       return;
     }
     this.#pendingEdit = { text, element: user.element, attachments: user.attachments, index, parentUuid: user.parentUuid };
-    this.#port?.postMessage({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid } satisfies ClientMessage);
+    this.#port?.postMessage({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid, cwd: this.project ?? undefined } satisfies ClientMessage);
   }
 
   #applyFork(from: string, sessionId: string, error?: string) {
@@ -322,7 +342,7 @@ export class HostConnection {
     this.#sessionId = sessionId;
     this.currentSessionId = sessionId;
     this.#lastUuid = edit.parentUuid;
-    this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now() });
+    this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now(), cwd: source?.cwd });
     void saveSessionRecords(this.sessions);
     void this.#dispatch(edit.text, edit.element, edit.attachments);
   }
@@ -349,6 +369,7 @@ export class HostConnection {
       sessionId: this.#sessionId,
       model: this.model ?? undefined,
       effort: this.effort ?? undefined,
+      cwd: this.project ?? undefined,
     };
     this.#port.postMessage(msg);
   }
@@ -415,7 +436,7 @@ export class HostConnection {
         reject(new Error(t('The host did not respond.')));
       }, timeoutMs);
       this.#configPending.set(id, { resolve, reject, timer });
-      this.#port?.postMessage({ ...message, id } as ClientMessage);
+      this.#port?.postMessage({ ...message, id, cwd: this.project ?? undefined } as ClientMessage);
     });
   }
 
@@ -446,6 +467,38 @@ export class HostConnection {
 
   async #savePreference() {
     await chrome.storage.local.set({ [PREFERENCE_KEY]: { model: this.model, effort: this.effort } });
+  }
+
+  async #loadProject() {
+    const saved = (await chrome.storage.local.get(PROJECT_KEY))[PROJECT_KEY] as { current?: string | null; recent?: string[] } | undefined;
+    this.project = saved?.current ?? null;
+    this.recentProjects = saved?.recent ?? [];
+  }
+
+  /** Switch the working folder without touching the chat (used when a saved chat is opened). */
+  #useProject(cwd: string | null) {
+    if (cwd === this.project) return;
+    this.project = cwd;
+    if (cwd) this.recentProjects = [cwd, ...this.recentProjects.filter((p) => p !== cwd)].slice(0, MAX_RECENT_PROJECTS);
+    void chrome.storage.local.set({ [PROJECT_KEY]: { current: this.project, recent: $state.snapshot(this.recentProjects) } });
+    this.#port?.postMessage({ type: 'list_models', cwd: cwd ?? undefined } satisfies ClientMessage); // slash commands include the folder's skills
+  }
+
+  /** Work in another folder: a chat belongs to one folder, so this starts a new chat there. */
+  chooseProject(cwd: string | null) {
+    if (cwd === this.project && !this.currentSessionId && this.messages.length === 0) return;
+    this.newChat();
+    this.#useProject(cwd);
+  }
+
+  /** Open the system folder dialog on this computer. Resolves to `null` when it is closed without a choice. */
+  pickFolder(): Promise<string | null> {
+    if (this.status !== 'ready' || !this.#port) return Promise.reject(new Error(t('The local host is not connected.')));
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      this.#folderPending.set(id, { resolve, reject });
+      this.#port?.postMessage({ type: 'pick_folder', id } satisfies ClientMessage);
+    });
   }
 
   /** Start a fresh conversation: stop any run, drop its late events, forget the Claude session. */
@@ -510,7 +563,7 @@ export class HostConnection {
   #remember(sessionId: string) {
     const existing = this.sessions.find((r) => r.id === sessionId);
     if (existing) existing.updatedAt = Date.now();
-    else this.sessions.unshift({ id: sessionId, title: titleFrom(this.#firstPrompt), updatedAt: Date.now() });
+    else this.sessions.unshift({ id: sessionId, title: titleFrom(this.#firstPrompt), updatedAt: Date.now(), cwd: this.project ?? undefined });
     this.sessions.sort((a, b) => b.updatedAt - a.updatedAt);
     void saveSessionRecords(this.sessions);
   }
@@ -528,7 +581,9 @@ export class HostConnection {
     this.#sessionId = sessionId;
     this.currentSessionId = sessionId;
     this.loadingSession = true;
-    this.#port?.postMessage({ type: 'load_session', sessionId } satisfies ClientMessage);
+    const cwd = this.sessions.find((r) => r.id === sessionId)?.cwd;
+    this.#useProject(cwd ?? null); // the chat runs where it started, so the page and commands follow it
+    this.#port?.postMessage({ type: 'load_session', sessionId, cwd } satisfies ClientMessage);
   }
 
   #applyHistory(sessionId: string, items: HistoryItem[], lastUuid: string | undefined, error?: string) {
@@ -572,7 +627,7 @@ export class HostConnection {
     if (!record || !title.trim()) return;
     record.title = title.trim();
     // Keep Claude Code's own session list in step, so the chat has one name everywhere.
-    this.#port?.postMessage({ type: 'rename_session', sessionId, title: record.title } satisfies ClientMessage);
+    this.#port?.postMessage({ type: 'rename_session', sessionId, title: record.title, cwd: record.cwd } satisfies ClientMessage);
     void saveSessionRecords(this.sessions);
   }
 

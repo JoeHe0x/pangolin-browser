@@ -17,8 +17,21 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 
-// The agent runs with cwd = homedir() (host/host.mjs), so that is the project whose config it loads.
-const projectDir = () => homedir();
+// The project is the folder the agent runs in (host/host.mjs passes the same cwd). It defaults to the home folder.
+// Exported functions take it as `cwd`; everything below is synchronous, so a module variable is safe for the call.
+let projectRoot = null;
+const projectDir = () => projectRoot ?? homedir();
+/** Claude Code keys `~/.claude.json` projects with forward slashes, also on Windows (C:/Code/app). */
+const projectKey = () => projectDir().replaceAll('\\', '/');
+function inProject(cwd, fn) {
+  const previous = projectRoot;
+  projectRoot = cwd ?? null;
+  try {
+    return fn();
+  } finally {
+    projectRoot = previous;
+  }
+}
 const claudeJsonPath = () => join(homedir(), '.claude.json');
 const userSettingsPath = () => join(homedir(), '.claude', 'settings.json');
 const localSettingsPath = () => join(projectDir(), '.claude', 'settings.local.json');
@@ -174,9 +187,9 @@ function effectiveSkillOverrides() {
 }
 
 // --- snapshot ---
-export function readConfig() {
+function readConfigNow() {
   const claude = jsonOnDisk(claudeJsonPath());
-  const project = isPlainObject(claude.projects?.[projectDir()]) ? claude.projects[projectDir()] : {};
+  const project = isPlainObject(claude.projects?.[projectKey()]) ? claude.projects[projectKey()] : {};
   const projectMcp = jsonOnDisk(projectMcpPath());
   const overrides = effectiveSkillOverrides();
 
@@ -250,8 +263,8 @@ function ensureObject(parent, key) {
 
 function ensureProject(claude) {
   const projects = ensureObject(claude, 'projects');
-  if (!isPlainObject(projects[projectDir()])) projects[projectDir()] = {};
-  return projects[projectDir()];
+  if (!isPlainObject(projects[projectKey()])) projects[projectKey()] = {};
+  return projects[projectKey()];
 }
 
 function claudeFile(state, touch = true) {
@@ -278,7 +291,7 @@ function mcpFileForScope(state, scope, create) {
     }
     return { file, map: isPlainObject(file.data.mcpServers) ? file.data.mcpServers : null };
   }
-  const project = create ? ensureProject(file.data) : file.data.projects?.[projectDir()];
+  const project = create ? ensureProject(file.data) : file.data.projects?.[projectKey()];
   if (create) {
     file.touched = true;
     ensureObject(project, 'mcpServers');
@@ -291,7 +304,7 @@ function disabledMapForScope(state, scope, create) {
   const file = create ? claudeFile(state, true) : loadJsonFile(state, claudeJsonPath());
   let holder;
   if (scope === 'user') holder = file.data;
-  else holder = create ? ensureProject(file.data) : file.data.projects?.[projectDir()];
+  else holder = create ? ensureProject(file.data) : file.data.projects?.[projectKey()];
   if (create) {
     file.touched = true;
     ensureObject(holder, 'pangolinDisabledMcpServers');
@@ -408,7 +421,7 @@ function existingServerRaw(state, original) {
 }
 
 /** The runnable config for an unsaved form, with kept secrets filled in from disk. Nothing is written. */
-export function serverConfigForTest(server, original) {
+function serverConfigForTestNow(server, original) {
   if (!isPlainObject(server)) throw new Error('Missing server details.');
   if (!['stdio', 'http', 'sse'].includes(server.transport)) throw new Error('Unknown transport.');
   if (original !== undefined && (!isPlainObject(original) || !validName(original.name) || !validScope(original.scope))) throw new Error('Invalid original server.');
@@ -606,7 +619,7 @@ function validateSkillMd(text, name) {
 }
 
 /** SKILL.md and the other files of an installed skill, for the details view and the editor. Read-only. */
-export function readSkillDetail(scope, name) {
+function readSkillDetailNow(scope, name) {
   if (typeof name !== 'string' || !SKILL_NAME.test(name)) throw new Error('Invalid skill.');
   const dir = resolve(skillRoot(scope), name);
   const file = join(dir, 'SKILL.md');
@@ -727,7 +740,7 @@ function plan(change) {
     if (isPlainObject(claude.data.pangolinDisabledMcpServers) && Object.keys(claude.data.pangolinDisabledMcpServers).length === 0) {
       delete claude.data.pangolinDisabledMcpServers;
     }
-    const project = claude.data.projects?.[projectDir()];
+    const project = claude.data.projects?.[projectKey()];
     if (isPlainObject(project?.pangolinDisabledMcpServers) && Object.keys(project.pangolinDisabledMcpServers).length === 0) {
       delete project.pangolinDisabledMcpServers;
     }
@@ -937,7 +950,7 @@ function previewOf(planResult) {
   return { token: tokenFor(planResult), files };
 }
 
-export function previewConfig(change) {
+function previewConfigNow(change) {
   return previewOf(plan(change));
 }
 
@@ -964,7 +977,7 @@ function writeAtomic(path, content, defaultMode) {
   }
 }
 
-export function applyConfig(change, token) {
+function applyConfigNow(change, token) {
   const planResult = plan(change);
   const expected = tokenFor(planResult);
   if (typeof token !== 'string' || token !== expected) {
@@ -985,5 +998,11 @@ export function applyConfig(change, token) {
     const defaultMode = changeFile.path.startsWith(resolve(homedir(), '.claude', 'skills')) ? 0o644 : 0o600;
     writeAtomic(changeFile.path, changeFile.after, defaultMode);
   }
-  return readConfig();
+  return readConfigNow();
 }
+
+export const readConfig = (cwd) => inProject(cwd, readConfigNow);
+export const readSkillDetail = (scope, name, cwd) => inProject(cwd, () => readSkillDetailNow(scope, name));
+export const serverConfigForTest = (server, original, cwd) => inProject(cwd, () => serverConfigForTestNow(server, original));
+export const previewConfig = (change, cwd) => inProject(cwd, () => previewConfigNow(change));
+export const applyConfig = (change, token, cwd) => inProject(cwd, () => applyConfigNow(change, token));

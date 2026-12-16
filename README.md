@@ -26,6 +26,10 @@ Status: locally usable on Windows and macOS.
   other tool, including those of the MCP servers Claude Code already has, asks for confirmation in the
   panel (unless your own Claude settings allow it) and shows up in the chat as a trace row. Skills are
   available too.
+- **Project folder:** the picker at the left of the header chooses the folder Claude Code runs in (default: your home
+  folder). The host opens the system folder dialog, since a browser extension cannot see absolute paths. Each chat
+  remembers its folder; the Skills & MCP page, project skills and slash commands follow it. Claude Code loads that
+  folder's own `.mcp.json`, settings, hooks and skills, so only choose folders you trust.
 - **Skills & MCP:** a configuration page (the blocks icon in the header) lists and manages the local Claude
   Code's MCP servers and skills, with search and grouping by scope. MCP servers can be added, edited, deleted,
   enabled or disabled across user, project and local scopes, and each row shows whether the server actually

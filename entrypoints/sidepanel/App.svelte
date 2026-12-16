@@ -16,6 +16,7 @@
   import PermissionCard from '../../lib/components/PermissionCard.svelte';
   import Turn from '../../lib/components/Turn.svelte';
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
+  import ProjectPicker from '../../lib/components/ProjectPicker.svelte';
   import SessionList from '../../lib/components/SessionList.svelte';
   import { Spinner } from '@/lib/components/ui/spinner';
   import Welcome from '../../lib/components/Welcome.svelte';
@@ -76,6 +77,15 @@
 {:else}
 <main class="app-surface flex h-screen flex-col font-ui">
   <header class="flex shrink-0 items-center justify-end gap-1 px-3.5 py-2.5">
+    <ProjectPicker
+      project={host.project}
+      recent={host.recentProjects}
+      onchoose={(cwd) => {
+        host.chooseProject(cwd);
+        composer?.reset();
+      }}
+      onpick={() => host.pickFolder()}
+    />
     <SessionList
       sessions={host.sessions}
       current={host.currentSessionId}

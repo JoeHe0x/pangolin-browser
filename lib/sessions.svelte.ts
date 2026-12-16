@@ -1,6 +1,6 @@
 import { t } from './i18n.svelte';
-/** Session records kept by the extension (PRD §4.7): id, title and time only; content stays in Claude's session files. */
-export type SessionRecord = { id: string; title: string; updatedAt: number };
+/** Session records kept by the extension (PRD §4.7): id, title, time and project folder; content stays in Claude's session files. */
+export type SessionRecord = { id: string; title: string; updatedAt: number; /** Project folder the chat runs in; absent means the home folder. Claude files sessions per folder. */ cwd?: string };
 
 const KEY = 'pangolin.sessions';
 

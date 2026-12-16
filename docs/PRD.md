@@ -143,7 +143,9 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 列表支持搜索、按作用域（用户/项目/本地）分组；操作收进行内菜单；确认弹窗先用一句话说明更改，diff 按文件折叠（添加与编辑默认展开）。确认步骤不省略。
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
 - 密钥类环境变量不回显，不写入日志。
-- 实现备注（2026-12-17）：host 的 `cwd` 是 `homedir()`，因此"项目级"指向 home（项目 `.mcp.json` 即 `~/.mcp.json`，项目 skill 目录与用户 skill 目录相同）。Claude Code 没有用户/本地 MCP 的停用标记，停用项保存在 `~/.claude.json` 的 `pangolinDisabledMcpServers`；项目级使用官方的 `enabledMcpjsonServers` / `disabledMcpjsonServers`。
+- 项目文件夹（2026-12-17）：对话和配置按"项目文件夹"（即 Claude Code 的 `cwd`）运行，默认是主目录（旧行为）。侧边栏头部的项目选择器可选主目录、最近用过的文件夹，或"选择文件夹…"——浏览器拿不到本机绝对路径，所以由 host 调起系统文件夹对话框（Windows 用 PowerShell 的 `FolderBrowserDialog`，macOS 用 `osascript`，其他系统返回不支持）。选择后开始新对话；每个会话记录保存自己的文件夹，恢复、分叉、重命名旧会话用它自己的文件夹，打开旧会话时当前项目随之切换。配置页的"项目""本地"作用域、项目 skill、`.mcp.json`、斜杠命令列表（含该文件夹的 skill）都按当前项目文件夹读取与写入。host 校验 `cwd` 必须是已存在的绝对文件夹。
+- 项目文件夹的信任：Claude Code 会加载所选文件夹自己的 `.mcp.json`、`.claude/settings*.json`（含 hooks）和 skill，其中的命令会在本机运行，所以选择器里提示"只选择你信任的文件夹"。
+- `~/.claude.json` 的 `projects` 键：Claude Code 在 Windows 上用正斜杠（`C:/Code/app`），host 按此写"本地"作用域配置。此前版本用 `C:\Users\…` 反斜杠键，在 Windows 上写入的"本地"配置 Claude Code 读不到，升级后这类旧条目不再显示。
 
 ### 4.7 会话（P1，已实现）
 
@@ -228,10 +230,10 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 | 方向 | 消息 |
 | --- | --- |
-| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`config_read`、`config_write`、`config_status`（MCP 连接状态）、`config_test`（测试未保存的 MCP server）、`config_skill`（读取 skill 详情） |
-| host → 扩展 | `ready`、`models`、`commands`、`info`、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`config`（配置读写、状态、测试、skill 详情的统一回复）、`done`、`error` |
+| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`pick_folder`（请 host 打开文件夹对话框）、`config_read`、`config_write`、`config_status`（MCP 连接状态）、`config_test`（测试未保存的 MCP server）、`config_skill`（读取 skill 详情） |
+| host → 扩展 | `ready`、`models`、`commands`、`info`、`folder`（对话框结果）、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`config`（配置读写、状态、测试、skill 详情的统一回复）、`done`、`error` |
 
-- 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。
+- 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。触及 Claude Code 状态的请求（`prompt`、`list_models`、会话类、`config_*`）都可带 `cwd`，缺省为主目录。
 - 取消先使旧 run 失去写入权，再清理。
 - 协议新增字段向后兼容；host 与扩展版本不匹配时，在状态栏提示升级。
 
@@ -273,7 +275,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 - M4：会话列表与恢复（§4.7）与 Skill 与 MCP 配置页（§4.6）已实现。配置页可列出、添加、编辑、删除、启用或停用
   用户/项目/本地 MCP server 与 skill；写入前由 host 生成 diff 并经用户确认，密钥值不回显（编辑时留空保留原值，
   diff 仅显示脱敏指纹）。已在 Chrome 中使用 360px 侧边栏宽度和临时 HOME 验证增删改、启停、粘贴与文件夹添加 skill、
-  取消与确认写入；项目级配置受 host `cwd = homedir()` 限制而指向 home。
+  取消与确认写入（当时项目级配置只能指向 home，现已支持选择项目文件夹，见 §4.6）。
   之后又加入：MCP 连接状态与工具列表、表单"测试连接"、skill 详情与 `SKILL.md` 编辑、搜索与分组、折叠 diff
   （见 §4.6）。这些在命令行驱动 host 验证过：连接状态对本机已配置 server 返回正确；测试连接覆盖成功、命令不存在、
   非法 URL、原 server 已删除；`SKILL.md` 保存覆盖读取、校验失败、无变化、错误 token、成功写入且附带文件不变（使用临时 HOME）。
