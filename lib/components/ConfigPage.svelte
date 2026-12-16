@@ -13,10 +13,12 @@
   import * as InputGroup from '@/lib/components/ui/input-group';
   import { Spinner } from '@/lib/components/ui/spinner';
   import type { HostConnection } from '../host.svelte';
-  import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry, McpStatus } from '../protocol';
+  import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry, McpStatus, SkillDetail as SkillDetailData } from '../protocol';
   import ConfigRow, { type RowState } from './ConfigRow.svelte';
   import McpServerForm from './McpServerForm.svelte';
   import SkillAddForm from './SkillAddForm.svelte';
+  import SkillDetail from './SkillDetail.svelte';
+  import SkillEditForm from './SkillEditForm.svelte';
 
   let { host, onclose }: { host: HostConnection; onclose: () => void } = $props();
 
@@ -42,6 +44,9 @@
   let formPreset = $state<McpServerEntry | null>(null);
   let query = $state('');
   let skillFormOpen = $state(false);
+  let skillEditing = $state<SkillDetailData | null>(null);
+  let skillEditOpen = $state(false);
+  let detailVersion = $state(0); // bumps after a write so expanded skills reload their SKILL.md
   let formError = $state<string | null>(null);
 
   let pending = $state<{ change: ConfigChange; preview: ConfigPreview } | null>(null);
@@ -103,7 +108,7 @@
   });
 
   $effect(() => {
-    if (!serverFormOpen && !skillFormOpen && !busy) {
+    if (!serverFormOpen && !skillFormOpen && !skillEditOpen && !busy) {
       editing = null;
       formPreset = null;
       formError = null;
@@ -148,6 +153,8 @@
       previewOpen = false;
       serverFormOpen = false;
       skillFormOpen = false;
+      skillEditOpen = false;
+      detailVersion += 1;
       editing = null;
       formError = null;
       error = null;
@@ -178,6 +185,12 @@
   function openSkillForm() {
     formError = null;
     skillFormOpen = true;
+  }
+
+  function editSkill(detail: SkillDetailData) {
+    skillEditing = detail;
+    formError = null;
+    skillEditOpen = true;
   }
 
   function openPreset(preset: McpServerEntry) {
@@ -231,12 +244,14 @@
         return change.original ? t('Update MCP server “{name}”', { name: change.server.name }) : t('Add MCP server “{name}”', { name: change.server.name });
       case 'skill_add':
         return t('Add skill “{name}”', { name: change.name });
+      case 'skill_save':
+        return t('Update skill “{name}”', { name: change.name });
     }
   }
 
   /** Small changes (toggle, delete) keep the diff folded; adding or editing shows it open. */
   function diffOpenByDefault(change: ConfigChange) {
-    return change.kind === 'mcp_upsert' || change.kind === 'skill_add';
+    return change.kind === 'mcp_upsert' || change.kind === 'skill_add' || change.kind === 'skill_save';
   }
 
   function diffCounts(hunks: ConfigPreview['files'][number]['hunks']) {
@@ -388,7 +403,11 @@
                   resetKey={toggleReset}
                   ontoggle={(enabled) => void propose({ kind: 'skill_toggle', name: skill.name, scope: skill.scope, enabled })}
                   ondelete={() => void propose({ kind: 'skill_delete', name: skill.name, scope: skill.scope })}
-                />
+                >
+                  {#key detailVersion}
+                    <SkillDetail {host} name={skill.name} scope={skill.scope} disabled={busy} onedit={editSkill} />
+                  {/key}
+                </ConfigRow>
               {/each}
             </section>
           {/each}
@@ -431,6 +450,24 @@
           {busy}
           onreview={(change) => void propose(change, true)}
           oncancel={() => (skillFormOpen = false)}
+        />
+      {/if}
+    </Dialog.Content>
+  </Dialog.Root>
+
+  <Dialog.Root bind:open={skillEditOpen}>
+    <Dialog.Content class="max-h-dvh overflow-y-auto">
+      <Dialog.Header>
+        <Dialog.Title>{t('Edit skill')}</Dialog.Title>
+        <Dialog.Description>{t('Saved to your Claude Code configuration after you review the diff.')}</Dialog.Description>
+      </Dialog.Header>
+      {#if skillEditOpen && skillEditing}
+        <SkillEditForm
+          skill={skillEditing}
+          error={formError}
+          {busy}
+          onreview={(change) => void propose(change, true)}
+          oncancel={() => (skillEditOpen = false)}
         />
       {/if}
     </Dialog.Content>

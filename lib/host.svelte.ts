@@ -3,7 +3,7 @@ import { contextBlocks, imageBlocks, type Attachment } from './attachments';
 import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, isErrorPageTab, isReadableUrl, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -369,6 +369,14 @@ export class HostConnection {
     });
   }
 
+  /** Read an installed skill's SKILL.md and file list. */
+  readSkill(name: string, scope: SkillScope): Promise<SkillDetail> {
+    return this.#configRequest({ type: 'config_skill', name, scope }).then((msg) => {
+      if (!msg.skill) throw new Error(t('The host returned no skill details.'));
+      return msg.skill;
+    });
+  }
+
   /** Start an unsaved server and report whether it connects and which tools it offers. */
   testMcpServer(server: McpServerInput, original?: { name: string; scope: ConfigScope }): Promise<McpStatus> {
     return this.#configRequest({ type: 'config_test', server, original }, 25_000).then((msg) => {
@@ -394,7 +402,8 @@ export class HostConnection {
   }
 
   #configRequest(
-    message: { type: 'config_read' } | { type: 'config_status' } | { type: 'config_test'; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
+    message: { type: 'config_read' } | { type: 'config_status' } | { type: 'config_skill'; name: string; scope: SkillScope }
+      | { type: 'config_test'; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
       | { type: 'config_write'; change: ConfigChange; token?: string },
     timeoutMs = 15_000,
   ): Promise<Extract<HostMessage, { type: 'config' }>> {

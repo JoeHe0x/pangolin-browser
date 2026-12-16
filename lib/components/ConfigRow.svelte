@@ -12,6 +12,7 @@
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import { Switch } from '@/lib/components/ui/switch';
+  import type { Snippet } from 'svelte';
   import type { McpTool } from '../protocol';
 
   let {
@@ -30,6 +31,7 @@
     ontoggle,
     onedit,
     ondelete,
+    children,
   }: {
     name: string;
     enabled: boolean;
@@ -49,6 +51,8 @@
     ontoggle: (enabled: boolean) => void;
     onedit?: () => void;
     ondelete: () => void;
+    /** Extra content shown below the row once expanded. Rendered outside the toggle button, so it may hold controls. */
+    children?: Snippet;
   } = $props();
 
   let expanded = $state(false);
@@ -129,4 +133,7 @@
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   </div>
+  {#if expanded && children}
+    <div class="mt-2 border-t border-border pt-2 pl-4">{@render children()}</div>
+  {/if}
 </div>

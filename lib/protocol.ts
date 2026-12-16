@@ -58,6 +58,9 @@ export type McpStatus = {
   tools?: McpTool[];
 };
 
+/** An installed skill's SKILL.md and its other files. `content` is empty when `truncated`, since a cut-off file must not be edited. */
+export type SkillDetail = { name: string; scope: SkillScope; content: string; truncated: boolean; files: string[] };
+
 export type DiffLine = { type: 'same' | 'add' | 'del'; text: string };
 export type ConfigDiffFile = {
   path: string;
@@ -84,6 +87,7 @@ export type ConfigChange =
   | { kind: 'mcp_toggle'; name: string; scope: ConfigScope; enabled: boolean }
   | { kind: 'mcp_delete'; name: string; scope: ConfigScope }
   | { kind: 'skill_toggle'; name: string; scope: SkillScope; enabled: boolean }
+  | { kind: 'skill_save'; scope: SkillScope; name: string; content: string }
   | { kind: 'skill_add'; scope: SkillScope; name: string; files: { path: string; contentBase64: string }[] }
   | { kind: 'skill_delete'; name: string; scope: SkillScope };
 
@@ -111,6 +115,7 @@ export type ClientMessage =
   /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
   | { type: 'config_status'; id: string }
   /** Try an unsaved server on its own. `original` lets kept secrets be read from the saved entry. */
+  | { type: 'config_skill'; id: string; scope: SkillScope; name: string }
   | { type: 'config_test'; id: string; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
   /** Without `token` this asks for a diff preview; with it, applies the reviewed plan. */
   | { type: 'config_write'; id: string; change: ConfigChange; token?: string };
@@ -131,4 +136,4 @@ export type HostMessage =
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }
-  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; applied?: boolean; error?: string };
+  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; skill?: SkillDetail; applied?: boolean; error?: string };

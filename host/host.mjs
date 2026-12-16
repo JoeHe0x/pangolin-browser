@@ -6,7 +6,7 @@ import { arch, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { applyConfig, previewConfig, readConfig, serverConfigForTest } from './config.mjs';
+import { applyConfig, previewConfig, readConfig, readSkillDetail, serverConfigForTest } from './config.mjs';
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
@@ -414,6 +414,12 @@ function handle(msg) {
         send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not check MCP servers.' });
       },
     );
+  } else if (msg.type === 'config_skill') {
+    try {
+      send({ type: 'config', id: msg.id, skill: readSkillDetail(msg.scope, msg.name) });
+    } catch (err) {
+      send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not read the skill.' });
+    }
   } else if (msg.type === 'config_test') {
     testMcpServer(msg.server, msg.original).then(
       (result) => send({ type: 'config', id: msg.id, tested: result }),

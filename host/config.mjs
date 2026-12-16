@@ -594,6 +594,51 @@ function skillRelative(root, full) {
   return full.slice(resolve(root).length + 1).split(sep).join('/');
 }
 
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+function validateSkillMd(text, name) {
+  if (text.includes('\0')) throw new Error('SKILL.md must be a text file.');
+  const fm = parseFrontmatter(text);
+  if (!fm) throw new Error('SKILL.md must start with YAML frontmatter (---).');
+  if (!fm.name) throw new Error('SKILL.md frontmatter needs a name.');
+  if (fm.name !== name) throw new Error(`The skill name must match "name: ${fm.name}" in SKILL.md.`);
+  if (!fm.description) throw new Error('SKILL.md frontmatter needs a description.');
+}
+
+/** SKILL.md and the other files of an installed skill, for the details view and the editor. Read-only. */
+export function readSkillDetail(scope, name) {
+  if (typeof name !== 'string' || !SKILL_NAME.test(name)) throw new Error('Invalid skill.');
+  const dir = resolve(skillRoot(scope), name);
+  const file = join(dir, 'SKILL.md');
+  if (!existsSync(file) || lstatSync(file).isSymbolicLink()) throw new Error(`Skill "${name}" no longer exists.`);
+  const size = statSync(file).size;
+  // A cut-off SKILL.md must not be editable: saving it would drop the rest.
+  const truncated = size > MAX_SKILL_BYTES;
+  const content = truncated ? '' : readFileSync(file, 'utf8');
+  let files = [];
+  try {
+    files = walkFiles(dir)
+      .map((full) => skillRelative(dir, full))
+      .filter((path) => path !== 'SKILL.md')
+      .slice(0, MAX_SKILL_FILES);
+  } catch {
+    // a symbolic link inside the folder: still show SKILL.md, just not the file list
+  }
+  return { name, scope, content, truncated, files };
+}
+
+function planSkillSave(state, change) {
+  const { scope, name, content } = change;
+  if (typeof name !== 'string' || !SKILL_NAME.test(name)) throw new Error('Invalid skill.');
+  if (typeof content !== 'string') throw new Error('Missing SKILL.md content.');
+  const bytes = Buffer.from(content, 'utf8');
+  if (bytes.length > MAX_SKILL_BYTES) throw new Error('SKILL.md is too large (limit 500 KB).');
+  validateSkillMd(content, name);
+  const file = join(resolve(skillRoot(scope), name), 'SKILL.md');
+  if (!existsSync(file) || lstatSync(file).isSymbolicLink()) throw new Error(`Skill "${name}" no longer exists.`);
+  state.set(file, { path: file, kind: 'text', beforeText: readText(file), afterContent: bytes });
+}
+
 function planSkillAdd(state, change) {
   const { scope, name, files } = change;
   const root = skillRoot(scope);
@@ -616,13 +661,7 @@ function planSkillAdd(state, change) {
     decoded.push({ target, relative, bytes });
   }
   if (!skillMd) throw new Error('The skill folder needs a SKILL.md at its root.');
-  const text = skillMd.toString('utf8');
-  if (text.includes('\0')) throw new Error('SKILL.md must be a text file.');
-  const fm = parseFrontmatter(text);
-  if (!fm) throw new Error('SKILL.md must start with YAML frontmatter (---).');
-  if (!fm.name) throw new Error('SKILL.md frontmatter needs a name.');
-  if (fm.name !== name) throw new Error(`The skill name must match "name: ${fm.name}" in SKILL.md.`);
-  if (!fm.description) throw new Error('SKILL.md frontmatter needs a description.');
+  validateSkillMd(skillMd.toString('utf8'), name);
 
   for (const file of decoded) {
     const entry = { path: file.target, kind: 'text', beforeText: null, afterContent: file.bytes };
@@ -669,6 +708,9 @@ function plan(change) {
       break;
     case 'skill_add':
       planSkillAdd(state, change);
+      break;
+    case 'skill_save':
+      planSkillSave(state, change);
       break;
     case 'skill_delete':
       planSkillDelete(state, change);
