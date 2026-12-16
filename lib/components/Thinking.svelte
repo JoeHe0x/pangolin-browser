@@ -22,7 +22,7 @@
     <Trace.CollapsibleTrigger class="max-w-full">
       <Trace.Line
         status={running ? 'running' : undefined}
-        class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring hover:bg-accent"
+        class="w-fit gap-2 py-1 font-code text-xs text-muted-foreground transition-colors hover:text-foreground"
       >
         <TraceMarker status={running ? 'running' : 'done'} icon={THINKING_ICON} />
         <Trace.Title class="text-primary">{title}</Trace.Title>

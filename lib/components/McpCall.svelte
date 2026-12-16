@@ -21,7 +21,7 @@
 {#snippet line()}
   <Trace.Line
     status={lineStatus}
-    class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring"
+    class="w-fit gap-2 py-1 font-code text-xs text-muted-foreground transition-colors hover:text-foreground"
   >
     <TraceMarker status={item.status} icon={mcpToolIcon(item.name)} />
     <Trace.Title class="text-primary">{source.tool}</Trace.Title>

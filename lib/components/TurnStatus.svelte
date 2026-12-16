@@ -1,17 +1,21 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import type { UserItem } from '../host.svelte';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import X from '@lucide/svelte/icons/x';
+  import type { ChatMessage, UserItem } from '../host.svelte';
+  import { activitySummary, currentCall } from '../tool-display';
   import { formatDuration, spanLabel } from '../turns';
 
   let {
     user,
+    items,
     live,
     expanded,
     ontoggle,
     onretry,
-  }: { user: UserItem; live: boolean; expanded: boolean; ontoggle: () => void; onretry?: () => void } = $props();
+  }: { user: UserItem; items: ChatMessage[]; live: boolean; expanded: boolean; ontoggle: () => void; onretry?: () => void } = $props();
 
   let now = $state(Date.now());
   $effect(() => {
@@ -28,20 +32,37 @@
     if (user.outcome === 'failed') return span ? t('Failed after {span}', { span }) : t('Failed');
     return span ? t('Worked for {span}', { span }) : t('Worked');
   });
+  const summary = $derived(activitySummary(items));
+  const current = $derived(live ? currentCall(items) : undefined);
+  const failed = $derived(user.outcome === 'failed');
+  const stopped = $derived(user.outcome === 'interrupted');
 </script>
 
-<!-- Once settled, the duration toggles the turn's thinking and tool steps. -->
+<!-- The duration and what the agent did; it toggles the turn's thinking and tool steps. -->
 <button
   type="button"
-  class="flex min-h-7.5 w-fit items-center gap-1 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-muted-foreground transition-colors hover:border-ring hover:text-foreground disabled:pointer-events-none {user.outcome === 'failed' ? 'text-destructive' : ''}"
-  disabled={live}
+  class="flex w-full min-w-0 items-start gap-1.5 py-0.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground {failed ? 'text-destructive' : ''}"
   aria-expanded={expanded}
   onclick={ontoggle}
 >
-  <span class={live ? 'shimmer' : ''}>{label}</span>
-  {#if !live}<ChevronRight class="size-3.5 transition-transform {expanded ? 'rotate-90' : ''}" />{/if}
+  <ChevronRight class="mt-px size-3.5 shrink-0 transition-transform {expanded ? 'rotate-90' : ''}" />
+  {#if summary}
+    <span class="min-w-0 break-words {live ? 'shimmer' : ''}">{summary}</span>
+    {#if !live}
+      {#if failed || stopped}<X class="mt-px size-3.5 shrink-0" />{:else}<Check class="mt-px size-3.5 shrink-0 text-success" />{/if}
+    {/if}
+    <span class="ml-auto shrink-0 pl-2 tabular-nums text-muted-foreground/70">{label}</span>
+  {:else}
+    <span class="shrink-0 {live ? 'shimmer' : ''}">{label}</span>
+    {#if !live}
+      {#if failed || stopped}<X class="mt-px size-3.5 shrink-0" />{:else}<Check class="mt-px size-3.5 shrink-0 text-success" />{/if}
+    {/if}
+  {/if}
 </button>
-{#if onretry && (user.outcome === 'failed' || user.outcome === 'interrupted')}
+{#if current}
+  <p class="-mt-1 truncate pl-5 font-code text-xs text-muted-foreground/70">{current}</p>
+{/if}
+{#if onretry && (failed || stopped)}
   <button type="button" class="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground" onclick={onretry}>
     <RotateCcw class="size-3.5" /> {t('Retry')}
   </button>

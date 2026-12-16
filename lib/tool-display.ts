@@ -16,6 +16,8 @@ import Plug from '@lucide/svelte/icons/plug';
 import Terminal from '@lucide/svelte/icons/terminal';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
 import Wrench from '@lucide/svelte/icons/wrench';
+import { t } from './i18n.svelte';
+import type { ChatMessage } from './host.svelte';
 import type { ToolName } from './protocol';
 
 type Icon = Component<{ class?: string }>;
@@ -75,4 +77,53 @@ export function inputSummary(input: string | undefined): string | undefined {
     return text.replace(/\s+/g, ' ').trim();
   }
   return undefined;
+}
+
+/** Labels of the page tools; pass through `t()` where shown. */
+export const PAGE_TOOL_LABELS: Record<ToolName, string> = {
+  get_page: 'Read page',
+  screenshot: 'Take screenshot',
+  click: 'Click element',
+  type: 'Type text',
+  select: 'Choose option',
+  navigate: 'Open page',
+};
+
+type Kind = 'command' | 'file' | 'edit' | 'page' | 'tool';
+
+function kindOf(m: ChatMessage): Kind | null {
+  if (m.role === 'tool') return 'page';
+  if (m.role !== 'mcp') return null;
+  if (m.name === 'Bash') return 'command';
+  if (m.name === 'Read' || m.name === 'Grep' || m.name === 'Glob') return 'file';
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(m.name)) return 'edit';
+  return 'tool';
+}
+
+const COUNT_TEXT: Record<Kind, [one: string, many: string]> = {
+  command: ['ran {n} command', 'ran {n} commands'],
+  file: ['read {n} file', 'read {n} files'],
+  edit: ['edited {n} file', 'edited {n} files'],
+  page: ['{n} page action', '{n} page actions'],
+  tool: ['called {n} tool', 'called {n} tools'],
+};
+
+/** "ran 2 commands, read 1 file": what a turn did, in the order each kind first appeared. */
+export function activitySummary(items: readonly ChatMessage[]): string {
+  const counts = new Map<Kind, number>();
+  for (const m of items) {
+    const kind = kindOf(m);
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const text = [...counts].map(([kind, n]) => t(COUNT_TEXT[kind][n === 1 ? 0 : 1], { n })).join(t(', '));
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The latest tool call as "Bash git status", for the line shown while the agent works. */
+export function currentCall(items: readonly ChatMessage[]): string | undefined {
+  const last = items.findLast((m) => m.role === 'tool' || m.role === 'mcp');
+  if (!last) return undefined;
+  if (last.role === 'tool') return [t(PAGE_TOOL_LABELS[last.name]), last.args?.selector ?? last.args?.url ?? last.args?.text].filter(Boolean).join(' ');
+  const source = /^mcp__.+?__(.+)$/.exec(last.name);
+  return [source ? source[1] : last.name, inputSummary(last.input)].filter(Boolean).join(' ');
 }
