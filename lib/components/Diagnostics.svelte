@@ -18,6 +18,17 @@
   const themes: [Theme, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
 
+  /** `Key: value` lines of the diagnostics text, as rows; the copy button still copies the plain text. */
+  const rows = $derived(
+    host
+      .diagnostics()
+      .split('\n')
+      .map((line) => {
+        const at = line.indexOf(': ');
+        return at < 0 ? { key: '', value: line } : { key: line.slice(0, at), value: line.slice(at + 2) };
+      }),
+  );
+
   let copied = $state(false);
   async function copy() {
     await navigator.clipboard.writeText(host.diagnostics());
@@ -32,24 +43,49 @@
     <span class="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}"></span>
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="w-72 text-xs">
-    <p class="px-2 py-1.5 whitespace-pre-line text-muted-foreground">{hint[host.status]}</p>
-    <pre class="px-2 pb-1.5 font-code leading-relaxed whitespace-pre-wrap">{host.diagnostics()}</pre>
+    <div class="flex items-start gap-2 px-2 py-1.5">
+      <span class="mt-1 size-2 shrink-0 rounded-full {statusDot[host.status]}"></span>
+      <p class="whitespace-pre-line">{hint[host.status]}</p>
+    </div>
+    <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-2 pb-1.5">
+      {#each rows as row, i (i)}
+        {#if row.key}
+          <dt class="text-muted-foreground">{row.key}</dt>
+          <dd class="min-w-0 break-words text-right font-code">{row.value}</dd>
+        {:else}
+          <dd class="col-span-2 break-words font-code">{row.value}</dd>
+        {/if}
+      {/each}
+    </dl>
     <DropdownMenu.Item class="gap-2" closeOnSelect={false} onSelect={copy}>
       {#if copied}<Check />{:else}<Copy />{/if} {t('Copy diagnostics')}
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
-    <DropdownMenu.Label>{t('Theme')}</DropdownMenu.Label>
-    <DropdownMenu.RadioGroup value={appearance.theme} onValueChange={(v) => setTheme(v as Theme)}>
-      {#each themes as [value, label] (value)}
-        <DropdownMenu.RadioItem {value}>{t(label)}</DropdownMenu.RadioItem>
-      {/each}
-    </DropdownMenu.RadioGroup>
-    <DropdownMenu.Separator />
-    <DropdownMenu.Label>{t('Language')}</DropdownMenu.Label>
-    <DropdownMenu.RadioGroup value={language.value} onValueChange={(v) => setLanguage(v as Language)}>
-      {#each languages as [value, label] (value)}
-        <DropdownMenu.RadioItem {value}>{value === 'auto' ? t(label) : label}</DropdownMenu.RadioItem>
-      {/each}
-    </DropdownMenu.RadioGroup>
+    <div class="flex items-center justify-between gap-3 px-2 py-1.5">
+      <span class="text-muted-foreground">{t('Theme')}</span>
+      <div class="flex gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label={t('Theme')}>
+        {#each themes as [value, label] (value)}
+          <button
+            type="button"
+            aria-pressed={appearance.theme === value}
+            class="rounded-md px-2 py-1 transition-colors {appearance.theme === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => setTheme(value)}
+          >{t(label)}</button>
+        {/each}
+      </div>
+    </div>
+    <div class="flex items-center justify-between gap-3 px-2 py-1.5">
+      <span class="text-muted-foreground">{t('Language')}</span>
+      <div class="flex gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label={t('Language')}>
+        {#each languages as [value, label] (value)}
+          <button
+            type="button"
+            aria-pressed={language.value === value}
+            class="rounded-md px-2 py-1 transition-colors {language.value === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => setLanguage(value)}
+          >{value === 'auto' ? t(label) : label}</button>
+        {/each}
+      </div>
+    </div>
   </DropdownMenu.Content>
 </DropdownMenu.Root>
