@@ -311,7 +311,7 @@
     <div class="flex items-center gap-2">
       <InputGroup.Root class="h-8 min-w-0 flex-1">
         <InputGroup.Addon><Search /></InputGroup.Addon>
-        <InputGroup.Input bind:value={query} placeholder={tab === 'mcp' ? t('Search servers') : t('Search skills')} aria-label={t('Search')} />
+        <InputGroup.Input class="text-sm" bind:value={query} placeholder={tab === 'mcp' ? t('Search servers') : t('Search skills')} aria-label={t('Search')} />
       </InputGroup.Root>
       {#if tab === 'mcp'}
         <Button size="sm" onclick={addServer} disabled={busy || !snapshot}><Plus /> {t('Add server')}</Button>

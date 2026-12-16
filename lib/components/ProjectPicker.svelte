@@ -20,6 +20,7 @@
     onpick: () => Promise<string | null>;
   } = $props();
 
+  let open = $state(false);
   let error = $state<string | null>(null);
   let picking = $state(false);
 
@@ -28,7 +29,10 @@
     picking = true;
     try {
       const path = await onpick();
-      if (path) onchoose(path);
+      if (path) {
+        onchoose(path);
+        open = false; // the item keeps the menu open while the dialog is up; close it once a folder is chosen
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -37,7 +41,7 @@
   }
 </script>
 
-<DropdownMenu.Root onOpenChange={(open) => open && (error = null)}>
+<DropdownMenu.Root bind:open onOpenChange={(isOpen) => isOpen && (error = null)}>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
       <Button {...props} variant="ghost" size="sm" class="mr-auto max-w-48 min-w-0 gap-1.5 px-2 text-muted-foreground" title={project ?? t('Home folder')} aria-label={t('Project folder')}>

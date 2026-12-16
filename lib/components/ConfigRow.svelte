@@ -84,7 +84,7 @@
           <ChevronRight class="size-3 shrink-0 text-muted-foreground transition-transform {expanded ? 'rotate-90' : ''}" />
         </span>
         <span
-          class="mt-0.5 block text-xs text-muted-foreground {mono ? 'font-code' : 'leading-relaxed'} {expanded ? 'break-all whitespace-pre-wrap' : 'line-clamp-2'} {summary ? '' : 'italic'}"
+          class="mt-0.5 block text-xs text-muted-foreground {mono ? 'font-code' : 'leading-relaxed'} {expanded ? (mono ? 'break-all whitespace-pre-wrap' : 'break-words') : 'line-clamp-2'} {summary ? '' : 'italic'}"
         >{summary || t('No description')}</span>
         {#if expanded && meta}
           <span class="mt-1 block text-xs break-all text-muted-foreground">{meta}</span>
