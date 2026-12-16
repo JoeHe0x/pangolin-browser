@@ -137,6 +137,10 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 列出 Claude Code 已有的 skill 与 MCP server（用户级、项目级）。
 - 手动添加、编辑、删除、启用或停用 MCP server（命令、参数、环境变量，或 URL）。
 - 手动添加 skill：选择目录或粘贴 `SKILL.md`。
+- 查看与编辑 skill：展开 skill 行只读查看 `SKILL.md` 全文和附带文件列表；可编辑 `SKILL.md`（只替换该文件，校验规则同添加：frontmatter、`name` 与目录名一致、有 `description`、不超过 500 KB；超过上限时不显示也不允许编辑，避免截断后保存丢内容）。
+- MCP 连接状态：配置加载后由 host 启动已配置的 server（经 SDK 的 `mcpServerStatus()`，空闲 query，`cwd` 同真实对话），返回连接状态、截断后的错误信息和工具列表（名称、描述、只读/破坏性标记）；不返回 env、请求头等配置值。面板用状态点区分已连接、失败、需登录、检测中、已停用。
+- 测试连接：MCP 表单可在保存前单独启动表单里的 server（`strictMcpConfig`，只启动这一个）并显示结果；编辑时"保持不变"的密钥由 host 从已保存配置读取。stdio 会在本机真的启动所填命令，由用户点击按钮触发。
+- 列表支持搜索、按作用域（用户/项目/本地）分组；操作收进行内菜单；确认弹窗先用一句话说明更改，diff 按文件折叠（添加与编辑默认展开）。确认步骤不省略。
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
 - 密钥类环境变量不回显，不写入日志。
 - 实现备注（2026-12-17）：host 的 `cwd` 是 `homedir()`，因此"项目级"指向 home（项目 `.mcp.json` 即 `~/.mcp.json`，项目 skill 目录与用户 skill 目录相同）。Claude Code 没有用户/本地 MCP 的停用标记，停用项保存在 `~/.claude.json` 的 `pangolinDisabledMcpServers`；项目级使用官方的 `enabledMcpjsonServers` / `disabledMcpjsonServers`。
@@ -224,8 +228,8 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 | 方向 | 消息 |
 | --- | --- |
-| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`config_read`、`config_write` |
-| host → 扩展 | `ready`、`models`、`commands`、`info`、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`done`、`error` |
+| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`config_read`、`config_write`、`config_status`（MCP 连接状态）、`config_test`（测试未保存的 MCP server）、`config_skill`（读取 skill 详情） |
+| host → 扩展 | `ready`、`models`、`commands`、`info`、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`config`（配置读写、状态、测试、skill 详情的统一回复）、`done`、`error` |
 
 - 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。
 - 取消先使旧 run 失去写入权，再清理。
@@ -270,6 +274,10 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
   用户/项目/本地 MCP server 与 skill；写入前由 host 生成 diff 并经用户确认，密钥值不回显（编辑时留空保留原值，
   diff 仅显示脱敏指纹）。已在 Chrome 中使用 360px 侧边栏宽度和临时 HOME 验证增删改、启停、粘贴与文件夹添加 skill、
   取消与确认写入；项目级配置受 host `cwd = homedir()` 限制而指向 home。
+  之后又加入：MCP 连接状态与工具列表、表单"测试连接"、skill 详情与 `SKILL.md` 编辑、搜索与分组、折叠 diff
+  （见 §4.6）。这些在命令行驱动 host 验证过：连接状态对本机已配置 server 返回正确；测试连接覆盖成功、命令不存在、
+  非法 URL、原 server 已删除；`SKILL.md` 保存覆盖读取、校验失败、无变化、错误 token、成功写入且附带文件不变（使用临时 HOME）。
+  **新版配置页界面尚未在 Chrome 里实际点过**（连接状态点、行展开、测试结果面板、skill 编辑弹窗）。
 - M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
   安装流程在临时目录里按发布包完整走过一遍（解压、安装依赖、注册、按 Chrome 的方式启动 host、卸载），
   **尚未在没有 Node、没有登录 Claude 的干净 Windows 机器上验证**；扩展仍需手动"加载已解压的扩展程序"。

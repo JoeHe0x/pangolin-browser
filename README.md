@@ -27,11 +27,13 @@ Status: locally usable on Windows and macOS.
   panel (unless your own Claude settings allow it) and shows up in the chat as a trace row. Skills are
   available too.
 - **Skills & MCP:** a configuration page (the blocks icon in the header) lists and manages the local Claude
-  Code's MCP servers and skills. MCP servers can be added, edited, deleted, enabled or disabled across user,
-  project and local scopes; skills can be installed by pasting a `SKILL.md` or choosing a folder, then toggled or
-  deleted. Every write goes through the host, shows a redacted diff first, and is applied only after confirmation.
-  Secret env/header values are never sent back to the panel; leaving a secret field blank while editing keeps the
-  saved value.
+  Code's MCP servers and skills, with search and grouping by scope. MCP servers can be added, edited, deleted,
+  enabled or disabled across user, project and local scopes, and each row shows whether the server actually
+  connects and which tools it offers. The add/edit form has a Test connection button that starts the unsaved
+  server on its own. Skills can be installed by pasting a `SKILL.md` or choosing a folder, read in the page,
+  edited (`SKILL.md` only), toggled or deleted. Every write goes through the host, shows a redacted diff first,
+  and is applied only after confirmation. Secret env/header values are never sent back to the panel; leaving a
+  secret field blank while editing keeps the saved value.
 - **Settings:** the status dot in the header opens host and Claude Code versions, sign-in state, a "Copy
   diagnostics" button, a light/dark/system theme switch and an English/中文 switch.
 
@@ -81,7 +83,7 @@ Claude Agent SDK is a few hundred MB, so it needs network), and registers the na
 | `lib/element-picker.ts` | Injects the element picker into the active tab and returns the chosen element |
 | `entrypoints/page-reader.content.ts` | Injected on demand; extracts the main text with Readability |
 | `host/host.mjs` | Native messaging host; drives Claude Code through the Agent SDK |
-| `host/config.mjs` | Reads and writes Claude Code's skill/MCP configuration files with diff preview and secret redaction |
+| `host/config.mjs` | Reads and writes Claude Code's skill/MCP configuration files with diff preview and secret redaction; also reads a skill's `SKILL.md` and builds the config for a connection test |
 | `host/install.mjs` | Registers or removes the host on Windows and macOS; `--setup` is the packaged install (Windows) |
 | `scripts/package.mjs` | Assembles the release zip (templates in `scripts/package/`) |
 
