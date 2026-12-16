@@ -39,6 +39,15 @@ WXT（Chrome MV3）· Svelte 5（runes）· Tailwind 4 · TypeScript 6 · Node 2
 - 新代码一律使用 runes，不用 `export let` 与 store 作为组件入参。选型见 `docs/Svelte-5-Runes.md`；
   Svelte 官方文档镜像在 `docs/external/svelte/svelte-llms.txt`（来源 `https://svelte.dev/docs/svelte/llms.txt`，2026-12-16 拉取，对应 svelte 5.61；体积大，按需 grep，不要整份读取；升级 svelte 后重新下载覆盖）。
 
+### 组件文件约定
+
+- 业务组件在 `lib/components/` 根目录平铺，文件名用 PascalCase，单文件直接 import，不加 `index.ts` barrel。`lib/components/ui/` 保留 shadcn-svelte 生成时的 kebab-case + 按模块分目录，不改风格。
+- 达到以下任一条件时再按模块分目录，文件名仍用 PascalCase：
+  - `lib/components/` 业务组件达到 30 个以上；
+  - 出现第二个入口（如 options / popup）复用了其中一部分组件；
+  - 某个模块自成一个子系统（超过 5 个文件且有自己的状态）。
+- 分目录时按使用方划为 `chat/`（对话渲染）、`composer/`（输入与附件）、`shell/`（侧边栏外壳、会话、诊断）三组，不用 barrel 导出。
+
 ## 实现决策顺序
 
 新增功能或修复问题时，按顺序决策：
