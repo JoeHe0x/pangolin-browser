@@ -18,6 +18,7 @@ function send(msg) {
 }
 
 let modelsPromise = null;
+let commandList = [];
 
 /** List the selectable models once. An idle streaming input keeps the query from sending any prompt. */
 function loadModels() {
@@ -29,6 +30,10 @@ function loadModels() {
     const abort = new AbortController();
     const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [] } });
     try {
+      commandList = await q.supportedCommands().then(
+        (list) => list.map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
+        () => [], // commands are a convenience; the model list is what matters
+      );
       const list = await q.supportedModels();
       return list
         .filter((m) => m.value !== 'default') // "default" resolves differently from what Claude Code actually uses
@@ -53,6 +58,7 @@ function loadModels() {
 async function sendModels() {
   try {
     send({ type: 'models', models: await loadModels() });
+    send({ type: 'commands', commands: commandList });
   } catch (err) {
     console.error(err);
     send({ type: 'models', models: [], error: err instanceof Error ? err.message : String(err) });
@@ -143,8 +149,10 @@ function toHistory(messages) {
         const parts = typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : (b.content ?? []);
         item.detail = parts.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
       }
-      const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-      if (text) items.push({ role: 'user', text, parentUuid: prev });
+      // What the user typed is the last text block; blocks before it are attachments and context.
+      const shown = blocks.filter((b) => b.type === 'text' || b.type === 'image');
+      const text = shown.findLast((b) => b.type === 'text')?.text;
+      if (text) items.push({ role: 'user', text, parentUuid: prev, extras: shown.length - 1 || undefined });
     } else if (m.type === 'assistant') {
       for (const b of blocks) {
         if (b.type === 'text' && b.text) items.push({ role: 'assistant', text: b.text });
@@ -184,15 +192,28 @@ async function fork(sessionId, upToMessageId) {
   }
 }
 
+/** A plain string when only text was typed (so slash commands work); otherwise one message of content blocks. */
+function promptInput(text, context = [], images = []) {
+  if (!context.length && !images.length) return text;
+  const content = [
+    ...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.data } })),
+    ...context.map((c) => ({ type: 'text', text: c })),
+    { type: 'text', text },
+  ];
+  return (async function* () {
+    yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };
+  })();
+}
+
 async function runPrompt(req, attempt = 1) {
-  const { id, text, sessionId, model, effort } = req;
+  const { id, text, context, images, sessionId, model, effort } = req;
   const abort = new AbortController();
   runs.set(id, abort);
   let full = '';
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
   try {
     const stream = query({
-      prompt: text,
+      prompt: promptInput(text, context, images),
       options: {
         abortController: abort,
         cwd: homedir(),

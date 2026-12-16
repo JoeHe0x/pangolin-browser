@@ -1,17 +1,18 @@
+import { contextBlocks, imageBlocks, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type ClientMessage, type Effort, type HistoryItem, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type ClientMessage, type Effort, type CommandInfo, type HistoryItem, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
-export type UserItem = { role: 'user'; text: string; element?: PickedElement; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
+export type UserItem = { role: 'user'; text: string; element?: PickedElement; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; attachments?: Attachment[]; /** Attachment blocks of a restored prompt. */ extras?: number; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
 export type AssistantItem = { role: 'assistant'; text: string };
 /** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
 export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
 export type ToolItem = { role: 'tool'; name: ToolName; status: 'running' | 'done' | 'error'; args?: ToolArgs; detail?: string };
 export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem;
-export type QueuedMessage = { text: string; element?: PickedElement };
+export type QueuedMessage = { text: string; element?: PickedElement; attachments: Attachment[] };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 
@@ -38,6 +39,7 @@ export class HostConnection {
   picked = $state<PickedElement | null>(null);
   picking = $state(false);
   models = $state<ModelOption[]>([]);
+  commands = $state<CommandInfo[]>([]);
   modelsError = $state<string | null>(null);
   /** `null` follows the local Claude Code setting. */
   model = $state<string | null>(null);
@@ -59,7 +61,7 @@ export class HostConnection {
   #cancelled = false;
   #firstPrompt = '';
   #lastUuid: string | undefined;
-  #pendingEdit: { text: string; element?: PickedElement; index: number; parentUuid: string } | null = null;
+  #pendingEdit: { text: string; element?: PickedElement; attachments?: Attachment[]; index: number; parentUuid: string } | null = null;
   #workingTabId: number | null = null;
   #pickTabId: number | null = null;
   /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
@@ -77,6 +79,10 @@ export class HostConnection {
         this.status = 'ready';
         port.postMessage({ type: 'list_models' } satisfies ClientMessage);
         void this.#restoreLatest();
+        return;
+      }
+      if (msg.type === 'commands') {
+        this.commands = msg.commands;
         return;
       }
       if (msg.type === 'history') {
@@ -197,11 +203,11 @@ export class HostConnection {
   }
 
   /** Send now, or queue behind the run in progress. */
-  send(text: string) {
+  send(text: string, attachments: Attachment[] = []) {
     const element = this.picked ?? undefined;
     this.picked = null;
-    if (this.#activeId) this.queue.push({ text, element });
-    else void this.#dispatch(text, element);
+    if (this.#activeId) this.queue.push({ text, element, attachments });
+    else void this.#dispatch(text, element, attachments);
   }
 
   removeQueued(index: number) {
@@ -211,12 +217,12 @@ export class HostConnection {
   /** Run the next queued message; failures leave the queue for the user to look at. */
   #sendNext() {
     const next = this.queue.shift();
-    if (next) void this.#dispatch(next.text, next.element);
+    if (next) void this.#dispatch(next.text, next.element, next.attachments);
   }
 
   /** Send the turn's prompt again as a new turn. */
   retry(user: UserItem) {
-    if (!this.#activeId) void this.#dispatch(user.text, user.element);
+    if (!this.#activeId) void this.#dispatch(user.text, user.element, user.attachments);
   }
 
   /** Edit an earlier prompt: fork the chat just before it and send the new text from there. */
@@ -226,10 +232,10 @@ export class HostConnection {
     if (index < 0) return;
     if (!user.parentUuid || !this.#sessionId) {
       this.newChat(); // the first turn has nothing before it to keep
-      void this.#dispatch(text, user.element);
+      void this.#dispatch(text, user.element, user.attachments);
       return;
     }
-    this.#pendingEdit = { text, element: user.element, index, parentUuid: user.parentUuid };
+    this.#pendingEdit = { text, element: user.element, attachments: user.attachments, index, parentUuid: user.parentUuid };
     this.#port?.postMessage({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid } satisfies ClientMessage);
   }
 
@@ -248,10 +254,10 @@ export class HostConnection {
     this.#lastUuid = edit.parentUuid;
     this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now() });
     void saveSessionRecords(this.sessions);
-    void this.#dispatch(edit.text, edit.element);
+    void this.#dispatch(edit.text, edit.element, edit.attachments);
   }
 
-  async #dispatch(text: string, element?: PickedElement) {
+  async #dispatch(text: string, element?: PickedElement, attachments: Attachment[] = []) {
     if (!this.#port || this.#activeId) return;
     const id = crypto.randomUUID();
     this.#cancelled = false;
@@ -259,7 +265,7 @@ export class HostConnection {
     this.error = null;
     this.busy = true;
     if (!this.#sessionId) this.#firstPrompt = text;
-    this.messages.push({ role: 'user', text, element, parentUuid: this.#lastUuid, startedAt: Date.now() });
+    this.messages.push({ role: 'user', text, element, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt: Date.now() });
     // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
     const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
     this.#workingTabId = tab?.id ?? null;
@@ -267,7 +273,9 @@ export class HostConnection {
     const msg: ClientMessage = {
       type: 'prompt',
       id,
-      text: element ? `${describePicked(element)}\n\n${text}` : text,
+      text,
+      context: [...contextBlocks(attachments), ...(element ? [describePicked(element)] : [])],
+      images: imageBlocks(attachments),
       sessionId: this.#sessionId,
       model: this.model ?? undefined,
       effort: this.effort ?? undefined,
@@ -397,7 +405,7 @@ export class HostConnection {
     }
     this.messages = items.map((item): ChatMessage =>
       item.role === 'user'
-        ? { role: 'user', text: item.text, parentUuid: item.parentUuid, outcome: 'done' }
+        ? { role: 'user', text: item.text, parentUuid: item.parentUuid, extras: item.extras, outcome: 'done' }
         : item.role === 'thinking'
           ? { role: 'thinking', text: item.text, startedAt: 0, endedAt: 0 }
           : item,

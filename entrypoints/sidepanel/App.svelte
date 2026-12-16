@@ -12,6 +12,7 @@
   import SessionList from '../../lib/components/SessionList.svelte';
   import { Spinner } from '@/lib/components/ui/spinner';
   import Welcome from '../../lib/components/Welcome.svelte';
+  import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
 
@@ -22,8 +23,8 @@
 
   onMount(() => host.connect());
 
-  function send(text: string) {
-    host.send(text);
+  function send(text: string, attachments: Attachment[] = []) {
+    host.send(text, attachments);
   }
 </script>
 
@@ -101,7 +102,9 @@
       onpick={() => host.startPick()}
       oncancelpick={() => host.cancelPick()}
       onclearpicked={() => (host.picked = null)}
+      commands={host.commands}
       onsend={send}
+      onnew={() => host.newChat()}
       oncancel={() => host.cancel()}
       onstopsharing={() => (host.sharing = false)}
       onshare={() => (host.sharing = true)}

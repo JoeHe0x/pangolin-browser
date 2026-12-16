@@ -2,14 +2,20 @@
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import SquareDashedMousePointer from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import Square from '@lucide/svelte/icons/square';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import Globe from '@lucide/svelte/icons/globe';
+  import Paperclip from '@lucide/svelte/icons/paperclip';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
   import type { PickedElement } from '../element-picker';
+  import { attachFile, attachTab, MAX_ATTACHMENTS, type Attachment } from '../attachments';
   import type { PageTab } from '../host.svelte';
+  import type { CommandInfo } from '../protocol';
   import { isReadableUrl } from '../page-tools';
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
   import * as InputGroup from '@/lib/components/ui/input-group';
+  import ComposerMenu, { type MenuItem } from './ComposerMenu.svelte';
   import TabChip from './TabChip.svelte';
 
   let {
@@ -22,7 +28,9 @@
     onpick,
     oncancelpick,
     onclearpicked,
+    commands,
     onsend,
+    onnew,
     oncancel,
     onstopsharing,
     onshare,
@@ -37,7 +45,9 @@
     onpick: () => void;
     oncancelpick: () => void;
     onclearpicked: () => void;
-    onsend: (text: string) => void;
+    commands: CommandInfo[];
+    onsend: (text: string, attachments: Attachment[]) => void;
+    onnew: () => void;
     oncancel: () => void;
     onstopsharing: () => void;
     onshare: () => void;
@@ -46,16 +56,142 @@
   } = $props();
 
   let draft = $state('');
-  const canSend = $derived(!disabled && draft.trim().length > 0);
+  let attachments = $state<Attachment[]>([]);
+  let attachError = $state<string | null>(null);
+  let textarea = $state<HTMLTextAreaElement | null>(null);
+  let fileInput = $state<HTMLInputElement | null>(null);
+  const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
+
+  // --- "/" commands and "@" tab mentions: a menu over the token before the caret ---
+  const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: 'Start a new chat', argumentHint: '' }];
+  let caret = $state(0);
+  let active = $state(0);
+  let dismissed = $state(false);
+  let tabs = $state<{ id: number; title: string; url: string }[]>([]);
+
+  const token = $derived.by(() => {
+    const before = draft.slice(0, caret);
+    const slash = /^\/(\S*)$/.exec(before);
+    if (slash) return { kind: 'command' as const, query: slash[1]!, start: 0 };
+    const at = /(?:^|\s)@(\S*)$/.exec(before);
+    if (at) return { kind: 'tab' as const, query: at[1]!, start: caret - at[1]!.length - 1 };
+    return null;
+  });
+
+  const options = $derived.by((): MenuItem[] => {
+    if (!token || dismissed) return [];
+    const q = token.query.toLowerCase();
+    if (token.kind === 'command') {
+      return [...LOCAL_COMMANDS, ...commands]
+        .filter((c) => c.name.toLowerCase().startsWith(q))
+        .slice(0, 8)
+        .map((c) => ({ key: c.name, label: `/${c.name}`, hint: c.argumentHint ? `${c.argumentHint} ${c.description}` : c.description }));
+    }
+    return tabs
+      .filter((t) => !attachments.some((a) => a.kind === 'tab' && a.url === t.url))
+      .filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(q))
+      .slice(0, 8)
+      .map((t) => ({ key: String(t.id), label: t.title || t.url, hint: new URL(t.url).host }));
+  });
+
+  $effect(() => {
+    // Opening an "@" mention lists the window's readable tabs.
+    if (token?.kind !== 'tab') return;
+    void chrome.tabs.query({ currentWindow: true }).then((all) => {
+      tabs = all.flatMap((t) => (t.id !== undefined && isReadableUrl(t.url) ? [{ id: t.id, title: t.title ?? '', url: t.url! }] : []));
+    });
+  });
+
+  function syncCaret() {
+    caret = textarea?.selectionStart ?? draft.length;
+  }
+
+  function oninput() {
+    dismissed = false;
+    active = 0;
+    syncCaret();
+  }
+
+  async function choose(index: number) {
+    const item = options[index];
+    if (!item || !token) return;
+    const rest = draft.slice(caret);
+    if (token.kind === 'command') {
+      if (item.key === 'new') {
+        draft = '';
+        onnew();
+      } else draft = `/${item.key} ${rest}`;
+    } else {
+      const tab = tabs.find((t) => String(t.id) === item.key);
+      draft = draft.slice(0, token.start) + rest;
+      if (tab) await add(attachTab(tab));
+    }
+    requestAnimationFrame(() => {
+      textarea?.focus();
+      caret = textarea?.selectionStart ?? 0;
+    });
+  }
+
+  // --- attachments ---
+  async function add(pending: Promise<Attachment>) {
+    attachError = null;
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      attachError = `At most ${MAX_ATTACHMENTS} attachments per message.`;
+      return;
+    }
+    try {
+      attachments.push(await pending);
+    } catch (err) {
+      attachError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  function addFiles(files: Iterable<File>) {
+    for (const file of files) void add(attachFile(file));
+  }
+
+  function onpaste(e: ClipboardEvent) {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (files.length === 0) return;
+    e.preventDefault();
+    addFiles(files);
+  }
+
+  function ondrop(e: DragEvent) {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
+  }
 
   function submit() {
     if (!canSend) return;
     const text = draft.trim();
+    const sent = $state.snapshot(attachments);
     draft = '';
-    onsend(text);
+    attachments = [];
+    attachError = null;
+    if (text === '/new') return onnew();
+    onsend(text, sent);
   }
 
   function onkeydown(e: KeyboardEvent) {
+    if (options.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length;
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        void choose(active);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        dismissed = true;
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
@@ -64,6 +200,10 @@
 </script>
 
 <!-- The group would draw a dark 3px ring while typing; keep the quiet border instead. -->
+<div class="relative" role="presentation" ondragover={(e) => e.preventDefault()} {ondrop}>
+{#if options.length > 0}
+  <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} />
+{/if}
 <InputGroup.Root
   class="rounded-3xl bg-background shadow-lg dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
 >
@@ -80,16 +220,56 @@
         </Button>
       </Badge>
     {/if}
+    {#if attachments.length > 0}
+      <div class="flex flex-wrap gap-2">
+        {#each attachments as a (a.id)}
+          <Badge variant="outline" class="h-8 max-w-full gap-1.5 pr-1 pl-2 text-sm font-normal" title={a.kind === 'tab' ? a.url : a.name}>
+            {#if a.kind === 'image'}
+              <img class="size-5 shrink-0 rounded-sm object-cover" src={a.preview} alt="" />
+            {:else if a.kind === 'tab'}
+              <Globe class="size-4 shrink-0 text-muted-foreground" />
+            {:else}
+              <FileText class="size-4 shrink-0 text-muted-foreground" />
+            {/if}
+            <span class="min-w-0 truncate">{a.name}</span>
+            <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label="Remove {a.name}" onclick={() => (attachments = attachments.filter((x) => x.id !== a.id))}>
+              <X />
+            </Button>
+          </Badge>
+        {/each}
+      </div>
+    {/if}
+    {#if attachError}
+      <p class="px-1 text-xs text-destructive" role="alert">{attachError}</p>
+    {/if}
   </InputGroup.Addon>
   <InputGroup.Textarea
     class="field-sizing-content max-h-40 min-h-10 px-4 text-base"
     rows={1}
     bind:value={draft}
+    bind:ref={textarea}
     placeholder={disabled ? 'Waiting for the host…' : busy ? 'Queue a message to run next…' : 'Ask your local agent…'}
     {onkeydown}
+    {oninput}
+    {onpaste}
+    onkeyup={syncCaret}
+    onclick={syncCaret}
   />
   <InputGroup.Addon align="block-end" class="justify-between">
     <div class="flex items-center gap-1">
+      <InputGroup.Button size="icon-sm" variant="secondary" class="size-10 rounded-full text-muted-foreground" aria-label="Attach files" title="Attach images or text files" onclick={() => fileInput?.click()}>
+        <Paperclip />
+      </InputGroup.Button>
+      <input
+        bind:this={fileInput}
+        type="file"
+        multiple
+        hidden
+        onchange={(e) => {
+          addFiles(e.currentTarget.files ?? []);
+          e.currentTarget.value = '';
+        }}
+      />
       {#if tab && isReadableUrl(tab.url)}
         <InputGroup.Button
           size="icon-sm"
@@ -106,7 +286,7 @@
     </div>
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
-    {#if busy && !draft.trim()}
+    {#if busy && !canSend}
       <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full" aria-label="Stop" title="Stop" onclick={oncancel}>
         <Square class="fill-current" />
       </InputGroup.Button>
@@ -119,3 +299,4 @@
     </div>
   </InputGroup.Addon>
 </InputGroup.Root>
+</div>

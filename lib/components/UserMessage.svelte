@@ -1,4 +1,7 @@
 <script lang="ts">
+  import FileText from '@lucide/svelte/icons/file-text';
+  import Globe from '@lucide/svelte/icons/globe';
+  import Paperclip from '@lucide/svelte/icons/paperclip';
   import Pencil from '@lucide/svelte/icons/pencil';
   import { Button } from '@/lib/components/ui/button';
   import * as Message from '@/lib/components/ui/message';
@@ -36,6 +39,22 @@
       <p class="max-w-full truncate text-xs text-muted-foreground" title={item.element.selector}>
         <code class="font-code">{item.element.tag}</code> {item.element.text || item.element.selector}
       </p>
+    {/if}
+    {#if item.attachments?.length}
+      <div class="flex max-w-full flex-wrap justify-end gap-1.5">
+        {#each item.attachments as a (a.id)}
+          {#if a.kind === 'image'}
+            <img class="size-16 rounded-lg object-cover" src={a.preview} alt={a.name} title={a.name} />
+          {:else}
+            <span class="flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs text-muted-foreground" title={a.kind === 'tab' ? a.url : a.name}>
+              {#if a.kind === 'tab'}<Globe class="size-3.5 shrink-0" />{:else}<FileText class="size-3.5 shrink-0" />{/if}
+              <span class="truncate">{a.name}</span>
+            </span>
+          {/if}
+        {/each}
+      </div>
+    {:else if item.extras}
+      <p class="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip class="size-3.5" /> {item.extras} attachment{item.extras > 1 ? 's' : ''}</p>
     {/if}
     {#if editing}
       <div class="flex w-full flex-col items-end gap-2">

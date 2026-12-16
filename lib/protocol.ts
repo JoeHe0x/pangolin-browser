@@ -14,13 +14,19 @@ export type ToolContent =
 
 /** One restored transcript entry; timing is not kept in Claude's session files. */
 export type HistoryItem =
-  | { role: 'user'; text: string; parentUuid?: string }
+  /** `extras`: attachment blocks that came with the prompt, whose content is not replayed. */
+  | { role: 'user'; text: string; parentUuid?: string; extras?: number }
   | { role: 'assistant'; text: string }
   | { role: 'thinking'; text: string }
   | { role: 'tool'; name: ToolName; status: 'done' | 'error'; detail?: string };
 
+export type PromptImage = { mimeType: string; data: string };
+/** A slash command the local Claude Code offers (skills, built-ins). */
+export type CommandInfo = { name: string; description: string; argumentHint: string };
+
 export type ClientMessage =
-  | { type: 'prompt'; id: string; text: string; sessionId?: string; model?: string; effort?: Effort }
+  /** `context` blocks (files, pages, the picked element) go ahead of `text`, which is what the user typed. */
+  | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; sessionId?: string; model?: string; effort?: Effort }
   | { type: 'list_models' }
   | { type: 'load_session'; sessionId: string }
   | { type: 'fork_session'; sessionId: string; upToMessageId: string }
@@ -33,6 +39,7 @@ export type HostMessage =
   | { type: 'ready'; version: string }
   | { type: 'session'; id: string; sessionId: string; model: string }
   | { type: 'models'; models: ModelOption[]; error?: string }
+  | { type: 'commands'; commands: CommandInfo[] }
   | { type: 'history'; sessionId: string; items: HistoryItem[]; lastUuid?: string; error?: string }
   | { type: 'forked'; from: string; sessionId: string; error?: string }
   | { type: 'delta'; id: string; text: string }
