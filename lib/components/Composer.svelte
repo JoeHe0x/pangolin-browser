@@ -83,7 +83,6 @@
     return rows;
   });
   const canShare = $derived(Boolean(tab && isReadableUrl(tab.url) && !sharing));
-  const hasTabError = $derived(sharedTabs.some((row) => row.error));
   const otherAttachments = $derived(attachments.filter((a) => a.kind !== 'tab'));
   const hasTop = $derived(Boolean(canShare || sharedTabs.length > 0 || picked || otherAttachments.length > 0 || attachError));
 
@@ -312,9 +311,6 @@
       }}
       {onshare}
     />
-    {#if hasTabError}
-      <p class="px-1 text-xs text-destructive" role="status">{t('This page is showing a browser error page. Reload it to read its content.')}</p>
-    {/if}
     {#if picked}
       <Badge
         variant="outline"

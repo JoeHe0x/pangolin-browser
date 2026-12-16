@@ -11,6 +11,7 @@
   import X from '@lucide/svelte/icons/x';
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
+  import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
 
   let {
     tabs,
@@ -29,7 +30,10 @@
   $effect(() => {
     if (tabs.length <= 1) expanded = false;
   });
-  const shown = $derived(expanded ? tabs : tabs.slice(0, 1));
+  // Keep error rows visible even while the rest are collapsed.
+  const collapsed = $derived(tabs.filter((row, i) => i === 0 || row.error));
+  const shown = $derived(expanded ? tabs : collapsed);
+  const hiddenCount = $derived(tabs.length - collapsed.length);
 </script>
 
 {#if canShare}
@@ -42,19 +46,33 @@
   <Badge
     variant="outline"
     class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
-    title={row.error ? t('This page is showing a browser error page. Reload it to read its content.') : row.url}
+    title={row.url}
   >
     {#if row.loading}
       <LoaderCircle class="size-4 shrink-0 animate-spin text-muted-foreground" />
+      <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
     {:else if row.error}
-      <TriangleAlert class="size-4 shrink-0 text-destructive" />
-    {:else if row.icon && !broken.includes(row.icon)}
-      <img class="size-4 shrink-0 rounded-sm" src={row.icon} alt="" onerror={() => (broken = [...broken, row.icon!])} />
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          type="button"
+          class="-mx-1 flex h-7 min-w-0 flex-1 items-center gap-2 rounded-full px-1 text-left text-sm text-foreground outline-none focus-visible:underline focus-visible:underline-offset-4"
+        >
+          <TriangleAlert class="size-4 shrink-0 text-destructive" />
+          <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content side="top" align="start" sideOffset={6} collisionPadding={8} class="w-64 p-2.5 text-xs leading-relaxed text-muted-foreground">
+          {t('This page is showing a browser error page. Reload it to read its content.')}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
     {:else}
-      <Globe class="size-4 shrink-0 text-muted-foreground" />
+      {#if row.icon && !broken.includes(row.icon)}
+        <img class="size-4 shrink-0 rounded-sm" src={row.icon} alt="" onerror={() => (broken = [...broken, row.icon!])} />
+      {:else}
+        <Globe class="size-4 shrink-0 text-muted-foreground" />
+      {/if}
+      <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
     {/if}
-    <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
-    {#if i === 0 && tabs.length > 1}
+    {#if i === 0 && tabs.length > 1 && (expanded || hiddenCount > 0)}
       <button
         type="button"
         class="flex h-5 shrink-0 items-center rounded-full bg-muted px-2 text-xs text-secondary-foreground transition-colors hover:text-foreground"
@@ -62,7 +80,7 @@
         aria-label={expanded ? t('Collapse shared tabs') : t('Show all shared tabs')}
         onclick={() => (expanded = !expanded)}
       >
-        {expanded ? t('Collapse') : `+${tabs.length - 1}`}
+        {expanded ? t('Collapse') : `+${hiddenCount}`}
       </button>
     {/if}
     <Button
