@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { arch, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { createSdkMcpServer, forkSession, getSessionMessages, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
 const VERSION = '0.1.0';
@@ -166,6 +166,8 @@ function browserServer(runId, signal) {
   });
 }
 
+/** Read-only browser tools run without asking. Listed here, not in `allowedTools`, so `canUseTool` still sees every call. */
+const PRE_APPROVED = new Set(['mcp__browser__get_page', 'mcp__browser__screenshot']);
 const MAX_TOOL_TEXT = 4000; // a Native Messaging reply to Chrome is capped at 1 MB; a tool call is only shown, not replayed
 const clip = (text) => (text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}…` : text);
 const toolResultText = (content) =>
@@ -238,6 +240,8 @@ async function fork(sessionId, upToMessageId) {
 /** A plain string when only text was typed (so slash commands work); otherwise one message of content blocks. */
 function promptInput(text, context = [], images = []) {
   if (!context.length && !images.length) return text;
+  // A slash command is only recognised at the start of a plain string, so its attachments follow as text.
+  if (text.startsWith('/')) return [text, ...context].join('\n\n');
   const content = [
     ...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.data } })),
     ...context.map((c) => ({ type: 'text', text: c })),
@@ -268,9 +272,9 @@ async function runPrompt(req, attempt = 1) {
         thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
         tools: [], // no built-in tools (Bash, file access); only the browser tools below
         mcpServers: { browser: browserServer(id, abort.signal) },
-        allowedTools: ['mcp__browser__get_page', 'mcp__browser__screenshot'], // read-only: no confirmation needed
-        // Anything else that would run is confirmed by the user in the Side Panel.
+        // Anything but the read-only browser tools is confirmed by the user in the Side Panel.
         canUseTool: async (toolName, input, { signal }) => {
+          if (PRE_APPROVED.has(toolName)) return { behavior: 'allow', updatedInput: input };
           const requestId = randomUUID();
           const reply = await ask({ type: 'permission_request', id, requestId, tool: toolName, input }, requestId, signal);
           return reply.allow
@@ -333,6 +337,7 @@ function handle(msg) {
   else if (msg.type === 'cancel') runs.get(msg.id)?.abort();
   else if (msg.type === 'list_models') void sendModels();
   else if (msg.type === 'load_session') void loadSession(msg.sessionId);
+  else if (msg.type === 'rename_session') void renameSession(msg.sessionId, msg.title, { dir: homedir() }).catch((err) => console.error(err));
   else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId);
   else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
   else if (msg.type === 'permission_reply') waiting.get(msg.requestId)?.(msg);

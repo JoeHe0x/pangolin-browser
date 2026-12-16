@@ -168,6 +168,10 @@
     if (!canSend) return;
     const text = draft.trim();
     const sent = $state.snapshot(attachments);
+    if (text.startsWith('/') && sent.some((a) => a.kind === 'image')) {
+      attachError = t('Images cannot be sent with a / command.');
+      return;
+    }
     draft = '';
     attachments = [];
     attachError = null;

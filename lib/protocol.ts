@@ -40,6 +40,7 @@ export type ClientMessage =
   | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; sessionId?: string; model?: string; effort?: Effort }
   | { type: 'list_models' }
   | { type: 'load_session'; sessionId: string }
+  | { type: 'rename_session'; sessionId: string; title: string }
   | { type: 'fork_session'; sessionId: string; upToMessageId: string }
   | { type: 'cancel'; id: string }
   | { type: 'tool_result'; callId: string; ok: true; content: ToolContent[] }

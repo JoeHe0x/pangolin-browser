@@ -53,6 +53,7 @@ const zh: Record<string, string> = {
   'Queued messages': '排队中的消息',
   'Remove queued message': '移除排队的消息',
   'At most {max} attachments per message.': '每条消息最多 {max} 个附件。',
+  'Images cannot be sent with a / command.': '带 / 命令时不能附带图片。',
   '{name} is larger than 5 MB.': '{name} 超过 5 MB。',
   '{name} is not a text file.': '{name} 不是文本文件。',
   '{name} is longer than {max}k characters.': '{name} 超过 {max} 千字符。',

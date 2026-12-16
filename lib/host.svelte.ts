@@ -458,6 +458,8 @@ export class HostConnection {
     const record = this.sessions.find((r) => r.id === sessionId);
     if (!record || !title.trim()) return;
     record.title = title.trim();
+    // Keep Claude Code's own session list in step, so the chat has one name everywhere.
+    this.#port?.postMessage({ type: 'rename_session', sessionId, title: record.title } satisfies ClientMessage);
     void saveSessionRecords(this.sessions);
   }
 
