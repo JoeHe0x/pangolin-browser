@@ -285,6 +285,11 @@ async function runPrompt(req, attempt = 1) {
         }
       } else if (m.type === 'result') {
         if (m.is_error) throw new Error(m.errors?.join('; ') || m.result || 'Agent run failed');
+        // Local slash commands (/context, /compact) answer in one finished message, not as a stream.
+        if (!full && typeof m.result === 'string' && m.result) {
+          full = m.result;
+          send({ type: 'delta', id, text: m.result });
+        }
         send({ type: 'done', id, text: full, lastUuid });
         return;
       }
