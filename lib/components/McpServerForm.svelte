@@ -12,17 +12,26 @@
 
   let {
     server,
+    preset,
     error,
     busy,
     onreview,
     oncancel,
   }: {
     server?: McpServerEntry;
+    /** Prefills a new server (not an edit); the diff still needs confirming. */
+    preset?: McpServerEntry;
     error: string | null;
     busy: boolean;
     onreview: (change: ConfigChange) => void;
     oncancel: () => void;
   } = $props();
+
+  const TRANSPORTS: { value: McpTransport; label: string }[] = [
+    { value: 'stdio', label: 'stdio' },
+    { value: 'http', label: 'HTTP' },
+    { value: 'sse', label: 'SSE' },
+  ];
 
   const SECRET_KEY = /(api[-_]?key|access[-_]?key|private[-_]?key|secret|token|password|passwd|credential|authorization|auth|cookie|bearer)/i;
   function isSecretKey(key: string) {
@@ -38,7 +47,7 @@
     }));
   }
 
-  const initial = untrack(() => server);
+  const initial = untrack(() => server ?? preset);
   let name = $state(initial?.name ?? '');
   let scope = $state<ConfigScope>(initial?.scope ?? 'user');
   let transport = $state<McpTransport>(initial?.transport ?? 'stdio');
@@ -100,7 +109,7 @@
         {t('Name')}
         <Input bind:value={name} placeholder="my-server" class="h-8 text-sm" />
       </label>
-      <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+      <label class="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Scope')}
         <select
           bind:value={scope}
@@ -111,17 +120,19 @@
           <option value="local">{t('Local (this project)')}</option>
         </select>
       </label>
-      <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+      <div class="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Connection')}
-        <select
-          bind:value={transport}
-          class="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-        >
-          <option value="stdio">{t('Command (stdio)')}</option>
-          <option value="http">HTTP</option>
-          <option value="sse">SSE</option>
-        </select>
-      </label>
+        <div class="flex gap-1 rounded-lg bg-muted p-0.5" role="group" aria-label={t('Connection')}>
+          {#each TRANSPORTS as option (option.value)}
+            <button
+              type="button"
+              aria-pressed={transport === option.value}
+              class="flex-1 rounded-md px-2 py-1 text-xs transition-colors {transport === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+              onclick={() => (transport = option.value)}
+            >{option.label}</button>
+          {/each}
+        </div>
+      </div>
     </div>
 
     {#if transport === 'stdio'}

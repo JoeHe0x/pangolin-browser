@@ -1,32 +1,46 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import Pencil from '@lucide/svelte/icons/pencil';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import Sparkles from '@lucide/svelte/icons/sparkles';
-  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Search from '@lucide/svelte/icons/search';
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
+  import * as Collapsible from '@/lib/components/ui/collapsible';
   import * as Dialog from '@/lib/components/ui/dialog';
+  import * as Empty from '@/lib/components/ui/empty';
+  import * as InputGroup from '@/lib/components/ui/input-group';
   import { Spinner } from '@/lib/components/ui/spinner';
-  import { Switch } from '@/lib/components/ui/switch';
   import type { HostConnection } from '../host.svelte';
-  import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry } from '../protocol';
+  import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry, McpStatus } from '../protocol';
+  import ConfigRow, { type RowState } from './ConfigRow.svelte';
   import McpServerForm from './McpServerForm.svelte';
   import SkillAddForm from './SkillAddForm.svelte';
 
   let { host, onclose }: { host: HostConnection; onclose: () => void } = $props();
 
+  // Shown on the empty state; fills the add form so the user only reviews and confirms.
+  const MCP_PRESETS: McpServerEntry[] = [
+    { name: 'playwright', scope: 'user', transport: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'], enabled: true },
+    { name: 'context7', scope: 'user', transport: 'http', url: 'https://mcp.context7.com/mcp', enabled: true },
+  ];
+
   let tab = $state<'mcp' | 'skills'>('mcp');
   let snapshot = $state<ConfigSnapshot | null>(null);
   let loading = $state(false);
   let loaded = $state(false);
+  // Live connection state of the MCP servers; probed after the config loads because starting them takes seconds.
+  let mcpStatus = $state<Record<string, McpStatus>>({});
+  let probing = $state(false);
+  let probeError = $state<string | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
   let serverFormOpen = $state(false);
   let editing = $state<McpServerEntry | null>(null);
+  let formPreset = $state<McpServerEntry | null>(null);
+  let query = $state('');
   let skillFormOpen = $state(false);
   let formError = $state<string | null>(null);
 
@@ -44,11 +58,43 @@
     error = null;
     try {
       snapshot = await host.readConfig();
+      void probe();
     } catch (err) {
       error = messageOf(err);
     } finally {
       loading = false;
       loaded = true; // one attempt per visit; the error view offers a retry
+    }
+  }
+
+  async function probe() {
+    if (probing) return;
+    probing = true;
+    probeError = null;
+    try {
+      mcpStatus = Object.fromEntries((await host.readMcpStatus()).map((status) => [status.name, status]));
+    } catch (err) {
+      probeError = messageOf(err);
+    } finally {
+      probing = false;
+    }
+  }
+
+  function rowState(server: McpServerEntry): { state: RowState; label?: string } {
+    if (!server.enabled) return { state: 'off' };
+    const status = mcpStatus[server.name];
+    if (!status) return { state: probing ? 'pending' : 'ok' };
+    switch (status.state) {
+      case 'connected':
+        return { state: 'ok' };
+      case 'failed':
+        return { state: 'error', label: t('Failed') };
+      case 'needs-auth':
+        return { state: 'warn', label: t('Needs sign-in') };
+      case 'pending':
+        return { state: 'pending' };
+      default:
+        return { state: 'off' };
     }
   }
 
@@ -59,6 +105,7 @@
   $effect(() => {
     if (!serverFormOpen && !skillFormOpen && !busy) {
       editing = null;
+      formPreset = null;
       formError = null;
     }
   });
@@ -105,6 +152,7 @@
       formError = null;
       error = null;
       loaded = true;
+      void probe();
     } catch (err) {
       previewError = messageOf(err);
       toggleReset += 1;
@@ -115,12 +163,14 @@
 
   function addServer() {
     editing = null;
+    formPreset = null;
     formError = null;
     serverFormOpen = true;
   }
 
   function editServer(server: McpServerEntry) {
     editing = server;
+    formPreset = null;
     formError = null;
     serverFormOpen = true;
   }
@@ -130,13 +180,22 @@
     skillFormOpen = true;
   }
 
+  function openPreset(preset: McpServerEntry) {
+    editing = null;
+    formPreset = preset;
+    formError = null;
+    serverFormOpen = true;
+  }
+
   function summarize(server: McpServerEntry) {
     return server.transport === 'stdio' ? [server.command ?? '', ...(server.args ?? [])].join(' ') : (server.url ?? '');
   }
 
   function keysOf(server: McpServerEntry) {
     const entries = server.transport === 'stdio' ? server.env : server.headers;
-    return (entries ?? []).map((entry) => entry.key).join(', ');
+    const keys = (entries ?? []).map((entry) => entry.key).join(', ');
+    if (!keys) return undefined;
+    return server.transport === 'stdio' ? t('Env: {keys}', { keys }) : t('Headers: {keys}', { keys });
   }
 
   function scopeLabel(scope: ConfigScope) {
@@ -145,6 +204,49 @@
 
   function kindLabel(kind: string) {
     return kind === 'added' ? t('added') : kind === 'deleted' ? t('deleted') : kind === 'binary' ? t('binary') : t('modified');
+  }
+
+  const SCOPE_ORDER: ConfigScope[] = ['user', 'project', 'local'];
+
+  function groupByScope<T extends { scope: ConfigScope }>(items: T[], text: (item: T) => string) {
+    const needle = query.trim().toLowerCase();
+    const shown = needle ? items.filter((item) => text(item).toLowerCase().includes(needle)) : items;
+    return SCOPE_ORDER.map((scope) => ({ scope, items: shown.filter((item) => item.scope === scope) })).filter((group) => group.items.length > 0);
+  }
+
+  const mcpGroups = $derived(groupByScope(snapshot?.mcp ?? [], (server) => `${server.name} ${summarize(server)}`));
+  const skillGroups = $derived(groupByScope(snapshot?.skills ?? [], (skill) => `${skill.name} ${skill.description}`));
+
+  function describe(change: ConfigChange) {
+    switch (change.kind) {
+      case 'mcp_toggle':
+        return change.enabled ? t('Enable MCP server “{name}”', { name: change.name }) : t('Disable MCP server “{name}”', { name: change.name });
+      case 'skill_toggle':
+        return change.enabled ? t('Enable skill “{name}”', { name: change.name }) : t('Disable skill “{name}”', { name: change.name });
+      case 'mcp_delete':
+        return t('Delete MCP server “{name}”', { name: change.name });
+      case 'skill_delete':
+        return t('Delete skill “{name}”', { name: change.name });
+      case 'mcp_upsert':
+        return change.original ? t('Update MCP server “{name}”', { name: change.server.name }) : t('Add MCP server “{name}”', { name: change.server.name });
+      case 'skill_add':
+        return t('Add skill “{name}”', { name: change.name });
+    }
+  }
+
+  /** Small changes (toggle, delete) keep the diff folded; adding or editing shows it open. */
+  function diffOpenByDefault(change: ConfigChange) {
+    return change.kind === 'mcp_upsert' || change.kind === 'skill_add';
+  }
+
+  function diffCounts(hunks: ConfigPreview['files'][number]['hunks']) {
+    let add = 0;
+    let del = 0;
+    for (const line of hunks.flat()) {
+      if (line.type === 'add') add += 1;
+      else if (line.type === 'del') del += 1;
+    }
+    return { add, del };
   }
 </script>
 
@@ -160,22 +262,35 @@
       class="text-muted-foreground"
       aria-label={t('Refresh')}
       title={t('Refresh')}
-      disabled={loading || host.status !== 'ready'}
+      disabled={loading || probing || host.status !== 'ready'}
       onclick={load}
     >
-      <RefreshCw class={loading ? 'animate-spin' : ''} />
+      <RefreshCw class={loading || probing ? 'animate-spin' : ''} />
     </Button>
   </header>
 
-  <div class="flex shrink-0 gap-1 px-4 pb-2">
-    <Button variant={tab === 'mcp' ? 'secondary' : 'ghost'} size="sm" class="flex-1" onclick={() => (tab = 'mcp')}>
-      {t('MCP servers')}
-      {#if snapshot}<span class="text-muted-foreground">{snapshot.mcp.length}</span>{/if}
-    </Button>
-    <Button variant={tab === 'skills' ? 'secondary' : 'ghost'} size="sm" class="flex-1" onclick={() => (tab = 'skills')}>
-      {t('Skills')}
-      {#if snapshot}<span class="text-muted-foreground">{snapshot.skills.length}</span>{/if}
-    </Button>
+  <div class="flex shrink-0 flex-col gap-2 px-4 pb-2">
+    <div class="flex gap-1">
+      <Button variant={tab === 'mcp' ? 'secondary' : 'ghost'} size="sm" class="flex-1" onclick={() => (tab = 'mcp')}>
+        {t('MCP servers')}
+        {#if snapshot}<span class="text-muted-foreground">{snapshot.mcp.length}</span>{/if}
+      </Button>
+      <Button variant={tab === 'skills' ? 'secondary' : 'ghost'} size="sm" class="flex-1" onclick={() => (tab = 'skills')}>
+        {t('Skills')}
+        {#if snapshot}<span class="text-muted-foreground">{snapshot.skills.length}</span>{/if}
+      </Button>
+    </div>
+    <div class="flex items-center gap-2">
+      <InputGroup.Root class="h-8 min-w-0 flex-1">
+        <InputGroup.Addon><Search /></InputGroup.Addon>
+        <InputGroup.Input bind:value={query} placeholder={tab === 'mcp' ? t('Search servers') : t('Search skills')} aria-label={t('Search')} />
+      </InputGroup.Root>
+      {#if tab === 'mcp'}
+        <Button size="sm" onclick={addServer} disabled={busy || !snapshot}><Plus /> {t('Add server')}</Button>
+      {:else}
+        <Button size="sm" onclick={openSkillForm} disabled={busy || !snapshot}><Plus /> {t('Add skill')}</Button>
+      {/if}
+    </div>
   </div>
 
   <main class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
@@ -195,112 +310,89 @@
         <p class="mb-3 rounded-lg border border-destructive/30 bg-card px-3 py-2 text-xs text-destructive" role="alert">{error}</p>
       {/if}
 
+      {#if tab === 'mcp' && probeError}
+        <p class="mb-3 rounded-lg border border-destructive/30 bg-card px-3 py-2 text-xs text-destructive" role="alert">
+          {t('Could not check server connections: {error}', { error: probeError })}
+        </p>
+      {/if}
+
       {#if tab === 'mcp'}
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <p class="min-w-0 text-xs text-muted-foreground">{t('Servers available to the local agent.')}</p>
-          <Button size="sm" onclick={addServer} disabled={busy}><Plus /> {t('Add server')}</Button>
-        </div>
         {#if snapshot.mcp.length === 0}
-          <div class="rounded-xl border border-dashed border-border bg-card p-5 text-center">
-            <p class="text-sm text-muted-foreground">{t('No MCP servers configured yet.')}</p>
-            <p class="mt-1 text-xs text-muted-foreground">{t('Add one here, or configure it in Claude Code.')}</p>
-          </div>
-        {:else}
-          <div class="flex flex-col gap-2">
-            {#each snapshot.mcp as server (server.scope + ':' + server.name)}
-              <div class="rounded-xl border border-border bg-card p-3">
-                <div class="flex items-start gap-2">
-                  <div class="min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="truncate text-sm font-medium">{server.name}</span>
-                      <Badge variant="outline">{scopeLabel(server.scope)}</Badge>
-                      {#if server.transport !== 'stdio'}<Badge variant="secondary">{server.transport.toUpperCase()}</Badge>{/if}
-                      {#if !server.enabled}<Badge variant="secondary">{t('Disabled')}</Badge>{/if}
-                    </div>
-                    <p class="mt-1 truncate font-code text-xs text-muted-foreground" title={summarize(server)}>{summarize(server)}</p>
-                    {#if keysOf(server)}
-                      <p class="mt-1 truncate text-xs text-muted-foreground" title={keysOf(server)}>
-                        {server.transport === 'stdio' ? t('Env: {keys}', { keys: keysOf(server) }) : t('Headers: {keys}', { keys: keysOf(server) })}
-                      </p>
-                    {/if}
-                  </div>
-                  {#key `${toggleReset}:${server.scope}:${server.name}:${server.enabled}`}
-                    <Switch
-                      checked={server.enabled}
-                      disabled={busy}
-                      aria-label={server.enabled ? t('Disable {name}', { name: server.name }) : t('Enable {name}', { name: server.name })}
-                      onCheckedChange={(checked) => void propose({ kind: 'mcp_toggle', name: server.name, scope: server.scope, enabled: checked })}
-                    />
-                  {/key}
-                </div>
-                <div class="mt-2 flex justify-end gap-1">
-                  <Button variant="ghost" size="xs" class="text-muted-foreground" disabled={busy} onclick={() => editServer(server)}>
-                    <Pencil class="size-3" /> {t('Edit')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    class="text-muted-foreground hover:text-destructive"
-                    disabled={busy}
-                    onclick={() => void propose({ kind: 'mcp_delete', name: server.name, scope: server.scope })}
-                  >
-                    <Trash2 class="size-3" /> {t('Delete')}
-                  </Button>
-                </div>
+          <Empty.Root class="border border-dashed border-border bg-card">
+            <Empty.Header>
+              <Empty.Title>{t('No MCP servers configured yet.')}</Empty.Title>
+              <Empty.Description>{t('Add one here, or configure it in Claude Code.')}</Empty.Description>
+            </Empty.Header>
+            <Empty.Content>
+              <p class="text-xs text-muted-foreground">{t('Try an example')}</p>
+              <div class="flex flex-wrap justify-center gap-2">
+                {#each MCP_PRESETS as preset (preset.name)}
+                  <Button variant="outline" size="sm" disabled={busy} onclick={() => openPreset(preset)}><Plus /> {preset.name}</Button>
+                {/each}
               </div>
+            </Empty.Content>
+          </Empty.Root>
+        {:else if mcpGroups.length === 0}
+          <p class="py-10 text-center text-sm text-muted-foreground">{t('No matches.')}</p>
+        {:else}
+          <div class="flex flex-col gap-4">
+            {#each mcpGroups as group (group.scope)}
+              <section class="flex flex-col gap-1.5">
+                <h2 class="px-1 text-xs font-medium text-muted-foreground">{scopeLabel(group.scope)} · {group.items.length}</h2>
+                {#each group.items as server (server.scope + ':' + server.name)}
+                  <ConfigRow
+                    name={server.name}
+                    enabled={server.enabled}
+                    badge={server.transport === 'stdio' ? undefined : server.transport.toUpperCase()}
+                    summary={summarize(server)}
+                    mono
+                    meta={keysOf(server)}
+                    dotState={rowState(server).state}
+                    stateLabel={rowState(server).label}
+                    error={mcpStatus[server.name]?.state === 'failed' ? mcpStatus[server.name]?.error : undefined}
+                    tools={server.enabled ? mcpStatus[server.name]?.tools : undefined}
+                    {busy}
+                    resetKey={toggleReset}
+                    ontoggle={(enabled) => void propose({ kind: 'mcp_toggle', name: server.name, scope: server.scope, enabled })}
+                    onedit={() => editServer(server)}
+                    ondelete={() => void propose({ kind: 'mcp_delete', name: server.name, scope: server.scope })}
+                  />
+                {/each}
+              </section>
             {/each}
           </div>
         {/if}
+      {:else if snapshot.skills.length === 0}
+        <Empty.Root class="border border-dashed border-border bg-card">
+          <Empty.Header>
+            <Empty.Title>{t('No skills found yet.')}</Empty.Title>
+            <Empty.Description>{t('Add one from a folder or a SKILL.md.')}</Empty.Description>
+          </Empty.Header>
+          <Empty.Content>
+            <Button variant="outline" size="sm" disabled={busy} onclick={openSkillForm}><Plus /> {t('Add skill')}</Button>
+          </Empty.Content>
+        </Empty.Root>
+      {:else if skillGroups.length === 0}
+        <p class="py-10 text-center text-sm text-muted-foreground">{t('No matches.')}</p>
       {:else}
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <p class="min-w-0 text-xs text-muted-foreground">{t('Skills Claude Code can use in this project.')}</p>
-          <Button size="sm" onclick={openSkillForm} disabled={busy}><Plus /> {t('Add skill')}</Button>
+        <div class="flex flex-col gap-4">
+          {#each skillGroups as group (group.scope)}
+            <section class="flex flex-col gap-1.5">
+              <h2 class="px-1 text-xs font-medium text-muted-foreground">{scopeLabel(group.scope)} · {group.items.length}</h2>
+              {#each group.items as skill (skill.scope + ':' + skill.name)}
+                <ConfigRow
+                  name={skill.name}
+                  enabled={skill.enabled}
+                  summary={skill.description}
+                  {busy}
+                  resetKey={toggleReset}
+                  ontoggle={(enabled) => void propose({ kind: 'skill_toggle', name: skill.name, scope: skill.scope, enabled })}
+                  ondelete={() => void propose({ kind: 'skill_delete', name: skill.name, scope: skill.scope })}
+                />
+              {/each}
+            </section>
+          {/each}
         </div>
-        {#if snapshot.skills.length === 0}
-          <div class="rounded-xl border border-dashed border-border bg-card p-5 text-center">
-            <p class="text-sm text-muted-foreground">{t('No skills found yet.')}</p>
-            <p class="mt-1 text-xs text-muted-foreground">{t('Add one from a folder or a SKILL.md.')}</p>
-          </div>
-        {:else}
-          <div class="flex flex-col gap-2">
-            {#each snapshot.skills as skill (skill.scope + ':' + skill.name)}
-              <div class="rounded-xl border border-border bg-card p-3">
-                <div class="flex items-start gap-2">
-                  <div class="min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <Sparkles class="size-3.5 shrink-0 text-muted-foreground" />
-                      <span class="truncate text-sm font-medium">{skill.name}</span>
-                      <Badge variant="outline">{scopeLabel(skill.scope)}</Badge>
-                      {#if !skill.enabled}<Badge variant="secondary">{t('Disabled')}</Badge>{/if}
-                    </div>
-                    <p class="mt-1 text-xs leading-relaxed text-muted-foreground {skill.description ? '' : 'italic'}">
-                      {skill.description || t('No description')}
-                    </p>
-                  </div>
-                  {#key `${toggleReset}:${skill.scope}:${skill.name}:${skill.enabled}`}
-                    <Switch
-                      checked={skill.enabled}
-                      disabled={busy}
-                      aria-label={skill.enabled ? t('Disable {name}', { name: skill.name }) : t('Enable {name}', { name: skill.name })}
-                      onCheckedChange={(checked) => void propose({ kind: 'skill_toggle', name: skill.name, scope: skill.scope, enabled: checked })}
-                    />
-                  {/key}
-                </div>
-                <div class="mt-2 flex justify-end">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    class="text-muted-foreground hover:text-destructive"
-                    disabled={busy}
-                    onclick={() => void propose({ kind: 'skill_delete', name: skill.name, scope: skill.scope })}
-                  >
-                    <Trash2 class="size-3" /> {t('Delete')}
-                  </Button>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
       {/if}
     {/if}
   </main>
@@ -312,9 +404,10 @@
         <Dialog.Description>{t('Saved to your Claude Code configuration after you review the diff.')}</Dialog.Description>
       </Dialog.Header>
       {#if serverFormOpen}
-        {#key editing ? `${editing.name}:${editing.scope}` : 'new'}
+        {#key editing ? `${editing.name}:${editing.scope}` : (formPreset?.name ?? 'new')}
           <McpServerForm
             server={editing ?? undefined}
+            preset={formPreset ?? undefined}
             error={formError}
             {busy}
             onreview={(change) => void propose(change, true)}
@@ -351,37 +444,43 @@
     <Dialog.Content class="max-h-dvh overflow-y-auto" showCloseButton={false}>
       <Dialog.Header>
         <Dialog.Title>{t('Confirm changes')}</Dialog.Title>
-        <Dialog.Description>{t('These files in your Claude Code configuration will change.')}</Dialog.Description>
+        <Dialog.Description>{pending ? describe(pending.change) : ''}</Dialog.Description>
       </Dialog.Header>
       {#if pending}
         <div class="flex max-h-96 flex-col gap-3 overflow-y-auto">
           {#each pending.preview.files as file (file.path)}
-            <div class="min-w-0">
-              <div class="mb-1 flex items-center gap-1.5">
+            {@const counts = diffCounts(file.hunks)}
+            <Collapsible.Root open={diffOpenByDefault(pending.change)} class="group/diff min-w-0">
+              <Collapsible.Trigger class="flex w-full items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                <ChevronRight class="size-3 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/diff:rotate-90" />
                 <span class="min-w-0 flex-1 truncate font-code text-xs text-foreground" title={file.path}>{file.path}</span>
+                {#if counts.add}<span class="shrink-0 font-code text-xs text-success">+{counts.add}</span>{/if}
+                {#if counts.del}<span class="shrink-0 font-code text-xs text-destructive">-{counts.del}</span>{/if}
                 <Badge variant="outline" class="shrink-0">{kindLabel(file.kind)}</Badge>
-              </div>
-              {#each file.hunks as hunk, hunkIndex (hunkIndex)}
-                {#if hunkIndex > 0}<div class="my-1 border-t border-border"></div>{/if}
-                <div class="overflow-x-auto rounded-md border border-border bg-background py-1 font-code text-xs leading-relaxed">
-                  {#each hunk as line, lineIndex (lineIndex)}
-                    <div
-                      class="flex min-w-max whitespace-pre {line.type === 'add'
-                        ? 'bg-success/10 text-success'
-                        : line.type === 'del'
-                          ? 'bg-destructive/10 text-destructive'
-                          : 'text-muted-foreground'}"
-                    >
-                      <span class="w-5 shrink-0 text-center select-none opacity-60" aria-hidden="true">
-                        {line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}
-                      </span>
-                      <span class="pr-2">{line.text}</span>
-                    </div>
-                  {/each}
-                </div>
-              {/each}
-              {#if file.note}<p class="mt-1 text-xs text-muted-foreground">{file.note}</p>{/if}
-            </div>
+              </Collapsible.Trigger>
+              <Collapsible.Content class="mt-1.5">
+                {#each file.hunks as hunk, hunkIndex (hunkIndex)}
+                  {#if hunkIndex > 0}<div class="my-1 border-t border-border"></div>{/if}
+                  <div class="overflow-x-auto rounded-md border border-border bg-background py-1 font-code text-xs leading-relaxed">
+                    {#each hunk as line, lineIndex (lineIndex)}
+                      <div
+                        class="flex min-w-max whitespace-pre {line.type === 'add'
+                          ? 'bg-success/10 text-success'
+                          : line.type === 'del'
+                            ? 'bg-destructive/10 text-destructive'
+                            : 'text-muted-foreground'}"
+                      >
+                        <span class="w-5 shrink-0 text-center select-none opacity-60" aria-hidden="true">
+                          {line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}
+                        </span>
+                        <span class="pr-2">{line.text}</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/each}
+                {#if file.note}<p class="mt-1 text-xs text-muted-foreground">{file.note}</p>{/if}
+              </Collapsible.Content>
+            </Collapsible.Root>
           {/each}
           {#if pending.preview.files.length === 0}
             <p class="text-xs text-muted-foreground">{t('No changes.')}</p>
