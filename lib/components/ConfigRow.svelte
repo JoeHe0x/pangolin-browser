@@ -92,18 +92,6 @@
         {#if expanded && error}
           <span class="mt-1 block text-xs break-words whitespace-pre-wrap text-destructive">{error}</span>
         {/if}
-        {#if expanded && tools?.length}
-          <span class="mt-2 flex flex-col gap-1 border-t border-border pt-2">
-            {#each tools as tool (tool.name)}
-              <span class="block min-w-0 text-xs">
-                <span class="font-code text-foreground">{tool.name}</span>
-                {#if tool.readOnly}<span class="ml-1 text-muted-foreground">· {t('read-only')}</span>{/if}
-                {#if tool.destructive}<span class="ml-1 text-destructive">· {t('destructive')}</span>{/if}
-                {#if tool.description}<span class="line-clamp-2 block text-muted-foreground">{tool.description}</span>{/if}
-              </span>
-            {/each}
-          </span>
-        {/if}
       </span>
     </button>
 

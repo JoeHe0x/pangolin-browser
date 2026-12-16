@@ -17,6 +17,7 @@
   import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry, McpStatus, SkillDetail as SkillDetailData } from '../protocol';
   import ConfigRow, { type RowState } from './ConfigRow.svelte';
   import McpServerForm from './McpServerForm.svelte';
+  import McpToolList from './McpToolList.svelte';
   import SkillAddForm from './SkillAddForm.svelte';
   import SkillDetail from './SkillDetail.svelte';
   import SkillEditForm from './SkillEditForm.svelte';
@@ -239,6 +240,12 @@
         return change.enabled ? t('Enable skill “{name}”', { name: change.name }) : t('Disable skill “{name}”', { name: change.name });
       case 'mcp_delete':
         return t('Delete MCP server “{name}”', { name: change.name });
+      case 'mcp_tool_permission':
+        return change.mode === 'allow'
+          ? t('Always allow “{tool}” from “{name}”. It will run without asking.', { tool: change.tool, name: change.name })
+          : change.mode === 'ask'
+            ? t('Always ask before “{tool}” from “{name}” runs.', { tool: change.tool, name: change.name })
+            : t('Use the default permission for “{tool}” from “{name}”.', { tool: change.tool, name: change.name });
       case 'skill_delete':
         return t('Delete skill “{name}”', { name: change.name });
       case 'mcp_upsert':
@@ -377,7 +384,18 @@
                     ontoggle={(enabled) => void propose({ kind: 'mcp_toggle', name: server.name, scope: server.scope, enabled })}
                     onedit={() => editServer(server)}
                     ondelete={() => void propose({ kind: 'mcp_delete', name: server.name, scope: server.scope })}
-                  />
+                  >
+                    {#if server.enabled && mcpStatus[server.name]?.tools?.length}
+                      <McpToolList
+                        server={server.name}
+                        tools={mcpStatus[server.name]?.tools ?? []}
+                        rules={snapshot.toolRules}
+                        {busy}
+                        resetKey={toggleReset}
+                        onchange={(tool, mode) => void propose({ kind: 'mcp_tool_permission', name: server.name, scope: server.scope, tool: tool.name, mode })}
+                      />
+                    {/if}
+                  </ConfigRow>
                 {/each}
               </section>
             {/each}

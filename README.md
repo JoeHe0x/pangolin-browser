@@ -34,7 +34,9 @@ Status: locally usable on Windows and macOS.
   Code's MCP servers and skills, with search and grouping by scope. MCP servers can be added, edited, deleted,
   enabled or disabled across user, project and local scopes, and each row shows whether the server actually
   connects and which tools it offers. The add/edit form has a Test connection button that starts the unsaved
-  server on its own. Skills can be installed by pasting a `SKILL.md` or choosing a folder, read in the page,
+  server on its own. Each tool of a connected server can be set to Default, Always allow or Always ask; that writes
+  a rule to Claude's own permission settings, and Always allow skips the confirmation card for that tool. Skills
+  can be installed by pasting a `SKILL.md` or choosing a folder, read in the page,
   edited (`SKILL.md` only), toggled or deleted. Every write goes through the host, shows a redacted diff first,
   and is applied only after confirmation. Secret env/header values are never sent back to the panel; leaving a
   secret field blank while editing keeps the saved value.

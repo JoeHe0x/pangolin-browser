@@ -186,6 +186,25 @@ function effectiveSkillOverrides() {
   return merged;
 }
 
+/** `mcp__…` permission rules from the user, project and local settings, grouped by what they do. Other rules are not sent. */
+function readToolRules() {
+  const rules = { allow: [], ask: [], deny: [] };
+  const seen = new Set();
+  for (const path of [userSettingsPath(), join(projectDir(), '.claude', 'settings.json'), localSettingsPath()]) {
+    const key = resolve(path);
+    if (seen.has(key) || !existsSync(path)) continue;
+    seen.add(key);
+    const permissions = jsonOnDisk(path).permissions;
+    if (!isPlainObject(permissions)) continue;
+    for (const kind of Object.keys(rules)) {
+      for (const rule of Array.isArray(permissions[kind]) ? permissions[kind] : []) {
+        if (typeof rule === 'string' && rule.startsWith('mcp__') && !rules[kind].includes(rule)) rules[kind].push(rule);
+      }
+    }
+  }
+  return rules;
+}
+
 // --- snapshot ---
 function readConfigNow() {
   const claude = jsonOnDisk(claudeJsonPath());
@@ -235,7 +254,7 @@ function readConfigNow() {
   }
   skills.sort((a, b) => a.name.localeCompare(b.name));
 
-  return { mcp, skills };
+  return { mcp, skills, toolRules: readToolRules() };
 }
 
 // --- writing plan ---
@@ -542,6 +561,45 @@ function planMcpToggle(state, change) {
   }
 }
 
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+
+/**
+ * Always allow or always ask for one MCP tool, as a rule in Claude's own permission settings. The rule goes to the
+ * user settings for a user server and to the project's local settings otherwise; the same rule is removed from
+ * both personal files first, so a tool is in at most one list. The shared project settings.json is never edited.
+ */
+function planMcpToolPermission(state, change) {
+  const { name, scope, tool, mode } = change;
+  if (!validName(name)) throw new Error('Invalid MCP server name.');
+  if (!validScope(scope)) throw new Error('Unknown MCP scope.');
+  if (typeof tool !== 'string' || !TOOL_NAME.test(tool)) throw new Error('Invalid tool name.');
+  if (!['default', 'allow', 'ask'].includes(mode)) throw new Error('Unknown permission mode.');
+  const rule = `mcp__${name}__${tool}`;
+  const target = resolve(scope === 'user' ? userSettingsPath() : localSettingsPath());
+  const paths = [...new Set([resolve(userSettingsPath()), resolve(localSettingsPath())])];
+  for (const path of paths) {
+    const file = loadJsonFile(state, path);
+    const permissions = isPlainObject(file.data.permissions) ? file.data.permissions : null;
+    for (const list of ['allow', 'ask']) {
+      const keep = path === target && mode === list; // already where it should be: leave the order alone
+      if (!keep && permissions && Array.isArray(permissions[list]) && permissions[list].includes(rule)) {
+        permissions[list] = permissions[list].filter((entry) => entry !== rule);
+        if (permissions[list].length === 0) delete permissions[list];
+        file.touched = true;
+      }
+    }
+    if (permissions && Object.keys(permissions).length === 0) delete file.data.permissions;
+    if (path === target && mode !== 'default') {
+      const holder = ensureObject(file.data, 'permissions');
+      if (!Array.isArray(holder[mode])) holder[mode] = [];
+      if (!holder[mode].includes(rule)) {
+        holder[mode].push(rule);
+        file.touched = true;
+      }
+    }
+  }
+}
+
 function planMcpDelete(state, change) {
   const { name, scope } = change;
   if (!validName(name) || !validScope(scope)) throw new Error('Invalid server.');
@@ -715,6 +773,9 @@ function plan(change) {
       break;
     case 'mcp_toggle':
       planMcpToggle(state, change);
+      break;
+    case 'mcp_tool_permission':
+      planMcpToolPermission(state, change);
       break;
     case 'mcp_delete':
       planMcpDelete(state, change);

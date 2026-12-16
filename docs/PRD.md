@@ -140,6 +140,7 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 查看与编辑 skill：展开 skill 行只读查看 `SKILL.md` 全文和附带文件列表；可编辑 `SKILL.md`（只替换该文件，校验规则同添加：frontmatter、`name` 与目录名一致、有 `description`、不超过 500 KB；超过上限时不显示也不允许编辑，避免截断后保存丢内容）。
 - MCP 连接状态：配置加载后由 host 启动已配置的 server（经 SDK 的 `mcpServerStatus()`，空闲 query，`cwd` 同真实对话），返回连接状态、截断后的错误信息和工具列表（名称、描述、只读/破坏性标记）；不返回 env、请求头等配置值。面板用状态点区分已连接、失败、需登录、检测中、已停用。
 - 测试连接：MCP 表单可在保存前单独启动表单里的 server（`strictMcpConfig`，只启动这一个）并显示结果；编辑时"保持不变"的密钥由 host 从已保存配置读取。stdio 会在本机真的启动所填命令，由用户点击按钮触发。
+- MCP 工具权限：MCP 行展开后按工具列出，每个工具可设"默认 / 始终允许 / 始终询问"。写入 Claude 自己的 `permissions.allow` / `permissions.ask`（规则 `mcp__<server>__<tool>`），由 Claude Code 原生执行，host 的确认回调不变；用户级 server 写 `~/.claude/settings.json`，项目级与本地 server 写项目的 `.claude/settings.local.json`，写入前先从这两个个人文件里移除同一条规则，不改共享的项目 `settings.json`。host 只回传 `mcp__` 开头的规则，不回传 Bash 等其他规则。被 `deny` 规则禁止的工具只显示"已禁止"，不可改；整服务器规则（`mcp__server`、`mcp__server__*`）会在界面上标注。"始终允许"会让该工具不经确认运行，确认弹窗里明确写出这一点；这是用户主动放宽、写进 Claude 设置的，不属于绕过确认。
 - 列表支持搜索、按作用域（用户/项目/本地）分组；操作收进行内菜单；确认弹窗先用一句话说明更改，diff 按文件折叠（添加与编辑默认展开）。确认步骤不省略。
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
 - 密钥类环境变量不回显，不写入日志。
@@ -230,7 +231,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 | 方向 | 消息 |
 | --- | --- |
-| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`pick_folder`（请 host 打开文件夹对话框）、`config_read`、`config_write`、`config_status`（MCP 连接状态）、`config_test`（测试未保存的 MCP server）、`config_skill`（读取 skill 详情） |
+| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`pick_folder`（请 host 打开文件夹对话框）、`config_read`、`config_write`、`config_status`（MCP 连接状态）、`config_write` 的 `mcp_tool_permission`（工具权限规则）、`config_test`（测试未保存的 MCP server）、`config_skill`（读取 skill 详情） |
 | host → 扩展 | `ready`、`models`、`commands`、`info`、`folder`（对话框结果）、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`config`（配置读写、状态、测试、skill 详情的统一回复）、`done`、`error` |
 
 - 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。触及 Claude Code 状态的请求（`prompt`、`list_models`、会话类、`config_*`）都可带 `cwd`，缺省为主目录。
