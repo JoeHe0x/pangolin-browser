@@ -72,7 +72,7 @@ WXT（Chrome MV3）· Svelte 5（runes）· Tailwind 4 · TypeScript 6 · Node 2
 | `npm run dev` | WXT 开发构建 |
 | `npm run build` | 生产构建，输出 `.output/chrome-mv3` |
 | `npm run typecheck` | `svelte-check` 类型检查（TS 固定 6.x，原因见 README） |
-| `npm run host:install` / `host:uninstall` | 注册 / 移除 native host（Windows 注册表，当前用户） |
+| `npm run host:install` / `host:uninstall` | 注册 / 移除 native host（Windows 注册表 / macOS NativeMessagingHosts，当前用户） |
 
 目前没有 lint 脚本和测试框架，不要假设存在。
 

@@ -1,11 +1,12 @@
-// Registers (or removes) the native messaging host for Chrome on Windows.
+// Registers (or removes) the native messaging host for Chrome on Windows and macOS.
 //   npm run host:install                 register the host in this folder (development)
 //   npm run host:uninstall               remove the registration
-//   node host/install.mjs --setup        packaged install: copy to %LOCALAPPDATA%\PangolinBrowser, install
+//   node host/install.mjs --setup        packaged install (Windows): copy to %LOCALAPPDATA%\PangolinBrowser, install
 //                                        dependencies there, register from there
 //   node host/install.mjs --uninstall --purge   also delete the packaged install folder
 import { execFileSync, execSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,26 +15,49 @@ const MIN_NODE = 24;
 const here = dirname(fileURLToPath(import.meta.url));
 const sourceRoot = resolve(here, '..');
 const args = new Set(process.argv.slice(2));
+const isWindows = process.platform === 'win32';
+const isMac = process.platform === 'darwin';
 
-if (process.platform !== 'win32') {
-  console.error('The installer currently supports Windows only.');
+if (!isWindows && !isMac) {
+  console.error('The installer supports Windows and macOS only.');
   process.exit(1);
 }
 
-const installDir = process.env.PANGOLIN_DIR ?? join(process.env.LOCALAPPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Local'), 'PangolinBrowser');
+const installDir = isWindows
+  ? process.env.PANGOLIN_DIR ?? join(process.env.LOCALAPPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Local'), 'PangolinBrowser')
+  : process.env.PANGOLIN_DIR ?? join(homedir(), 'Library', 'Application Support', 'PangolinBrowser');
 const regKey = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST_NAME}`;
+const macManifestDir = join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts');
+const macManifestPath = join(macManifestDir, `${HOST_NAME}.json`);
 
-/** Write the host manifest next to `root`'s host and point Chrome at it. */
+/** Quote a value for a POSIX shell script. */
+function shQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/** Write the host manifest and launcher next to `root`'s host, then make Chrome find it. */
 function register(root) {
   const { id } = JSON.parse(readFileSync(join(root, 'extension-key.json'), 'utf8'));
-  const manifestPath = join(root, 'host', `${HOST_NAME}.json`);
+  const manifestPath = isMac ? macManifestPath : join(root, 'host', `${HOST_NAME}.json`);
+  const launcherPath = isMac ? join(root, 'host', 'host.sh') : join(root, 'host', 'host.cmd');
+
+  if (isMac) {
+    // Chrome starts the host without the shell PATH, so point at the Node binary used for install.
+    writeFileSync(
+      launcherPath,
+      `#!/bin/sh\nexec ${shQuote(process.execPath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
+    );
+    chmodSync(launcherPath, 0o755);
+    mkdirSync(macManifestDir, { recursive: true });
+  }
+
   writeFileSync(
     manifestPath,
     JSON.stringify(
       {
         name: HOST_NAME,
         description: 'Pangolin Browser local agent host',
-        path: join(root, 'host', 'host.cmd'),
+        path: launcherPath,
         type: 'stdio',
         allowed_origins: [`chrome-extension://${id}/`],
       },
@@ -41,18 +65,28 @@ function register(root) {
       2,
     ),
   );
-  execFileSync('reg', ['add', regKey, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'], { stdio: 'ignore' });
+
+  if (!isMac) execFileSync('reg', ['add', regKey, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'], { stdio: 'ignore' });
   console.log(`Registered ${HOST_NAME} for extension ${id}`);
 }
 
 function unregister() {
-  try { execFileSync('reg', ['delete', regKey, '/f'], { stdio: 'ignore' }); } catch {}
-  rmSync(join(sourceRoot, 'host', `${HOST_NAME}.json`), { force: true });
+  if (isMac) {
+    rmSync(macManifestPath, { force: true });
+    rmSync(join(sourceRoot, 'host', 'host.sh'), { force: true });
+  } else {
+    try { execFileSync('reg', ['delete', regKey, '/f'], { stdio: 'ignore' }); } catch {}
+    rmSync(join(sourceRoot, 'host', `${HOST_NAME}.json`), { force: true });
+  }
   console.log('Removed', HOST_NAME);
 }
 
 /** Packaged install: a copy in a stable folder, so moving or deleting the download does not break Chrome. */
 function setup() {
+  if (!isWindows) {
+    console.error('The packaged install currently supports Windows only.');
+    process.exit(1);
+  }
   const major = Number(process.versions.node.split('.')[0]);
   if (major < MIN_NODE) {
     console.error(`Node.js ${MIN_NODE} or newer is required (found ${process.versions.node}). Install it from https://nodejs.org and run this again.`);

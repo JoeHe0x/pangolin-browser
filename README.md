@@ -33,7 +33,7 @@ Requires Node.js 24, Chrome, and a signed-in Claude Code (`claude`) on this mach
 
 ```bash
 npm install
-npm run host:install   # registers the native host for Chrome (Windows registry, current user)
+npm run host:install   # registers the native host for Chrome (Windows registry / macOS NativeMessagingHosts, current user)
 npm run build          # outputs .output/chrome-mv3
 ```
 

@@ -2,6 +2,7 @@ node_modules/
 .output/
 .wxt/
 host/com.pangolin.browser.json
+host/host.sh
 .env.local
 release/
 .openidea/
