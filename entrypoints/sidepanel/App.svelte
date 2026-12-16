@@ -5,7 +5,9 @@
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
   import Composer from '../../lib/components/Composer.svelte';
   import ErrorNotice from '../../lib/components/ErrorNotice.svelte';
+  import FindBar from '../../lib/components/FindBar.svelte';
   import ModelPicker from '../../lib/components/ModelPicker.svelte';
+  import NewMessagesPill from '../../lib/components/NewMessagesPill.svelte';
   import PermissionCard from '../../lib/components/PermissionCard.svelte';
   import Turn from '../../lib/components/Turn.svelte';
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
@@ -21,6 +23,14 @@
   const statusDot = { connecting: 'bg-warning', ready: 'bg-success', disconnected: 'bg-destructive' } as const;
   const turns = $derived(groupTurns(host.messages, host.busy));
 
+  // Changes whenever the transcript grows, so find and the "New messages" pill can follow a streaming reply.
+  const contentVersion = $derived.by(() => {
+    const last = host.messages.at(-1);
+    return `${host.messages.length}:${last && 'text' in last ? last.text.length : 0}`;
+  });
+  let finding = $state(false);
+  let transcript = $state<HTMLElement | null>(null);
+
   onMount(() => host.connect());
 
   function send(text: string, attachments: Attachment[] = []) {
@@ -28,7 +38,14 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && host.picking && host.cancelPick()} />
+<svelte:window
+  onkeydown={(e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      finding = true;
+    } else if (e.key === 'Escape' && host.picking) host.cancelPick();
+  }}
+/>
 
 <main class="flex h-screen flex-col bg-linear-to-b from-background to-glow font-ui">
   <header class="flex h-10 shrink-0 items-center justify-between px-3">
@@ -63,7 +80,7 @@
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
       <MessageScroller.Viewport>
-        <MessageScroller.Content class="gap-4 px-4 py-4">
+        <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4">
           {#if host.loadingSession}
             <p class="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Spinner /> Loading chat…</p>
           {:else if host.messages.length === 0 && !host.error}
@@ -86,6 +103,10 @@
           {/if}
         </MessageScroller.Content>
       </MessageScroller.Viewport>
+      {#if finding}
+        <FindBar root={transcript} version={contentVersion} onclose={() => (finding = false)} />
+      {/if}
+      <NewMessagesPill version={contentVersion} />
       <MessageScroller.Button />
     </MessageScroller.Root>
   </MessageScroller.Provider>

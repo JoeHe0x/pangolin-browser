@@ -60,3 +60,13 @@
     animation: none;
   }
 }
+
+/* In-chat find: matches painted through the CSS Custom Highlight API. */
+::highlight(find) {
+  background-color: color-mix(in srgb, var(--color-warning) 35%, transparent);
+  color: inherit;
+}
+::highlight(find-current) {
+  background-color: var(--color-warning);
+  color: var(--color-background);
+}
