@@ -110,6 +110,8 @@ export type ClientMessage =
   | { type: 'config_read'; id: string }
   /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
   | { type: 'config_status'; id: string }
+  /** Try an unsaved server on its own. `original` lets kept secrets be read from the saved entry. */
+  | { type: 'config_test'; id: string; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
   /** Without `token` this asks for a diff preview; with it, applies the reviewed plan. */
   | { type: 'config_write'; id: string; change: ConfigChange; token?: string };
 
@@ -129,4 +131,4 @@ export type HostMessage =
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }
-  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; applied?: boolean; error?: string };
+  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; applied?: boolean; error?: string };

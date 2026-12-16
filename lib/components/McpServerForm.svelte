@@ -6,7 +6,8 @@
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Textarea } from '@/lib/components/ui/textarea';
-  import type { ConfigChange, ConfigScope, ConfigValueEntry, McpServerEntry, McpServerInput, McpTransport } from '../protocol';
+  import type { ConfigChange, ConfigScope, ConfigValueEntry, McpServerEntry, McpServerInput, McpStatus, McpTransport } from '../protocol';
+  import { Spinner } from '@/lib/components/ui/spinner';
 
   type Row = { key: string; value: string; originalKey?: string; hadValue: boolean };
 
@@ -16,6 +17,7 @@
     error,
     busy,
     onreview,
+    ontest,
     oncancel,
   }: {
     server?: McpServerEntry;
@@ -24,6 +26,8 @@
     error: string | null;
     busy: boolean;
     onreview: (change: ConfigChange) => void;
+    /** Starts the server as typed (nothing is saved) and reports whether it connects. */
+    ontest: (input: McpServerInput, original?: { name: string; scope: ConfigScope }) => Promise<McpStatus>;
     oncancel: () => void;
   } = $props();
 
@@ -77,12 +81,12 @@
       });
   }
 
-  function review() {
+  function buildInput(): McpServerInput | null {
     localError = null;
     const trimmedName = name.trim();
     if (!trimmedName) {
       localError = t('Enter a server name.');
-      return;
+      return null;
     }
     const input: McpServerInput = {
       name: trimmedName,
@@ -98,7 +102,35 @@
       input.url = url.trim();
       input.headers = entriesOf(headerRows);
     }
+    return input;
+  }
+
+  function review() {
+    const input = buildInput();
+    if (!input) return;
     onreview(server ? { kind: 'mcp_upsert', original: { name: server.name, scope: server.scope }, server: input } : { kind: 'mcp_upsert', server: input });
+  }
+
+  // A result only describes the form as it was when tested; any later edit hides it.
+  let testing = $state(false);
+  let test = $state<{ signature: string; status?: McpStatus; error?: string } | null>(null);
+  const signature = $derived(JSON.stringify([name, transport, command, argsText, url, envRows, headerRows]));
+  const shownTest = $derived(test && test.signature === signature ? test : null);
+
+  async function runTest() {
+    const input = buildInput();
+    if (!input) return;
+    const at = signature;
+    testing = true;
+    test = null;
+    try {
+      const status = await ontest(input, server ? { name: server.name, scope: server.scope } : undefined);
+      test = { signature: at, status };
+    } catch (err) {
+      test = { signature: at, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      testing = false;
+    }
   }
 </script>
 
@@ -215,8 +247,53 @@
     {/if}
   </div>
 
-  <div class="flex shrink-0 justify-end gap-2">
-    <Button variant="ghost" size="sm" onclick={oncancel} disabled={busy}>{t('Cancel')}</Button>
-    <Button size="sm" onclick={review} disabled={busy}>{busy ? t('Preparing diff…') : t('Review changes')}</Button>
+  {#if testing || shownTest}
+    <div class="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-xs" aria-live="polite">
+      {#if testing}
+        <p class="flex items-center gap-2 text-muted-foreground"><Spinner /> {t('Starting the server…')}</p>
+      {:else if shownTest?.status?.state === 'connected'}
+        {@const tools = shownTest.status.tools ?? []}
+        <p class="flex items-center gap-2 font-medium">
+          <span class="size-2 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+          {t('Connected')}
+          {#if shownTest.status.serverInfo}
+            <span class="min-w-0 truncate font-normal text-muted-foreground">{shownTest.status.serverInfo.name} {shownTest.status.serverInfo.version}</span>
+          {/if}
+        </p>
+        <p class="mt-1 text-muted-foreground">{t('{count} tools', { count: tools.length })}</p>
+        {#if tools.length}
+          <ul class="mt-1.5 flex max-h-28 flex-col gap-0.5 overflow-y-auto font-code text-foreground">
+            {#each tools as tool (tool.name)}<li class="truncate" title={tool.description}>{tool.name}</li>{/each}
+          </ul>
+        {/if}
+      {:else if shownTest?.status?.state === 'needs-auth'}
+        <p class="flex items-center gap-2 font-medium">
+          <span class="size-2 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+          {t('Needs sign-in')}
+        </p>
+        <p class="mt-1 text-muted-foreground">{t('The server is reachable but asks you to sign in. Finish that in Claude Code (/mcp).')}</p>
+      {:else}
+        <p class="flex items-center gap-2 font-medium text-destructive">
+          <span class="size-2 shrink-0 rounded-full bg-destructive" aria-hidden="true"></span>
+          {t('Could not connect')}
+        </p>
+        {#if shownTest?.error ?? shownTest?.status?.error}
+          <p class="mt-1 break-words whitespace-pre-wrap text-muted-foreground">{shownTest?.error ?? shownTest?.status?.error}</p>
+        {/if}
+        <p class="mt-1 text-muted-foreground">
+          {transport === 'stdio' ? t('Check that the command is installed and on your PATH, and that the arguments are right.') : t('Check the URL and headers.')}
+        </p>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="flex shrink-0 items-center gap-2">
+    <Button variant="outline" size="sm" onclick={runTest} disabled={busy || testing} title={transport === 'stdio' ? t('Starts this command on your computer to check it.') : undefined}>
+      {testing ? t('Testing…') : t('Test connection')}
+    </Button>
+    <div class="ml-auto flex gap-2">
+      <Button variant="ghost" size="sm" onclick={oncancel} disabled={busy}>{t('Cancel')}</Button>
+      <Button size="sm" onclick={review} disabled={busy}>{busy ? t('Preparing diff…') : t('Review changes')}</Button>
+    </div>
   </div>
 </div>

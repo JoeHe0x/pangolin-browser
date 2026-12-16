@@ -6,7 +6,7 @@ import { arch, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { applyConfig, previewConfig, readConfig } from './config.mjs';
+import { applyConfig, previewConfig, readConfig, serverConfigForTest } from './config.mjs';
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
@@ -94,47 +94,59 @@ function loadModels() {
 const MCP_PROBE_MS = 10_000;
 const clipText = (text, max) => (typeof text === 'string' && text.length > max ? `${text.slice(0, max)}…` : text);
 let mcpProbe = null;
+const TEST_SERVER = 'pangolin-test';
+
+/** Start Claude Code with an idle input and report the MCP servers once none is still connecting. */
+async function probeMcp(options = {}) {
+  let release;
+  const idle = (async function* () {
+    await new Promise((resolve) => (release = resolve));
+  })();
+  const abort = new AbortController();
+  const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [], ...options } });
+  try {
+    const deadline = Date.now() + MCP_PROBE_MS;
+    let list = await q.mcpServerStatus();
+    while ((list.length === 0 || list.some((s) => s.status === 'pending')) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      list = await q.mcpServerStatus();
+    }
+    return list.map((s) => ({
+      name: s.name,
+      state: s.status,
+      error: s.status === 'failed' ? clipText(s.error, 300) : undefined,
+      serverInfo: s.serverInfo,
+      tools: s.tools?.slice(0, 200).map((t) => ({
+        name: t.name,
+        description: clipText(t.description, 300),
+        readOnly: t.annotations?.readOnly,
+        destructive: t.annotations?.destructive,
+      })),
+    }));
+  } finally {
+    release?.();
+    abort.abort();
+  }
+}
 
 /**
  * Connection state and tool list of the configured MCP servers, as a real run would see them (same cwd and settings).
- * An idle streaming input starts Claude Code without sending a prompt. Config values (env, headers) are never returned,
- * and error text is clipped, since a failing server may echo what it was started with.
+ * Config values (env, headers) are never returned, and error text is clipped, since a failing server may echo what it was started with.
  */
 function loadMcpStatus() {
-  mcpProbe ??= (async () => {
-    let release;
-    const idle = (async function* () {
-      await new Promise((resolve) => (release = resolve));
-    })();
-    const abort = new AbortController();
-    const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [] } });
-    try {
-      const deadline = Date.now() + MCP_PROBE_MS;
-      let list = await q.mcpServerStatus();
-      while (list.some((s) => s.status === 'pending') && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        list = await q.mcpServerStatus();
-      }
-      return list.map((s) => ({
-        name: s.name,
-        state: s.status,
-        error: s.status === 'failed' ? clipText(s.error, 300) : undefined,
-        serverInfo: s.serverInfo,
-        tools: s.tools?.slice(0, 200).map((t) => ({
-          name: t.name,
-          description: clipText(t.description, 300),
-          readOnly: t.annotations?.readOnly,
-          destructive: t.annotations?.destructive,
-        })),
-      }));
-    } finally {
-      release?.();
-      abort.abort();
-    }
-  })().finally(() => {
+  mcpProbe ??= probeMcp().finally(() => {
     mcpProbe = null;
   });
   return mcpProbe;
+}
+
+/** Try an unsaved server from the form on its own. The user asked for it by pressing Test, and sees the command first. */
+async function testMcpServer(server, original) {
+  const config = serverConfigForTest(server, original);
+  const list = await probeMcp({ strictMcpConfig: true, mcpServers: { [TEST_SERVER]: config } });
+  const result = list.find((s) => s.name === TEST_SERVER);
+  if (!result) throw new Error('Claude Code did not report this server.');
+  return { ...result, name: server.name };
 }
 
 async function sendModels() {
@@ -401,6 +413,11 @@ function handle(msg) {
         console.error(err);
         send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not check MCP servers.' });
       },
+    );
+  } else if (msg.type === 'config_test') {
+    testMcpServer(msg.server, msg.original).then(
+      (result) => send({ type: 'config', id: msg.id, tested: result }),
+      (err) => send({ type: 'config', id: msg.id, error: err instanceof Error ? err.message : 'Could not test the server.' }),
     );
   } else if (msg.type === 'config_write') {
     try {

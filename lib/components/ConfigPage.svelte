@@ -411,6 +411,7 @@
             error={formError}
             {busy}
             onreview={(change) => void propose(change, true)}
+            ontest={(input, original) => host.testMcpServer(input, original)}
             oncancel={() => (serverFormOpen = false)}
           />
         {/key}

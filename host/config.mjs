@@ -398,6 +398,23 @@ function setProjectEnabled(file, name, enabled) {
   file.touched = true;
 }
 
+/** The saved config of a server (enabled or disabled), so edits can keep its secret values. */
+function existingServerRaw(state, original) {
+  const active = mcpFileForScope(state, original.scope, false);
+  if (active.map && Object.hasOwn(active.map, original.name)) return active.map[original.name];
+  const disabled = disabledMapForScope(state, original.scope, false);
+  if (disabled.map && Object.hasOwn(disabled.map, original.name)) return disabled.map[original.name];
+  throw new Error(`MCP server "${original.name}" no longer exists.`);
+}
+
+/** The runnable config for an unsaved form, with kept secrets filled in from disk. Nothing is written. */
+export function serverConfigForTest(server, original) {
+  if (!isPlainObject(server)) throw new Error('Missing server details.');
+  if (!['stdio', 'http', 'sse'].includes(server.transport)) throw new Error('Unknown transport.');
+  if (original !== undefined && (!isPlainObject(original) || !validName(original.name) || !validScope(original.scope))) throw new Error('Invalid original server.');
+  return buildServerConfig(server, original ? existingServerRaw(new Map(), original) : undefined);
+}
+
 function planMcpUpsert(state, change) {
   const input = change.server;
   if (!isPlainObject(input)) throw new Error('Missing server details.');
@@ -407,22 +424,7 @@ function planMcpUpsert(state, change) {
   const original = change.original;
   if (original !== undefined && (!validName(original.name) || !validScope(original.scope))) throw new Error('Invalid original server.');
 
-  let existingRaw;
-  let originalFound = false;
-  if (original) {
-    const active = mcpFileForScope(state, original.scope, false);
-    if (active.map && Object.hasOwn(active.map, original.name)) {
-      existingRaw = active.map[original.name];
-      originalFound = true;
-    } else {
-      const disabled = disabledMapForScope(state, original.scope, false);
-      if (disabled.map && Object.hasOwn(disabled.map, original.name)) {
-        existingRaw = disabled.map[original.name];
-        originalFound = true;
-      }
-    }
-    if (!originalFound) throw new Error(`MCP server "${original.name}" no longer exists.`);
-  }
+  const existingRaw = original ? existingServerRaw(state, original) : undefined;
 
   const config = buildServerConfig(input, existingRaw);
   const sameTarget = Boolean(original && original.name === input.name && original.scope === input.scope);
