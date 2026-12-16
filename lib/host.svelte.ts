@@ -2,7 +2,7 @@ import { contextBlocks, imageBlocks, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type ClientMessage, type Effort, type CommandInfo, type HistoryItem, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type ClientMessage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -40,6 +40,8 @@ export class HostConnection {
   picking = $state(false);
   models = $state<ModelOption[]>([]);
   commands = $state<CommandInfo[]>([]);
+  hostVersion = $state<string | null>(null);
+  info = $state<HostInfo | null>(null);
   modelsError = $state<string | null>(null);
   /** `null` follows the local Claude Code setting. */
   model = $state<string | null>(null);
@@ -77,8 +79,14 @@ export class HostConnection {
     port.onMessage.addListener((msg: HostMessage) => {
       if (msg.type === 'ready') {
         this.status = 'ready';
+        this.hostVersion = msg.version;
         port.postMessage({ type: 'list_models' } satisfies ClientMessage);
         void this.#restoreLatest();
+        return;
+      }
+      if (msg.type === 'info') {
+        const { type: _type, ...info } = msg;
+        this.info = info;
         return;
       }
       if (msg.type === 'commands') {
@@ -410,6 +418,25 @@ export class HostConnection {
           ? { role: 'thinking', text: item.text, startedAt: 0, endedAt: 0 }
           : item,
     );
+  }
+
+  /** Plain text for a bug report: versions and states only, no paths, account identity or chat content. */
+  diagnostics(): string {
+    const i = this.info;
+    return [
+      `Extension: ${chrome.runtime.getManifest().version}`,
+      `Host: ${this.status}${this.hostVersion ? ` (v${this.hostVersion})` : ''}`,
+      `Claude Code: ${i?.claudeCodeVersion ?? 'unknown'} (Agent SDK ${i?.sdkVersion ?? 'unknown'})`,
+      `Sign-in: ${i?.account ? (i.account.signedIn ? `signed in (${i.account.provider ?? 'unknown'}${i.account.plan ? `, ${i.account.plan}` : ''})` : 'not signed in') : 'unknown'}`,
+      `Node: ${i?.node ?? 'unknown'}`,
+      `Platform: ${i?.platform ?? 'unknown'}`,
+      `Models: ${this.modelsError ? `failed to load (${this.modelsError})` : `${this.models.length} available`}`,
+      `Chats: ${this.sessions.length}`,
+      this.error ? `Last error: ${this.error}` : null,
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n')
+      .replace(/[A-Za-z]:\\Users\\[^\\\s]+/gi, '<user-dir>'); // the Windows user name can appear in error text
   }
 
   renameSession(sessionId: string, title: string) {

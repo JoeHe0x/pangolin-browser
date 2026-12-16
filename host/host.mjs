@@ -1,7 +1,9 @@
 // Native Messaging host: bridges the Side Panel to a local Claude Code session through the Agent SDK.
 // stdout carries only framed protocol messages; every log goes to stderr.
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { arch, homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
@@ -19,6 +21,31 @@ function send(msg) {
 
 let modelsPromise = null;
 let commandList = [];
+let account = null; // filled while the model list loads; never holds the email or organization
+
+/** Versions and sign-in state for the Side Panel's diagnostics. No paths, no account identity, no secrets. */
+function diagnostics() {
+  let claudeCodeVersion;
+  let sdkVersion;
+  try {
+    // The package does not export its own package.json, so read it next to the module that is loaded.
+    const entry = fileURLToPath(import.meta.resolve('@anthropic-ai/claude-agent-sdk'));
+    const dir = entry.slice(0, entry.lastIndexOf('node_modules') + 'node_modules'.length);
+    const pkg = JSON.parse(readFileSync(`${dir}/@anthropic-ai/claude-agent-sdk/package.json`, 'utf8'));
+    claudeCodeVersion = pkg.claudeCodeVersion;
+    sdkVersion = pkg.version;
+  } catch {
+    // versions are optional
+  }
+  return {
+    type: 'info',
+    node: process.version,
+    platform: `${process.platform} ${arch()}`,
+    claudeCodeVersion,
+    sdkVersion,
+    account,
+  };
+}
 
 /** List the selectable models once. An idle streaming input keeps the query from sending any prompt. */
 function loadModels() {
@@ -33,6 +60,14 @@ function loadModels() {
       commandList = await q.supportedCommands().then(
         (list) => list.map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
         () => [], // commands are a convenience; the model list is what matters
+      );
+      account = await q.accountInfo().then(
+        (a) => ({
+          signedIn: Boolean(a.email || a.tokenSource || a.apiKeySource) || (!!a.apiProvider && a.apiProvider !== 'firstParty'),
+          provider: a.apiProvider,
+          plan: a.subscriptionType,
+        }),
+        () => null,
       );
       const list = await q.supportedModels();
       return list
@@ -59,6 +94,7 @@ async function sendModels() {
   try {
     send({ type: 'models', models: await loadModels() });
     send({ type: 'commands', commands: commandList });
+    send(diagnostics());
   } catch (err) {
     console.error(err);
     send({ type: 'models', models: [], error: err instanceof Error ? err.message : String(err) });

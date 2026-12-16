@@ -24,6 +24,15 @@ export type PromptImage = { mimeType: string; data: string };
 /** A slash command the local Claude Code offers (skills, built-ins). */
 export type CommandInfo = { name: string; description: string; argumentHint: string };
 
+/** What the host can tell about itself and the local Claude Code; nothing that identifies the account. */
+export type HostInfo = {
+  node: string;
+  platform: string;
+  claudeCodeVersion?: string;
+  sdkVersion?: string;
+  account: { signedIn: boolean; provider?: string; plan?: string } | null;
+};
+
 export type ClientMessage =
   /** `context` blocks (files, pages, the picked element) go ahead of `text`, which is what the user typed. */
   | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; sessionId?: string; model?: string; effort?: Effort }
@@ -40,6 +49,7 @@ export type HostMessage =
   | { type: 'session'; id: string; sessionId: string; model: string }
   | { type: 'models'; models: ModelOption[]; error?: string }
   | { type: 'commands'; commands: CommandInfo[] }
+  | ({ type: 'info' } & HostInfo)
   | { type: 'history'; sessionId: string; items: HistoryItem[]; lastUuid?: string; error?: string }
   | { type: 'forked'; from: string; sessionId: string; error?: string }
   | { type: 'delta'; id: string; text: string }

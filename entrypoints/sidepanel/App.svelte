@@ -3,6 +3,7 @@
   import { Button } from '@/lib/components/ui/button';
   import { onMount } from 'svelte';
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
+  import Diagnostics from '../../lib/components/Diagnostics.svelte';
   import Composer from '../../lib/components/Composer.svelte';
   import ErrorNotice from '../../lib/components/ErrorNotice.svelte';
   import FindBar from '../../lib/components/FindBar.svelte';
@@ -20,7 +21,6 @@
 
   const host = new HostConnection();
   const ready = $derived(host.status === 'ready');
-  const statusDot = { connecting: 'bg-warning', ready: 'bg-success', disconnected: 'bg-destructive' } as const;
   const turns = $derived(groupTurns(host.messages, host.busy));
 
   // Changes whenever the transcript grows, so find and the "New messages" pill can follow a streaming reply.
@@ -49,12 +49,7 @@
 
 <main class="flex h-screen flex-col bg-linear-to-b from-background to-glow font-ui">
   <header class="flex h-10 shrink-0 items-center justify-between px-3">
-    <span
-      class="size-2 rounded-full {statusDot[host.status]}"
-      title="Host {host.status}"
-      role="img"
-      aria-label="Host {host.status}"
-    ></span>
+    <Diagnostics {host} />
     <div class="flex items-center">
     <SessionList
       sessions={host.sessions}
