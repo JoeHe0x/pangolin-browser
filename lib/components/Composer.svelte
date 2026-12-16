@@ -46,7 +46,7 @@
   } = $props();
 
   let draft = $state('');
-  const canSend = $derived(!disabled && !busy && draft.trim().length > 0);
+  const canSend = $derived(!disabled && draft.trim().length > 0);
 
   function submit() {
     if (!canSend) return;
@@ -85,7 +85,7 @@
     class="field-sizing-content max-h-40 min-h-10 px-4 text-base"
     rows={1}
     bind:value={draft}
-    placeholder={disabled ? 'Waiting for the host…' : 'Ask your local agent…'}
+    placeholder={disabled ? 'Waiting for the host…' : busy ? 'Queue a message to run next…' : 'Ask your local agent…'}
     {onkeydown}
   />
   <InputGroup.Addon align="block-end" class="justify-between">
@@ -106,13 +106,13 @@
     </div>
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
-    {#if busy}
+    {#if busy && !draft.trim()}
       <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full" aria-label="Stop" title="Stop" onclick={oncancel}>
         <Square class="fill-current" />
       </InputGroup.Button>
     {:else}
       <!-- aria-disabled, not disabled: a disabled control inside the group would grey the whole composer. -->
-      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full aria-disabled:opacity-50" aria-label="Send" title="Send" aria-disabled={!canSend} onclick={submit}>
+      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full aria-disabled:opacity-50" aria-label={busy ? 'Queue' : 'Send'} title={busy ? 'Queue for after this run' : 'Send'} aria-disabled={!canSend} onclick={submit}>
         <ArrowUp />
       </InputGroup.Button>
     {/if}

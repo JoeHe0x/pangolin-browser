@@ -9,7 +9,7 @@
   import TurnStatus from './TurnStatus.svelte';
   import UserMessage from './UserMessage.svelte';
 
-  let { turn }: { turn: Turn } = $props();
+  let { turn, onedit, onretry }: { turn: Turn; onedit?: (text: string) => void; onretry?: () => void } = $props();
 
   // One row component per transcript item kind; each takes the item as its only prop.
   const rows = { user: UserMessage, assistant: AssistantMessage, thinking: Thinking, tool: ToolCall };
@@ -21,10 +21,10 @@
 </script>
 
 <MessageScroller.Item scrollAnchor>
-  <UserMessage item={turn.user} />
+  <UserMessage item={turn.user} {onedit} />
 </MessageScroller.Item>
 <MessageScroller.Item>
-  <TurnStatus user={turn.user} live={turn.live} {expanded} ontoggle={() => (expanded = !expanded)} />
+  <TurnStatus user={turn.user} live={turn.live} {expanded} ontoggle={() => (expanded = !expanded)} {onretry} />
 </MessageScroller.Item>
 {#each shown as m (m)}
   {@const Row = rows[m.role as Exclude<ChatMessage['role'], 'user'>] as Component<{ item: ChatMessage; streaming?: boolean }>}

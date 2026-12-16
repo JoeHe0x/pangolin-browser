@@ -1,9 +1,16 @@
 <script lang="ts">
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { UserItem } from '../host.svelte';
   import { formatDuration, spanLabel } from '../turns';
 
-  let { user, live, expanded, ontoggle }: { user: UserItem; live: boolean; expanded: boolean; ontoggle: () => void } = $props();
+  let {
+    user,
+    live,
+    expanded,
+    ontoggle,
+    onretry,
+  }: { user: UserItem; live: boolean; expanded: boolean; ontoggle: () => void; onretry?: () => void } = $props();
 
   let now = $state(Date.now());
   $effect(() => {
@@ -34,3 +41,8 @@
   <span class={live ? 'shimmer' : ''}>{label}</span>
   {#if !live}<ChevronRight class="size-3.5 transition-transform {expanded ? 'rotate-90' : ''}" />{/if}
 </button>
+{#if onretry && (user.outcome === 'failed' || user.outcome === 'interrupted')}
+  <button type="button" class="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground" onclick={onretry}>
+    <RotateCcw class="size-3.5" /> Retry
+  </button>
+{/if}

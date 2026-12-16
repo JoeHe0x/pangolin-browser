@@ -8,6 +8,7 @@
   import ModelPicker from '../../lib/components/ModelPicker.svelte';
   import PermissionCard from '../../lib/components/PermissionCard.svelte';
   import Turn from '../../lib/components/Turn.svelte';
+  import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
   import SessionList from '../../lib/components/SessionList.svelte';
   import { Spinner } from '@/lib/components/ui/spinner';
   import Welcome from '../../lib/components/Welcome.svelte';
@@ -22,7 +23,7 @@
   onMount(() => host.connect());
 
   function send(text: string) {
-    void host.send(text);
+    host.send(text);
   }
 </script>
 
@@ -68,8 +69,12 @@
             <Welcome disabled={!ready} onpick={send} />
           {/if}
 
-          {#each turns as turn (turn.user)}
-            <Turn {turn} />
+          {#each turns as turn, i (turn.user)}
+            <Turn
+              {turn}
+              onedit={host.busy || host.loadingSession ? undefined : (text) => host.edit(turn.user, text)}
+              onretry={host.busy || i !== turns.length - 1 ? undefined : () => host.retry(turn.user)}
+            />
           {/each}
 
           {#if host.permission}
@@ -85,6 +90,7 @@
   </MessageScroller.Provider>
 
   <footer class="shrink-0 p-3 pt-0">
+    <QueuedMessages queue={host.queue} onremove={(i) => host.removeQueued(i)} />
     <Composer
       busy={host.busy}
       disabled={!ready}

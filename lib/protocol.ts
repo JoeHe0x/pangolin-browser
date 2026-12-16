@@ -14,7 +14,7 @@ export type ToolContent =
 
 /** One restored transcript entry; timing is not kept in Claude's session files. */
 export type HistoryItem =
-  | { role: 'user'; text: string }
+  | { role: 'user'; text: string; parentUuid?: string }
   | { role: 'assistant'; text: string }
   | { role: 'thinking'; text: string }
   | { role: 'tool'; name: ToolName; status: 'done' | 'error'; detail?: string };
@@ -23,6 +23,7 @@ export type ClientMessage =
   | { type: 'prompt'; id: string; text: string; sessionId?: string; model?: string; effort?: Effort }
   | { type: 'list_models' }
   | { type: 'load_session'; sessionId: string }
+  | { type: 'fork_session'; sessionId: string; upToMessageId: string }
   | { type: 'cancel'; id: string }
   | { type: 'tool_result'; callId: string; ok: true; content: ToolContent[] }
   | { type: 'tool_result'; callId: string; ok: false; error: string }
@@ -32,10 +33,11 @@ export type HostMessage =
   | { type: 'ready'; version: string }
   | { type: 'session'; id: string; sessionId: string; model: string }
   | { type: 'models'; models: ModelOption[]; error?: string }
-  | { type: 'history'; sessionId: string; items: HistoryItem[]; error?: string }
+  | { type: 'history'; sessionId: string; items: HistoryItem[]; lastUuid?: string; error?: string }
+  | { type: 'forked'; from: string; sessionId: string; error?: string }
   | { type: 'delta'; id: string; text: string }
   | { type: 'thinking'; id: string; text: string }
   | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
-  | { type: 'done'; id: string; text: string }
+  | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string };

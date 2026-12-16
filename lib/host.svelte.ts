@@ -5,12 +5,13 @@ import { HOST_NAME, type ClientMessage, type Effort, type HistoryItem, type Host
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
-export type UserItem = { role: 'user'; text: string; element?: PickedElement; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
+export type UserItem = { role: 'user'; text: string; element?: PickedElement; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
 export type AssistantItem = { role: 'assistant'; text: string };
 /** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
 export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
 export type ToolItem = { role: 'tool'; name: ToolName; status: 'running' | 'done' | 'error'; args?: ToolArgs; detail?: string };
 export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem;
+export type QueuedMessage = { text: string; element?: PickedElement };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 
@@ -49,12 +50,16 @@ export class HostConnection {
   /** The chat being shown; set once the host reports a session or a restored one has loaded. */
   currentSessionId = $state<string | null>(null);
   loadingSession = $state(false);
+  /** Messages sent while a run is open; they go out one by one as runs finish. */
+  queue = $state<QueuedMessage[]>([]);
 
   #port: chrome.runtime.Port | null = null;
   #sessionId: string | undefined;
   #activeId: string | null = null;
   #cancelled = false;
   #firstPrompt = '';
+  #lastUuid: string | undefined;
+  #pendingEdit: { text: string; element?: PickedElement; index: number; parentUuid: string } | null = null;
   #workingTabId: number | null = null;
   #pickTabId: number | null = null;
   /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
@@ -75,7 +80,11 @@ export class HostConnection {
         return;
       }
       if (msg.type === 'history') {
-        this.#applyHistory(msg.sessionId, msg.items, msg.error);
+        this.#applyHistory(msg.sessionId, msg.items, msg.lastUuid, msg.error);
+        return;
+      }
+      if (msg.type === 'forked') {
+        this.#applyFork(msg.from, msg.sessionId, msg.error);
         return;
       }
       if (msg.type === 'models') {
@@ -114,7 +123,9 @@ export class HostConnection {
           void this.#askPermission(msg.requestId, msg.tool, msg.input);
           break;
         case 'done':
+          this.#lastUuid = msg.lastUuid ?? this.#lastUuid;
           this.#finish(this.#cancelled ? 'interrupted' : 'done');
+          this.#sendNext();
           break;
         case 'error':
           this.#finish('failed');
@@ -185,17 +196,70 @@ export class HostConnection {
     await cancelPick(tabId);
   }
 
-  async send(text: string) {
+  /** Send now, or queue behind the run in progress. */
+  send(text: string) {
+    const element = this.picked ?? undefined;
+    this.picked = null;
+    if (this.#activeId) this.queue.push({ text, element });
+    else void this.#dispatch(text, element);
+  }
+
+  removeQueued(index: number) {
+    this.queue.splice(index, 1);
+  }
+
+  /** Run the next queued message; failures leave the queue for the user to look at. */
+  #sendNext() {
+    const next = this.queue.shift();
+    if (next) void this.#dispatch(next.text, next.element);
+  }
+
+  /** Send the turn's prompt again as a new turn. */
+  retry(user: UserItem) {
+    if (!this.#activeId) void this.#dispatch(user.text, user.element);
+  }
+
+  /** Edit an earlier prompt: fork the chat just before it and send the new text from there. */
+  edit(user: UserItem, text: string) {
+    if (this.#activeId || this.loadingSession) return;
+    const index = this.messages.indexOf(user);
+    if (index < 0) return;
+    if (!user.parentUuid || !this.#sessionId) {
+      this.newChat(); // the first turn has nothing before it to keep
+      void this.#dispatch(text, user.element);
+      return;
+    }
+    this.#pendingEdit = { text, element: user.element, index, parentUuid: user.parentUuid };
+    this.#port?.postMessage({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid } satisfies ClientMessage);
+  }
+
+  #applyFork(from: string, sessionId: string, error?: string) {
+    const edit = this.#pendingEdit;
+    this.#pendingEdit = null;
+    if (!edit || from !== this.#sessionId) return;
+    if (error) {
+      this.error = `Could not edit the message: ${error}`;
+      return;
+    }
+    const source = this.sessions.find((r) => r.id === from);
+    this.messages = this.messages.slice(0, edit.index);
+    this.#sessionId = sessionId;
+    this.currentSessionId = sessionId;
+    this.#lastUuid = edit.parentUuid;
+    this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now() });
+    void saveSessionRecords(this.sessions);
+    void this.#dispatch(edit.text, edit.element);
+  }
+
+  async #dispatch(text: string, element?: PickedElement) {
     if (!this.#port || this.#activeId) return;
     const id = crypto.randomUUID();
     this.#cancelled = false;
     this.#activeId = id; // claim the slot before awaiting so a second send cannot interleave
     this.error = null;
     this.busy = true;
-    const element = this.picked ?? undefined;
-    this.picked = null;
     if (!this.#sessionId) this.#firstPrompt = text;
-    this.messages.push({ role: 'user', text, element, startedAt: Date.now() });
+    this.messages.push({ role: 'user', text, element, parentUuid: this.#lastUuid, startedAt: Date.now() });
     // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
     const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
     this.#workingTabId = tab?.id ?? null;
@@ -242,6 +306,9 @@ export class HostConnection {
 
   /** Start a fresh conversation: stop any run, drop its late events, forget the Claude session. */
   newChat() {
+    this.queue = [];
+    this.#pendingEdit = null;
+    this.#lastUuid = undefined;
     this.cancel();
     this.#finish(); // clearing the active id makes the stopped run's remaining events obsolete
     this.#sessionId = undefined;
@@ -320,16 +387,17 @@ export class HostConnection {
     this.#port?.postMessage({ type: 'load_session', sessionId } satisfies ClientMessage);
   }
 
-  #applyHistory(sessionId: string, items: HistoryItem[], error?: string) {
+  #applyHistory(sessionId: string, items: HistoryItem[], lastUuid: string | undefined, error?: string) {
     if (sessionId !== this.#sessionId || !this.loadingSession) return; // switched away meanwhile
     this.loadingSession = false;
+    this.#lastUuid = lastUuid;
     if (error) {
       this.error = `Could not load the chat: ${error}`;
       return;
     }
     this.messages = items.map((item): ChatMessage =>
       item.role === 'user'
-        ? { role: 'user', text: item.text, outcome: 'done' }
+        ? { role: 'user', text: item.text, parentUuid: item.parentUuid, outcome: 'done' }
         : item.role === 'thinking'
           ? { role: 'thinking', text: item.text, startedAt: 0, endedAt: 0 }
           : item,

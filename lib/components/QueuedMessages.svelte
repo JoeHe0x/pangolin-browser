@@ -1,0 +1,22 @@
+<script lang="ts">
+  import Clock from '@lucide/svelte/icons/clock';
+  import X from '@lucide/svelte/icons/x';
+  import { Button } from '@/lib/components/ui/button';
+  import type { QueuedMessage } from '../host.svelte';
+
+  let { queue, onremove }: { queue: QueuedMessage[]; onremove: (index: number) => void } = $props();
+</script>
+
+{#if queue.length > 0}
+  <ul class="mb-2 flex flex-col gap-1 px-1" aria-label="Queued messages">
+    {#each queue as q, i (i)}
+      <li class="flex items-center gap-2 rounded-xl bg-muted px-3 py-1.5 text-sm text-muted-foreground">
+        <Clock class="size-3.5 shrink-0" />
+        <span class="min-w-0 flex-1 truncate" title={q.text}>{q.text}</span>
+        <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full" aria-label="Remove queued message" onclick={() => onremove(i)}>
+          <X />
+        </Button>
+      </li>
+    {/each}
+  </ul>
+{/if}

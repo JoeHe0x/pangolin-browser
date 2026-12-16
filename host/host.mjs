@@ -2,7 +2,7 @@
 // stdout carries only framed protocol messages; every log goes to stderr.
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { createSdkMcpServer, getSessionMessages, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, forkSession, getSessionMessages, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
 const VERSION = '0.1.0';
@@ -129,6 +129,7 @@ const BROWSER_TOOLS = new Set(['get_page', 'screenshot', 'click', 'type', 'selec
 /** Flatten a Claude session transcript into the entries the Side Panel draws. */
 function toHistory(messages) {
   const items = [];
+  let prev; // uuid of the message before the current one
   const tools = new Map(); // tool_use id -> its item, to attach the result
   for (const m of messages) {
     if (m.parent_tool_use_id) continue; // subagent traffic
@@ -143,7 +144,7 @@ function toHistory(messages) {
         item.detail = parts.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
       }
       const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-      if (text) items.push({ role: 'user', text });
+      if (text) items.push({ role: 'user', text, parentUuid: prev });
     } else if (m.type === 'assistant') {
       for (const b of blocks) {
         if (b.type === 'text' && b.text) items.push({ role: 'assistant', text: b.text });
@@ -157,6 +158,7 @@ function toHistory(messages) {
         }
       }
     }
+    prev = m.uuid;
   }
   return items;
 }
@@ -164,10 +166,21 @@ function toHistory(messages) {
 async function loadSession(sessionId) {
   try {
     const messages = await getSessionMessages(sessionId, { dir: homedir() });
-    send({ type: 'history', sessionId, items: toHistory(messages) });
+    const main = messages.filter((m) => !m.parent_tool_use_id);
+    send({ type: 'history', sessionId, items: toHistory(main), lastUuid: main.at(-1)?.uuid });
   } catch (err) {
     console.error(err);
     send({ type: 'history', sessionId, items: [], error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+async function fork(sessionId, upToMessageId) {
+  try {
+    const { sessionId: forked } = await forkSession(sessionId, { dir: homedir(), upToMessageId });
+    send({ type: 'forked', from: sessionId, sessionId: forked });
+  } catch (err) {
+    console.error(err);
+    send({ type: 'forked', from: sessionId, sessionId: '', error: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -176,6 +189,7 @@ async function runPrompt(req, attempt = 1) {
   const abort = new AbortController();
   runs.set(id, abort);
   let full = '';
+  let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
   try {
     const stream = query({
       prompt: text,
@@ -201,6 +215,7 @@ async function runPrompt(req, attempt = 1) {
       },
     });
     for await (const m of stream) {
+      if ((m.type === 'assistant' || m.type === 'user') && m.uuid && !m.parent_tool_use_id) lastUuid = m.uuid;
       if (m.type === 'system' && m.subtype === 'init') {
         send({ type: 'session', id, sessionId: m.session_id, model: m.model });
       } else if (m.type === 'stream_event') {
@@ -213,11 +228,11 @@ async function runPrompt(req, attempt = 1) {
         }
       } else if (m.type === 'result') {
         if (m.is_error) throw new Error(m.errors?.join('; ') || m.result || 'Agent run failed');
-        send({ type: 'done', id, text: full });
+        send({ type: 'done', id, text: full, lastUuid });
         return;
       }
     }
-    send({ type: 'done', id, text: full });
+    send({ type: 'done', id, text: full, lastUuid });
   } catch (err) {
     console.error(err);
     // The first launch of claude.exe can hit a transient EBUSY (likely an antivirus scan); retry before any output.
@@ -225,7 +240,7 @@ async function runPrompt(req, attempt = 1) {
       await new Promise((r) => setTimeout(r, 500 * attempt));
       return await runPrompt(req, attempt + 1); // await keeps the abort handle registered until the retry ends
     }
-    if (abort.signal.aborted) send({ type: 'done', id, text: full });
+    if (abort.signal.aborted) send({ type: 'done', id, text: full, lastUuid });
     else send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
   } finally {
     runs.delete(id);
@@ -237,6 +252,7 @@ function handle(msg) {
   else if (msg.type === 'cancel') runs.get(msg.id)?.abort();
   else if (msg.type === 'list_models') void sendModels();
   else if (msg.type === 'load_session') void loadSession(msg.sessionId);
+  else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId);
   else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
   else if (msg.type === 'permission_reply') waiting.get(msg.requestId)?.(msg);
 }
