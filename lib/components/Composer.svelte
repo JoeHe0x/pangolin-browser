@@ -4,7 +4,6 @@
   import SquareDashedMousePointer from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import Square from '@lucide/svelte/icons/square';
   import FileText from '@lucide/svelte/icons/file-text';
-  import Globe from '@lucide/svelte/icons/globe';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
@@ -18,7 +17,7 @@
   import * as InputGroup from '@/lib/components/ui/input-group';
   import ComposerMenu, { type MenuItem } from './ComposerMenu.svelte';
   import ComposerPlus from './ComposerPlus.svelte';
-  import TabChip from './TabChip.svelte';
+  import SharedTabs, { type SharedTab } from './SharedTabs.svelte';
 
   let {
     busy,
@@ -63,14 +62,35 @@
   let textarea = $state<HTMLTextAreaElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
-  const hasTop = $derived(Boolean((tab && isReadableUrl(tab.url)) || picked || attachments.length > 0 || attachError));
+  const sharedTabs = $derived.by((): SharedTab[] => {
+    const rows: SharedTab[] = [];
+    if (tab && isReadableUrl(tab.url) && sharing) {
+      let name = tab.title.trim();
+      if (!name) {
+        try {
+          const url = new URL(tab.url);
+          name = url.host + (url.pathname === '/' ? '' : url.pathname);
+        } catch {
+          name = tab.url;
+        }
+      }
+      rows.push({ id: 'current', name, url: tab.url, icon: tab.favIconUrl, loading: tab.loading });
+    }
+    for (const a of attachments) {
+      if (a.kind === 'tab') rows.push({ id: a.id, name: a.name, url: a.url, icon: a.icon });
+    }
+    return rows;
+  });
+  const canShare = $derived(Boolean(tab && isReadableUrl(tab.url) && !sharing));
+  const otherAttachments = $derived(attachments.filter((a) => a.kind !== 'tab'));
+  const hasTop = $derived(Boolean(canShare || sharedTabs.length > 0 || picked || otherAttachments.length > 0 || attachError));
 
   // --- "/" commands and "@" tab mentions: a menu over the token before the caret ---
   const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: t('Start a new chat'), argumentHint: '' }];
   let caret = $state(0);
   let active = $state(0);
   let dismissed = $state(false);
-  let tabs = $state<{ id: number; title: string; url: string }[]>([]);
+  let tabs = $state<{ id: number; title: string; url: string; favIconUrl?: string }[]>([]);
 
   const token = $derived.by(() => {
     const before = draft.slice(0, caret);
@@ -88,21 +108,32 @@
       return [...LOCAL_COMMANDS, ...commands]
         .filter((c) => c.name.toLowerCase().startsWith(q))
         .slice(0, 8)
-        .map((c) => ({ key: c.name, label: `/${c.name}`, hint: c.argumentHint ? `${c.argumentHint} ${c.description}` : c.description }));
+        .map((c) => ({
+          key: c.name,
+          label: `/${c.name}`,
+          hint: c.argumentHint ? `${c.argumentHint} ${c.description}` : c.description,
+          icon: c.name === 'new' ? ('new' as const) : ('command' as const),
+        }));
     }
     return tabs
       .filter((t) => !attachments.some((a) => a.kind === 'tab' && a.url === t.url))
       .filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(q))
       .slice(0, 8)
-      .map((t) => ({ key: String(t.id), label: t.title || t.url, hint: new URL(t.url).host }));
+      .map((t) => ({ key: String(t.id), label: t.title || t.url, iconUrl: t.favIconUrl }));
   });
 
   $effect(() => {
     // Opening an "@" mention lists the window's readable tabs.
     if (token?.kind !== 'tab') return;
     void chrome.tabs.query({ currentWindow: true }).then((all) => {
-      tabs = all.flatMap((t) => (t.id !== undefined && isReadableUrl(t.url) ? [{ id: t.id, title: t.title ?? '', url: t.url! }] : []));
+      tabs = all.flatMap((t) =>
+        t.id !== undefined && isReadableUrl(t.url) ? [{ id: t.id, title: t.title ?? '', url: t.url!, favIconUrl: t.favIconUrl }] : [],
+      );
     });
+  });
+
+  $effect(() => {
+    if (active >= options.length) active = 0;
   });
 
   function syncCaret() {
@@ -219,33 +250,47 @@
 <!-- The group would draw a dark 3px ring while typing; keep the quiet border instead. -->
 <div class="relative" role="presentation" ondragover={(e) => e.preventDefault()} {ondrop}>
 {#if options.length > 0}
-  <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} />
+  <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} onhover={(i) => (active = i)} />
 {/if}
 <InputGroup.Root
   class="rounded-3xl border-composer-border bg-background px-3.5 py-2.5 dark:bg-background shadow-composer transition-shadow focus-within:shadow-composer-focus has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
 >
   {#if hasTop}
   <InputGroup.Addon align="block-start" class="flex-col items-stretch gap-2 p-0 pb-2">
-    {#if tab}
-      <TabChip {tab} {sharing} onstop={onstopsharing} {onshare} />
-    {/if}
+    <SharedTabs
+      tabs={sharedTabs}
+      {canShare}
+      onremove={(id) => {
+        if (id === 'current') onstopsharing();
+        else attachments = attachments.filter((x) => x.id !== id);
+      }}
+      {onshare}
+    />
     {#if picked}
-      <Badge variant="outline" class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal" title={picked.text}>
-        <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
+      <Badge
+        variant="outline"
+        class={picked.preview
+          ? 'h-auto min-h-12 w-full justify-start gap-2.5 rounded-xl bg-background p-1 pr-1.5 text-sm font-normal'
+          : 'h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal'}
+        title={picked.text}
+      >
+        {#if picked.preview}
+          <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={picked.preview} alt="" />
+        {:else}
+          <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
+        {/if}
         <span class="min-w-0 flex-1 truncate"><code class="font-code">{picked.tag}</code> {picked.text || picked.selector}</span>
         <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={onclearpicked}>
           <X />
         </Button>
       </Badge>
     {/if}
-    {#if attachments.length > 0}
+    {#if otherAttachments.length > 0}
       <div class="flex flex-wrap gap-2">
-        {#each attachments as a (a.id)}
-          <Badge variant="outline" class="h-8 max-w-full gap-1.5 bg-background pr-1 pl-2 text-sm font-normal" title={a.kind === 'tab' ? a.url : a.name}>
+        {#each otherAttachments as a (a.id)}
+          <Badge variant="outline" class="h-8 max-w-full gap-1.5 bg-background pr-1 pl-2 text-sm font-normal" title={a.name}>
             {#if a.kind === 'image'}
               <img class="size-5 shrink-0 rounded-sm object-cover" src={a.preview} alt="" />
-            {:else if a.kind === 'tab'}
-              <Globe class="size-4 shrink-0 text-muted-foreground" />
             {:else}
               <FileText class="size-4 shrink-0 text-muted-foreground" />
             {/if}

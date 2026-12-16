@@ -32,7 +32,7 @@
     attachments: Attachment[];
     onshare: () => void;
     onstopsharing: () => void;
-    onattach: (tab: { id: number; title: string; url: string }) => void;
+    onattach: (tab: { id: number; title: string; url: string; favIconUrl?: string }) => void;
     ondetach: (id: string) => void;
     oncommand: (name: string) => void;
     onnew: () => void;

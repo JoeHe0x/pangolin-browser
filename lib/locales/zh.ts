@@ -78,7 +78,11 @@ const zh: Record<string, string> = {
   'That tab is showing an error page. Reload it, then try again.': '该标签页显示的是错误页面。请刷新后重试。',
   'Sharing “{label}”': '正在共享“{label}”',
   'Stop sharing this page': '停止共享此页面',
+  'Stop sharing {name}': '停止共享 {name}',
   'Share this page': '共享此页面',
+  Collapse: '收起',
+  'Show all shared tabs': '展开全部共享标签页',
+  'Collapse shared tabs': '收起共享标签页',
   // sessions
   'Chat history': '历史对话',
   'No chats yet.': '还没有对话。',

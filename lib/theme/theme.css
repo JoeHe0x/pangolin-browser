@@ -30,6 +30,7 @@
   --color-accent-foreground: var(--text-primary);
   --color-destructive: var(--red);
   --color-border: var(--border);
+  --color-subtle: var(--accent-subtle);
   --color-input: var(--border);
   --color-ring: var(--border-focus);
   --color-success: var(--green);
@@ -108,9 +109,24 @@
     transform: translateY(6px);
   }
 }
+/* Typing menus settle in above the composer. */
+@utility popover-in {
+  animation: popover-in var(--motion-base) var(--ease-emphasized);
+}
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .shimmer,
-  .suggestion-in {
+  .suggestion-in,
+  .popover-in {
     animation: none;
   }
 }

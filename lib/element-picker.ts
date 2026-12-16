@@ -1,4 +1,7 @@
-export type PickedElement = { selector: string; tag: string; text: string };
+/** Viewport-clamped box in CSS pixels; the tab capture is cropped with it. */
+export type PickedRect = { x: number; y: number; width: number; height: number; viewportWidth: number };
+export type PickedElement = { selector: string; tag: string; text: string; preview?: string };
+type RawPicked = { selector: string; tag: string; text: string; rect: PickedRect | null };
 
 type PickerWindow = Window & { __pangolinPicker?: (el: Element | null) => void };
 
@@ -6,7 +9,7 @@ type PickerWindow = Window & { __pangolinPicker?: (el: Element | null) => void }
  * Injected into the page (so it must be self-contained). Highlights the hovered element, resolves with a
  * description of the clicked one, or `null` on Esc / cancel / timeout. Clicks are swallowed so the page does not react.
  */
-function pickerScript(timeoutMs: number): Promise<PickedElement | null> {
+function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
   const w = window as PickerWindow;
   w.__pangolinPicker?.(null); // replace a picker left over from an earlier request
 
@@ -26,6 +29,15 @@ function pickerScript(timeoutMs: number): Promise<PickedElement | null> {
     return parts.join(' > ');
   };
 
+  const rectOf = (el: Element): PickedRect | null => {
+    const r = el.getBoundingClientRect();
+    const x = Math.max(0, r.left);
+    const y = Math.max(0, r.top);
+    const width = Math.min(window.innerWidth, r.right) - x;
+    const height = Math.min(window.innerHeight, r.bottom) - y;
+    return width > 1 && height > 1 ? { x, y, width, height, viewportWidth: window.innerWidth } : null;
+  };
+
   return new Promise((resolve) => {
     const box = document.createElement('div');
     box.style.cssText =
@@ -40,7 +52,12 @@ function pickerScript(timeoutMs: number): Promise<PickedElement | null> {
       delete w.__pangolinPicker;
       resolve(
         el
-          ? { selector: selectorOf(el), tag: el.localName, text: ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) }
+          ? {
+              selector: selectorOf(el),
+              tag: el.localName,
+              text: ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),
+              rect: rectOf(el),
+            }
           : null,
       );
     };
@@ -76,11 +93,39 @@ function pickerScript(timeoutMs: number): Promise<PickedElement | null> {
 }
 
 const PICK_TIMEOUT_MS = 60_000;
+const PREVIEW_DELAY_MS = 80; // let the picker outline disappear before capturing
+const PREVIEW_MAX_W = 320;
+const PREVIEW_MAX_H = 240;
+
+/** Crop the visible tab to the picked element. Best-effort: a failed capture leaves just the text chip. */
+async function capturePreview(tabId: number, rect: PickedRect): Promise<string | undefined> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab.active) return;
+    await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS));
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+    const image = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    const scale = image.width / rect.viewportWidth;
+    const outScale = Math.min(1, PREVIEW_MAX_W / (rect.width * scale), PREVIEW_MAX_H / (rect.height * scale));
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(rect.width * scale * outScale)), Math.max(1, Math.round(rect.height * scale * outScale)));
+    canvas.getContext('2d')!.drawImage(image, rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale, 0, 0, canvas.width, canvas.height);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:image/jpeg;base64,${btoa(binary)}`;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Let the user click an element on the tab. `null` means cancelled. */
 export async function pickElement(tabId: number): Promise<PickedElement | null> {
   const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: pickerScript, args: [PICK_TIMEOUT_MS] });
-  return (injection?.result as PickedElement | null | undefined) ?? null;
+  const raw = injection?.result as RawPicked | null | undefined;
+  if (!raw) return null;
+  const preview = raw.rect ? await capturePreview(tabId, raw.rect) : undefined;
+  const { selector, tag, text } = raw;
+  return preview ? { selector, tag, text, preview } : { selector, tag, text };
 }
 
 export async function cancelPick(tabId: number): Promise<void> {

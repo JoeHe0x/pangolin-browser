@@ -1,25 +1,67 @@
 <script lang="ts" module>
-  export type MenuItem = { key: string; label: string; hint?: string };
+  export type MenuItem = { key: string; label: string; hint?: string; iconUrl?: string; icon?: 'command' | 'new' };
 </script>
 
 <script lang="ts">
-  let { items, active, onselect }: { items: MenuItem[]; active: number; onselect: (index: number) => void } = $props();
+  import Globe from '@lucide/svelte/icons/globe';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import SquarePen from '@lucide/svelte/icons/square-pen';
+
+  let {
+    items,
+    active,
+    onselect,
+    onhover,
+  }: { items: MenuItem[]; active: number; onselect: (index: number) => void; onhover: (index: number) => void } = $props();
+
+  let list = $state<HTMLUListElement | null>(null);
+  let broken = $state<string[]>([]);
+
+  $effect(() => {
+    if (active < 0) return;
+    requestAnimationFrame(() => list?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
+  });
 </script>
 
-<ul role="listbox" class="absolute inset-x-0 bottom-full z-10 mb-2 max-h-56 overflow-y-auto rounded-2xl border bg-popover p-1 text-sm text-popover-foreground shadow-lg">
+<ul
+  bind:this={list}
+  role="listbox"
+  class="popover-in absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 origin-bottom overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+>
   {#each items as item, i (item.key)}
     <!-- mousedown, not click: the textarea must keep focus -->
     <li
       role="option"
       aria-selected={i === active}
-      class="flex cursor-pointer items-baseline gap-2 rounded-xl px-3 py-1.5 {i === active ? 'bg-accent text-accent-foreground' : ''}"
+      class="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-subtle' : 'hover:bg-subtle'}"
       onmousedown={(e) => {
         e.preventDefault();
         onselect(i);
       }}
+      onmouseenter={() => onhover(i)}
     >
-      <span class="shrink-0 font-medium">{item.label}</span>
-      {#if item.hint}<span class="min-w-0 truncate text-muted-foreground">{item.hint}</span>{/if}
+      {#if item.iconUrl && !broken.includes(item.iconUrl)}
+        <img
+          class="size-4 shrink-0 rounded-sm"
+          src={item.iconUrl}
+          alt=""
+          onerror={() => (broken = [...broken, item.iconUrl!])}
+        />
+      {:else if item.icon}
+        <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          {#if item.icon === 'new'}
+            <SquarePen class="size-3.5" strokeWidth={1.8} />
+          {:else}
+            <Sparkles class="size-3.5" strokeWidth={1.8} />
+          {/if}
+        </span>
+      {:else}
+        <Globe class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+      {/if}
+      <span class="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+      {#if item.hint}
+        <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground">{item.hint}</span>
+      {/if}
     </li>
   {/each}
 </ul>

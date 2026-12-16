@@ -5,7 +5,7 @@ export type Attachment =
   | { id: string; kind: 'image'; name: string; mimeType: string; data: string; preview: string }
   | { id: string; kind: 'file'; name: string; text: string }
   /** A snapshot of an open tab's readable text, taken when it was mentioned. */
-  | { id: string; kind: 'tab'; name: string; url: string; text: string };
+  | { id: string; kind: 'tab'; name: string; url: string; text: string; icon?: string };
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 export const MAX_ATTACHMENTS = 6;
@@ -35,7 +35,7 @@ export async function attachFile(file: File): Promise<Attachment> {
   return { id, kind: 'file', name: file.name, text };
 }
 
-export async function attachTab(tab: { id: number; title: string; url: string }): Promise<Attachment> {
+export async function attachTab(tab: { id: number; title: string; url: string; favIconUrl?: string }): Promise<Attachment> {
   if (!isReadableUrl(tab.url)) throw new Error(t('That tab cannot be read: only regular http(s) pages are supported.'));
   const content = await runBrowserTool('get_page', tab.id).catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
@@ -43,7 +43,7 @@ export async function attachTab(tab: { id: number; title: string; url: string })
     throw err;
   });
   const text = content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-  return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text };
+  return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text, icon: tab.favIconUrl };
 }
 
 /** Text blocks sent ahead of the prompt for the non-image attachments. */
