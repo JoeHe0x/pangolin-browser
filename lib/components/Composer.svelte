@@ -3,7 +3,6 @@
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import SquareDashedMousePointer from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import Square from '@lucide/svelte/icons/square';
-  import FileText from '@lucide/svelte/icons/file-text';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
@@ -27,7 +26,7 @@
     picked,
     picking,
     onpick,
-    oncancelpick,
+    onconfirmpick,
     onclearpicked,
     commands,
     onsend,
@@ -44,7 +43,7 @@
     picked: PickedElement | null;
     picking: boolean;
     onpick: () => void;
-    oncancelpick: () => void;
+    onconfirmpick: () => void;
     onclearpicked: () => void;
     commands: CommandInfo[];
     onsend: (text: string, attachments: Attachment[]) => void;
@@ -61,6 +60,8 @@
   let attachError = $state<string | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
+  let dragDepth = 0;
+  let draggingFiles = $state(false);
   const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
   const sharedTabs = $derived.by((): SharedTab[] => {
     const rows: SharedTab[] = [];
@@ -74,14 +75,15 @@
           name = tab.url;
         }
       }
-      rows.push({ id: 'current', name, url: tab.url, icon: tab.favIconUrl, loading: tab.loading });
+      rows.push({ id: 'current', name, url: tab.url, icon: tab.favIconUrl, loading: tab.loading, error: tab.error });
     }
     for (const a of attachments) {
-      if (a.kind === 'tab') rows.push({ id: a.id, name: a.name, url: a.url, icon: a.icon });
+      if (a.kind === 'tab') rows.push({ id: a.id, name: a.name, url: a.url, icon: a.icon, error: a.error });
     }
     return rows;
   });
   const canShare = $derived(Boolean(tab && isReadableUrl(tab.url) && !sharing));
+  const hasTabError = $derived(sharedTabs.some((row) => row.error));
   const otherAttachments = $derived(attachments.filter((a) => a.kind !== 'tab'));
   const hasTop = $derived(Boolean(canShare || sharedTabs.length > 0 || picked || otherAttachments.length > 0 || attachError));
 
@@ -194,17 +196,59 @@
     for (const file of files) void add(attachFile(file));
   }
 
+  function removeAttachment(id: string) {
+    attachments = attachments.filter((x) => x.id !== id);
+  }
+
+  function fileLabel(name: string) {
+    const dot = name.lastIndexOf('.');
+    return (dot > 0 ? name.slice(dot + 1) : 'file').toUpperCase().slice(0, 5);
+  }
+
+  function formatSize(bytes: number) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  }
+
+  function hasFiles(e: DragEvent) {
+    return [...(e.dataTransfer?.types ?? [])].includes('Files');
+  }
+
+  function ondragenter(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth += 1;
+    draggingFiles = true;
+  }
+
+  function ondragover(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  }
+
+  function ondragleave(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) draggingFiles = false;
+  }
+
+  function ondrop(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    draggingFiles = false;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length) addFiles(files);
+  }
+
   function onpaste(e: ClipboardEvent) {
     const files = [...(e.clipboardData?.files ?? [])];
     if (files.length === 0) return;
     e.preventDefault();
     addFiles(files);
-  }
-
-  function ondrop(e: DragEvent) {
-    if (!e.dataTransfer?.files.length) return;
-    e.preventDefault();
-    addFiles(e.dataTransfer.files);
   }
 
   function submit() {
@@ -247,13 +291,15 @@
   }
 </script>
 
+<svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
+
 <!-- The group would draw a dark 3px ring while typing; keep the quiet border instead. -->
-<div class="relative" role="presentation" ondragover={(e) => e.preventDefault()} {ondrop}>
+<div class="relative" role="presentation">
 {#if options.length > 0}
   <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} onhover={(i) => (active = i)} />
 {/if}
 <InputGroup.Root
-  class="rounded-3xl border-composer-border bg-background px-3.5 py-2.5 dark:bg-background shadow-composer transition-shadow focus-within:shadow-composer-focus has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0"
+  class="rounded-3xl border-composer-border px-3.5 py-2.5 transition-shadow has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0 {draggingFiles ? 'bg-subtle shadow-composer-focus' : 'bg-background shadow-composer dark:bg-background focus-within:shadow-composer-focus'}"
 >
   {#if hasTop}
   <InputGroup.Addon align="block-start" class="flex-col items-stretch gap-2 p-0 pb-2">
@@ -266,6 +312,9 @@
       }}
       {onshare}
     />
+    {#if hasTabError}
+      <p class="px-1 text-xs text-destructive" role="status">{t('This page is showing a browser error page. Reload it to read its content.')}</p>
+    {/if}
     {#if picked}
       <Badge
         variant="outline"
@@ -286,19 +335,39 @@
       </Badge>
     {/if}
     {#if otherAttachments.length > 0}
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap items-start gap-1.5">
         {#each otherAttachments as a (a.id)}
-          <Badge variant="outline" class="h-8 max-w-full gap-1.5 bg-background pr-1 pl-2 text-sm font-normal" title={a.name}>
-            {#if a.kind === 'image'}
-              <img class="size-5 shrink-0 rounded-sm object-cover" src={a.preview} alt="" />
-            {:else}
-              <FileText class="size-4 shrink-0 text-muted-foreground" />
-            {/if}
-            <span class="min-w-0 truncate">{a.name}</span>
-            <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove {name}', { name: a.name })} onclick={() => (attachments = attachments.filter((x) => x.id !== a.id))}>
-              <X />
-            </Button>
-          </Badge>
+          {#if a.kind === 'image'}
+            <div class="relative size-13 shrink-0 overflow-hidden rounded-sm border border-border bg-card" title={a.name}>
+              <img class="size-full object-cover" src={a.preview} alt={a.name} />
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                class="absolute top-0.5 right-0.5 size-4.5 rounded-full border border-border bg-card p-0 text-muted-foreground"
+                aria-label={t('Remove {name}', { name: a.name })}
+                onclick={() => removeAttachment(a.id)}
+              >
+                <X class="size-2.5" />
+              </Button>
+            </div>
+          {:else}
+            <div class="flex h-13 w-42 max-w-full min-w-0 items-stretch overflow-hidden rounded-sm border border-border bg-card" title={a.name}>
+              <span class="grid w-11 shrink-0 place-items-center bg-muted text-xs font-semibold tracking-wide text-muted-foreground" aria-hidden="true">{fileLabel(a.name)}</span>
+              <span class="flex min-w-0 flex-1 flex-col justify-center px-2">
+                <span class="truncate text-xs leading-snug font-medium">{a.name}</span>
+                <span class="truncate text-xs leading-snug text-muted-foreground">{formatSize(a.size)}</span>
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                class="mr-1 shrink-0 self-center rounded-full text-muted-foreground"
+                aria-label={t('Remove {name}', { name: a.name })}
+                onclick={() => removeAttachment(a.id)}
+              >
+                <X />
+              </Button>
+            </div>
+          {/if}
         {/each}
       </div>
     {/if}
@@ -337,7 +406,7 @@
           onnew();
         }}
       />
-      <InputGroup.Button size="icon-sm" variant="secondary" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
+      <InputGroup.Button size="icon-sm" variant="ghost" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
         <Paperclip class="size-4.5" strokeWidth={1.8} />
       </InputGroup.Button>
       <input
@@ -350,15 +419,15 @@
           e.currentTarget.value = '';
         }}
       />
-      {#if tab && isReadableUrl(tab.url)}
+      {#if tab && isReadableUrl(tab.url) && !tab.error}
         <InputGroup.Button
           size="icon-sm"
           variant="ghost"
           class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
           aria-pressed={picking}
-          aria-label={picking ? t('Cancel selecting an element') : t('Select an element on the page')}
-          title={picking ? t('Click an element on the page. Esc to cancel.') : t('Select an element on the page')}
-          onclick={picking ? oncancelpick : onpick}
+          aria-label={picking ? t('Confirm selection') : t('Select an element on the page')}
+          title={picking ? t('Press Enter to confirm or Esc to cancel') : t('Select an element on the page')}
+          onclick={picking ? onconfirmpick : onpick}
         >
           <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
         </InputGroup.Button>

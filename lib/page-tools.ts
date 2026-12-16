@@ -27,13 +27,27 @@ async function workingTab(tabId: number | null): Promise<chrome.tabs.Tab> {
   return tab;
 }
 
+/** Chrome refuses script injection into frames showing a browser error page. */
+function isErrorPageError(err: unknown): boolean {
+  return /is showing error page/i.test(err instanceof Error ? err.message : String(err));
+}
+
+/** Whether the tab's main frame is currently a Chrome error page. */
+export async function isErrorPageTab(tabId: number): Promise<boolean> {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, func: () => null });
+    return false;
+  } catch (err) {
+    return isErrorPageError(err);
+  }
+}
+
 /** Chrome throws "Frame with ID 0 is showing error page" for failed navigations; give the agent something actionable. */
 function asPageError(err: unknown): Error {
-  const message = err instanceof Error ? err.message : String(err);
-  if (/is showing error page/i.test(message)) {
+  if (isErrorPageError(err)) {
     return new Error('The page is showing a browser error page. Ask the user to reload it or open a working page.');
   }
-  return err instanceof Error ? err : new Error(message);
+  return err instanceof Error ? err : new Error(String(err));
 }
 
 async function getPage(tab: chrome.tabs.Tab): Promise<ToolContent[]> {

@@ -36,6 +36,23 @@
 
   onMount(() => host.connect());
 
+  $effect(() => {
+    if (!host.picking) return;
+    // While picking, Enter confirms the hovered element and Esc cancels, even from the composer.
+    const onkeydown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      const confirm = e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+      const cancel = e.key === 'Escape';
+      if (!confirm && !cancel) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (confirm) void host.confirmPick();
+      else void host.cancelPick();
+    };
+    window.addEventListener('keydown', onkeydown, true);
+    return () => window.removeEventListener('keydown', onkeydown, true);
+  });
+
   function send(text: string, attachments: Attachment[] = []) {
     host.send(text, attachments);
   }
@@ -46,7 +63,7 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       finding = true;
-    } else if (e.key === 'Escape' && host.picking) host.cancelPick();
+    }
   }}
 />
 
@@ -120,7 +137,7 @@
       picked={host.picked}
       picking={host.picking}
       onpick={() => host.startPick()}
-      oncancelpick={() => host.cancelPick()}
+      onconfirmpick={() => host.confirmPick()}
       onclearpicked={() => (host.picked = null)}
       commands={host.commands}
       onsend={send}

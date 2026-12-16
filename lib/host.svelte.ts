@@ -1,7 +1,7 @@
 import { t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, type Attachment } from './attachments';
-import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
-import { describeTarget, runBrowserTool } from './page-tools';
+import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElement, type PickedElement } from './element-picker';
+import { describeTarget, isErrorPageTab, isReadableUrl, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type ClientMessage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
 
@@ -19,7 +19,7 @@ export type QueuedMessage = { text: string; element?: PickedElement; attachments
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 
-export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean };
+export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean; error?: boolean };
 export type PermissionPrompt = {
   requestId: string;
   tool: string;
@@ -177,9 +177,31 @@ export class HostConnection {
 
   /** Follow the active tab; switching tabs shares the new one again. */
   #watchTab(): () => void {
+    let sequence = 0;
+    let known: { key: string; error: boolean } | null = null;
     const refresh = async () => {
+      const id = ++sequence;
       const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
-      this.tab = t?.id === undefined ? null : { id: t.id, title: t.title ?? '', url: t.url ?? '', favIconUrl: t.favIconUrl, loading: t.status === 'loading' };
+      if (id !== sequence) return;
+      if (t?.id === undefined) {
+        this.tab = null;
+        return;
+      }
+      const base = { id: t.id, title: t.title ?? '', url: t.url ?? '', favIconUrl: t.favIconUrl, loading: t.status === 'loading' };
+      // A new load may recover from (or land on) an error page.
+      if (base.loading) known = null;
+      const samePage = this.tab?.id === base.id && this.tab.url === base.url;
+      const key = `${base.id}:${base.url}:${t.status}`;
+      const cached = known?.key === key ? known.error : undefined;
+      if (!base.loading && isReadableUrl(base.url) && cached === undefined) {
+        this.tab = { ...base, error: samePage ? (this.tab?.error ?? false) : false };
+        const error = await isErrorPageTab(t.id);
+        if (id !== sequence) return;
+        known = { key, error };
+        this.tab = { ...base, error };
+        return;
+      }
+      this.tab = { ...base, error: cached ?? (samePage ? (this.tab?.error ?? false) : false) };
     };
     const onActivated = () => {
       this.sharing = true;
@@ -187,7 +209,7 @@ export class HostConnection {
       void this.cancelPick();
       void refresh();
     };
-    const onUpdated = (_id: number, _info: unknown, t: chrome.tabs.Tab) => {
+    const onUpdated = (_id: number, _info: chrome.tabs.OnUpdatedInfo, t: chrome.tabs.Tab) => {
       if (t.active) void refresh();
     };
     chrome.tabs.onActivated.addListener(onActivated);
@@ -215,6 +237,12 @@ export class HostConnection {
         this.#pickTabId = null;
       }
     }
+  }
+
+  async confirmPick() {
+    const tabId = this.#pickTabId;
+    if (tabId === null) return;
+    await confirmPickInPage(tabId);
   }
 
   async cancelPick() {

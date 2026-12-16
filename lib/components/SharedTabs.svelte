@@ -1,11 +1,12 @@
 <script lang="ts" module>
-  export type SharedTab = { id: string; name: string; url: string; icon?: string; loading?: boolean };
+  export type SharedTab = { id: string; name: string; url: string; icon?: string; loading?: boolean; error?: boolean };
 </script>
 
 <script lang="ts">
   import { t } from '../i18n.svelte';
   import Globe from '@lucide/svelte/icons/globe';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import { Badge } from '@/lib/components/ui/badge';
@@ -38,9 +39,15 @@
 {/if}
 
 {#each shown as row, i (row.id)}
-  <Badge variant="outline" class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal" title={row.url}>
+  <Badge
+    variant="outline"
+    class="h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
+    title={row.error ? t('This page is showing a browser error page. Reload it to read its content.') : row.url}
+  >
     {#if row.loading}
       <LoaderCircle class="size-4 shrink-0 animate-spin text-muted-foreground" />
+    {:else if row.error}
+      <TriangleAlert class="size-4 shrink-0 text-destructive" />
     {:else if row.icon && !broken.includes(row.icon)}
       <img class="size-4 shrink-0 rounded-sm" src={row.icon} alt="" onerror={() => (broken = [...broken, row.icon!])} />
     {:else}

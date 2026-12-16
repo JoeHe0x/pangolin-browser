@@ -3,9 +3,9 @@ import { isReadableUrl, runBrowserTool } from './page-tools';
 
 export type Attachment =
   | { id: string; kind: 'image'; name: string; mimeType: string; data: string; preview: string }
-  | { id: string; kind: 'file'; name: string; text: string }
+  | { id: string; kind: 'file'; name: string; text: string; size: number }
   /** A snapshot of an open tab's readable text, taken when it was mentioned. */
-  | { id: string; kind: 'tab'; name: string; url: string; text: string; icon?: string };
+  | { id: string; kind: 'tab'; name: string; url: string; text: string; icon?: string; /** Set when the tab is showing a browser error page; its content was not read. */ error?: boolean };
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 export const MAX_ATTACHMENTS = 6;
@@ -32,18 +32,24 @@ export async function attachFile(file: File): Promise<Attachment> {
   const text = await file.text();
   if (text.includes('\0')) throw new Error(t('{name} is not a text file.', { name: file.name }));
   if (text.length > MAX_FILE_CHARS) throw new Error(t('{name} is longer than {max}k characters.', { name: file.name, max: MAX_FILE_CHARS / 1000 }));
-  return { id, kind: 'file', name: file.name, text };
+  return { id, kind: 'file', name: file.name, text, size: file.size };
 }
 
 export async function attachTab(tab: { id: number; title: string; url: string; favIconUrl?: string }): Promise<Attachment> {
   if (!isReadableUrl(tab.url)) throw new Error(t('That tab cannot be read: only regular http(s) pages are supported.'));
-  const content = await runBrowserTool('get_page', tab.id).catch((err: unknown) => {
+  let text: string;
+  let error = false;
+  try {
+    const content = await runBrowserTool('get_page', tab.id);
+    text = content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+  } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (/error page/i.test(message)) throw new Error(t('That tab is showing an error page. Reload it, then try again.'));
-    throw err;
-  });
-  const text = content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-  return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text, icon: tab.favIconUrl };
+    if (!/error page/i.test(message)) throw err;
+    // A Chrome error page cannot be scripted; still attach the tab, just without page content.
+    error = true;
+    text = t('This tab is showing a browser error page. Its content was not read.');
+  }
+  return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text, icon: tab.favIconUrl, error };
 }
 
 /** Text blocks sent ahead of the prompt for the non-image attachments. */

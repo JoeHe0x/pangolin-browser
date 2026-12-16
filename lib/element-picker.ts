@@ -3,7 +3,8 @@ export type PickedRect = { x: number; y: number; width: number; height: number; 
 export type PickedElement = { selector: string; tag: string; text: string; preview?: string };
 type RawPicked = { selector: string; tag: string; text: string; rect: PickedRect | null };
 
-type PickerWindow = Window & { __pangolinPicker?: (el: Element | null) => void };
+type PickerControl = { confirm: () => boolean; cancel: () => void };
+type PickerWindow = Window & { __pangolinPicker?: PickerControl };
 
 /**
  * Injected into the page (so it must be self-contained). Highlights the hovered element, resolves with a
@@ -11,7 +12,7 @@ type PickerWindow = Window & { __pangolinPicker?: (el: Element | null) => void }
  */
 function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
   const w = window as PickerWindow;
-  w.__pangolinPicker?.(null); // replace a picker left over from an earlier request
+  w.__pangolinPicker?.cancel(); // replace a picker left over from an earlier request
 
   const selectorOf = (el: Element) => {
     const parts: string[] = [];
@@ -41,13 +42,19 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
   return new Promise((resolve) => {
     const box = document.createElement('div');
     box.style.cssText =
-      'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #3b82f6;background:#3b82f626;border-radius:2px;display:none';
-    document.documentElement.append(box);
+      'position:fixed;pointer-events:none;z-index:2147483647;border:1.5px solid #3b82f6;border-radius:8px;box-shadow:0 0 0 9999px rgba(216,220,225,.62);display:none;transition:left 140ms ease,top 140ms ease,width 140ms ease,height 140ms ease';
+    const cursorStyle = document.createElement('style');
+    cursorStyle.textContent = 'html, html * { cursor: crosshair !important; }';
+    document.documentElement.append(cursorStyle, box);
     let target: Element | null = null;
+    let finished = false;
 
     const finish = (el: Element | null) => {
+      if (finished) return;
+      finished = true;
       for (const [type, fn] of Object.entries(handlers)) document.removeEventListener(type, fn, true);
       clearTimeout(timer);
+      cursorStyle.remove();
       box.remove();
       delete w.__pangolinPicker;
       resolve(
@@ -80,6 +87,7 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
       mousedown: swallow,
       mouseup: swallow,
       pointerdown: swallow,
+      pointerup: swallow,
       keydown(e: KeyboardEvent) {
         if (e.key !== 'Escape') return;
         swallow(e);
@@ -88,7 +96,14 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
     };
     for (const [type, fn] of Object.entries(handlers)) document.addEventListener(type, fn, true);
     const timer = setTimeout(() => finish(null), timeoutMs);
-    w.__pangolinPicker = finish;
+    w.__pangolinPicker = {
+      confirm: () => {
+        if (!target || !target.isConnected) return false;
+        finish(target);
+        return true;
+      },
+      cancel: () => finish(null),
+    };
   });
 }
 
@@ -128,9 +143,21 @@ export async function pickElement(tabId: number): Promise<PickedElement | null> 
   return preview ? { selector, tag, text, preview } : { selector, tag, text };
 }
 
+export async function confirmPick(tabId: number): Promise<boolean> {
+  try {
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => (window as PickerWindow).__pangolinPicker?.confirm() ?? false,
+    });
+    return injection?.result === true;
+  } catch {
+    return false; // the page may have navigated or closed
+  }
+}
+
 export async function cancelPick(tabId: number): Promise<void> {
   await chrome.scripting
-    .executeScript({ target: { tabId }, func: () => (window as PickerWindow).__pangolinPicker?.(null) })
+    .executeScript({ target: { tabId }, func: () => (window as PickerWindow).__pangolinPicker?.cancel() })
     .catch(() => {}); // the page may have navigated or closed
 }
 
