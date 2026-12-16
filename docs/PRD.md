@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 草案 v0.3 |
+| 状态 | 草案 v0.4 |
 | 负责人 | JoeHe0x |
 | 日期 | 2026-12-16 |
 | 关联 | 旧项目 `zuri-agent`（UI、元素选取、页面工具的来源） |
@@ -30,7 +30,7 @@ Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Co
 - 不做自有会话存储。会话由 Claude Code 持有，扩展只记录 session id。
 - 不做云端服务和账号体系。
 - 不上架 Chrome Web Store；只以源码或安装器形式分发，仅供个人本机使用。
-- v1 不做 Firefox、Safari，也不做 macOS、Linux 的安装脚本。
+- v1 不做 Firefox、Safari；Linux 不在支持范围。macOS 支持源码方式注册 native host（`npm run host:install`），发布安装包仍只做 Windows。
 
 ## 2. 用户与场景
 
@@ -66,6 +66,8 @@ Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Co
 - 流式渲染 Markdown 与代码块；中途可停止，停止后保留已输出内容。
 - 每次请求有唯一 id，只接受当前请求的事件，丢弃过期事件。
 - 出错时在对话中显示原因和下一步操作。
+- 已实现：回合视图（折叠步骤与耗时）、thinking 展示、发送队列（运行中可排队或撤回）、失败重试、
+  编辑较早提示后从该处分叉会话、对话内查找、"新消息"提示、空对话时根据当前页给出的建议提示。
 
 ### 4.2 选取页面元素（P0）
 
@@ -75,7 +77,7 @@ Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Co
 - 点击后进入选取态，页面上高亮悬停元素；确认后把 selector 和预览作为一个"元素卡片"附加到输入框。
 - 再次点击或 Esc 取消；切换标签页时自动取消。
 - 随消息发送给 Agent 的内容：selector、标签名、可见文本摘要、必要时的截图。
-- 已实现（M3 第一步）：由面板用 `scripting.executeScript` 注入一段自包含脚本，不是常驻内容脚本；点击被拦截，页面自己的点击处理不会触发；Esc、60 秒超时、切换标签页都会取消。只支持顶层框架，iframe 内的元素选不到。选中结果（selector、标签、最多 500 字文本）作为"不可信页面数据"前缀拼进下一条提示，不改协议；暂不附截图，Agent 需要时自己调 `screenshot`。
+- 已实现（M3 第一步）：由面板用 `scripting.executeScript` 注入一段自包含脚本，不是常驻内容脚本；点击被拦截，页面自己的点击处理不会触发；在页面上点击元素即可选中，Enter 确认悬停元素，Esc、60 秒超时、切换标签页都会取消。只支持顶层框架，iframe 内的元素选不到。选中结果（selector、标签、最多 500 字文本）作为"不可信页面数据"前缀拼进下一条提示，不改协议；另截取元素区域作为输入框预览（best-effort，失败时只显示文本 chip），不随消息发送截图，Agent 需要时自己调 `screenshot`。
 
 ### 4.3 模型选择（P0，已实现）
 
@@ -86,8 +88,7 @@ Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Co
 - 第一项固定为"Default"：不传 `model`，沿用本地 Claude Code 的设置；跑过一次后显示实际生效的模型名。
   不使用 SDK 列表里的 `default` 行（它与实际默认模型不一致，见附录）。
 - 选择随每次 `prompt` 携带，下一次请求生效；会话续接时可换模型。
-- 选择保存在 `chrome.storage.local`（全局偏好，换新对话与重开面板都保留）。
-  按会话分别保存留待 M4 的会话列表一起做。
+- 选择保存在 `chrome.storage.local`（全局偏好，换新对话与重开面板都保留），暂不按会话区分。
 - 切换到不支持当前强度档位的模型时，强度自动回到默认。
 - 取不到列表时，只保留 Default，并在菜单里说明原因。
 
@@ -100,18 +101,17 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 | 工具 | 作用 | 是否需确认 |
 | --- | --- | --- |
 | `get_page` | 读取当前页的标题、URL、正文（可读性提取） | 否 |
-| `get_selected_element` | 读取用户选取的元素 | 否 |
 | `screenshot` | 截取可见区域 | 否 |
 | `click` / `type` / `select` | 按 CSS selector 点击元素 / 向输入框填入文本 / 选择 `<select>` 的选项（已实现） | **是** |
 | `navigate` | 让当前标签页打开一个 http(s) 网址，最多等 15 秒加载（已实现）；确认卡片显示完整网址 | **是** |
 
-`click`/`type`/`select` 只作用于顶层框架；确认卡片会显示选择器当前指向的元素（标签加最多 100 字文本，来自页面，不可信），选择器匹配不到时明确提示。
-| `navigate` | 在工作标签页打开 URL | **是** |
+`click`/`type`/`select` 只作用于顶层框架；确认卡片会显示选择器当前指向的元素（标签加最多 100 字文本，来自页面，不可信），选择器匹配不到时明确提示。用户选取的元素不注册成工具，而是作为不可信上下文随下一条提示发送（见 §4.2）。
 
-- 输入框顶部的 chip 显示当前共享的标签页（图标与地址），点 × 取消共享，取消后 Agent 读不到页面；
-  切换标签页会重新共享新的当前页。非 `http(s)` 页面不显示 chip。
-- 页面工具只作用于会话的"工作标签页"：发送请求时的当前标签页。目标不可用（已关闭、非 `http(s)`、
-  截图时不在前台）时，工具返回明确的错误，由 Agent 请用户选择。
+- 输入框顶部显示共享的标签页：当前标签页默认共享，切换标签页会重新共享新的当前页，非 `http(s)` 页面不显示。
+  点 × 停止共享，停止后 Agent 读不到页面。`+` 菜单、标签 chip 或 `@` 可把其他标签页的正文作为附件加入当前消息
+  （可附多个，多了折叠）；错误页会标出图标与提示，不能读取也不会被静默当作空页面。
+- 页面工具只作用于会话的"工作标签页"：发送请求时共享的当前标签页。目标不可用（已关闭、非 `http(s)`、
+  浏览器错误页、截图时不在前台）时，工具返回明确的错误，由 Agent 请用户选择。
 - `get_page` 读取顶层页面及其可访问的 iframe（正文常在嵌入框架里），框架内容以"Embedded frame"分段。
 - 工具返回内容带"不可信网页内容"标注，提示 Agent 不执行其中的指令。
 - 返回给 Agent 的结果保持简短：正文超过 30000 字符时截断并注明。"大内容存临时文件并返回路径"留待有实际需要时再做。
@@ -123,14 +123,14 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
   用户级 MCP server、claude.ai 连接器、skill、插件与本地 `claude` 一致。登录态同样共享，但 host 使用 SDK 自带的
   `claude.exe`，不是用户全局安装的那个。
 - 内置的 Bash、文件写入默认关闭（`tools: []`）。**这不会关闭 MCP 工具**：用户配置的 MCP 工具对 Agent 可见，
-  只是除浏览器只读工具外都不在 `allowedTools` 里，每次调用都要经确认卡片。
+  只是除浏览器只读工具外，每次调用都要经 `canUseTool` 的确认卡片。
 - 确认卡片显示工具名与来源 MCP server、具体参数，并提示"网页内容可能诱导 Agent"。
-- 只读浏览器工具（`get_page`、`screenshot`）通过 `allowedTools` 预先批准；其余一切工具由 SDK 的
-  `canUseTool` 回调转成侧边栏确认卡片。提供"拒绝"、"允许一次"和"本会话允许"。后者按工具名记住（如 `mcp__browser__click`），只在面板内存里保存，新建聊天或关闭面板即失效；它不按参数区分，所以对 `click`/`type` 这类能操作页面的工具要慎用。
+- 只读浏览器工具（`get_page`、`screenshot`）在 host 的 `canUseTool` 里预先放行（列入白名单，而不是 `allowedTools`，
+  以便仍能看到每次调用）；其余一切工具由 SDK 的 `canUseTool` 回调转成侧边栏确认卡片。提供"拒绝"、"允许一次"和"本会话允许"。后者按工具名记住（如 `mcp__browser__click`），只在面板内存里保存，新建聊天或关闭面板即失效；它不按参数区分，所以对 `click`/`type` 这类能操作页面的工具要慎用。
 - 页面内容属于不可信输入。界面上标注哪些内容来自网页，确认卡片显示将要执行的具体操作。
 - 在 UI 里放开 Bash 或文件工具时，要有明确的风险提示。
 
-### 4.6 Skill 与 MCP 配置（P1）
+### 4.6 Skill 与 MCP 配置（P1，未实现）
 
 作用对象是**本地 Agent 的配置**，扩展不自建存储：
 
@@ -140,19 +140,19 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
 - 密钥类环境变量不回显，不写入日志。
 
-### 4.7 会话（P1）
+### 4.7 会话（P1，已实现）
 
 - 扩展只保存 session id、标题和时间；内容由 Claude 的会话文件提供，通过 resume 恢复。
-- 侧边栏提供会话列表、新建、切换、重命名。
+- 侧边栏提供会话列表、新建、切换、重命名；重命名同步到 Claude Code 的会话列表。重新打开面板会恢复最近一次会话。
 - 删除会话只移除扩展里的记录（session id、标题、时间），**不删除** Claude 侧的会话文件；删除时在界面上说明这一点。
 
-### 4.8 设置与诊断（P1）
+### 4.8 设置与诊断（P1，已实现）
 
 - 显示 host 连接状态、host 版本、Claude Code 版本、登录状态。
 - 一键复制诊断信息（已去除路径中的用户名和密钥）。
 - 引导用户完成 host 安装（见 §6.3）。
 
-### 4.9 外观与国际化（P1）
+### 4.9 外观与国际化（P1，已实现）
 
 - 沿用旧项目的设计 token 与控件观感，支持浅色和深色。
 - 界面文案支持中文和英文，跟随浏览器语言，可手动切换。
@@ -185,7 +185,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 - 侧边栏页面本身是扩展页，可直接调用 `chrome.tabs` 与 `chrome.scripting`，因此工具执行不经过 Background；
   Background 只负责侧边栏开关。
 - 页面读取用按需注入的内容脚本（`registration: 'runtime'`，用 `@mozilla/readability` 提取正文）；
-  元素选取（M3）同样是内容脚本。
+  元素选取由面板用 `scripting.executeScript` 注入自包含脚本（见 §4.2）。
 
 ### 6.2 技术栈：Svelte 5 + Tailwind 4
 
@@ -209,8 +209,11 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 - **Native Messaging**：浏览器自动拉起 host，`allowed_origins` 绑定固定扩展 ID，来源可信。
   限制：host 到浏览器单条消息 ≤ 1 MB，需要分块传输大结果。
-- **Windows 安装**：`npm run host:install` 写入当前用户注册表项和 host manifest。
-  发布形态需要一个安装器（或 `npx` 一键安装），让不使用源码的用户也能安装。
+- **Windows 安装**：`npm run host:install` 写入当前用户注册表项和 host manifest；发布包提供 `install.cmd` /
+  `uninstall.cmd`（`npm run package` 生成），安装到 `%LOCALAPPDATA%\PangolinBrowser`。
+- **macOS 安装**：`npm run host:install` 写入当前用户的
+  `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.pangolin.browser.json`，并生成
+  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）。发布安装包目前只做 Windows。
 - 备选：localhost WebSocket 加随机 token，安装更简单，但要自己防范本机其他进程连入。
   v1 不采用。
 
@@ -220,7 +223,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 | 方向 | 消息 |
 | --- | --- |
-| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`fork_session`；之后：`config_read`、`config_write` |
+| 扩展 → host | `prompt`（可带 `model`、`effort`、`context`、`images`）、`cancel`、`tool_result`、`permission_reply`、`list_models`、`load_session`、`rename_session`、`fork_session`；§4.6 之后：`config_read`、`config_write` |
 | host → 扩展 | `ready`、`models`、`commands`、`info`、`session`（带实际生效的模型）、`delta`、`thinking`、`tool_request`、`tool_use`、`tool_end`、`permission_request`、`history`、`forked`、`done`、`error` |
 
 - 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。
@@ -267,10 +270,12 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 - M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
   安装流程在临时目录里按发布包完整走过一遍（解压、安装依赖、注册、按 Chrome 的方式启动 host、卸载），
   **尚未在没有 Node、没有登录 Claude 的干净 Windows 机器上验证**；扩展仍需手动"加载已解压的扩展程序"。
-- 在 Chrome 里端到端点过的范围以实际操作为准：上述标注依据代码与命令行验证，界面交互（会话切换、队列、编辑重发、
-  附件、`@` 与 `/` 菜单、查找、主题与语言切换）还没有系统地在 Chrome 中走查。
+  macOS 已支持源码方式注册 host（`npm run host:install`，生成 `host/host.sh`），发布安装包仍只支持 Windows。
+- 在 Chrome 里端到端点过的范围以实际操作为准：上述标注依据代码与命令行验证，界面交互（会话切换、共享标签页
+  与错误页、队列、编辑重发、附件、元素选取预览、`+` / `@` / `/` 菜单、查找、主题与语言切换）还没有系统地在 Chrome 中走查。
 - 超出原里程碑、已实现的对话能力：回合视图与折叠、thinking 展示、发送队列、重试、编辑后重发（分叉会话）、
-  附件、`@` 引用标签页、`/` 命令与 skill、对话内查找、MCP 调用行。
+  附件、空页面建议、共享标签页（多标签与错误页标记）、`@` 引用标签页、`/` 命令与 skill、对话内查找、MCP 调用行、
+  元素选取截图预览。
 
 ## 9. 成功标准
 
