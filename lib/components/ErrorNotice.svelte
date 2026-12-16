@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import { Alert, AlertDescription, AlertTitle } from '@/lib/components/ui/alert';
 
@@ -8,20 +9,20 @@
   const hint = $derived.by(() => {
     if (/native messaging host not found/i.test(message)) {
       return {
-        title: 'The local host is not installed',
-        steps: 'Run npm run host:install in the project folder, then reopen this panel.',
+        title: t('The local host is not installed'),
+        steps: t('Run npm run host:install in the project folder, then reopen this panel.'),
       };
     }
     if (/access to the specified native messaging host is forbidden/i.test(message)) {
       return {
-        title: 'The host does not trust this extension',
-        steps: 'Check that the extension ID matches extension-key.json, then run npm run host:install again.',
+        title: t('The host does not trust this extension'),
+        steps: t('Check that the extension ID matches extension-key.json, then run npm run host:install again.'),
       };
     }
     if (/host has exited|host disconnected/i.test(message)) {
       return {
-        title: 'The local host stopped',
-        steps: 'Make sure Node.js is on your PATH and Claude Code is signed in, then reopen this panel.',
+        title: t('The local host stopped'),
+        steps: t('Make sure Node.js is on your PATH and Claude Code is signed in, then reopen this panel.'),
       };
     }
     return null;

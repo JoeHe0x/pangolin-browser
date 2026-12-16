@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import { useMessageScroller, useMessageScrollerScrollable } from '@/lib/components/ui/message-scroller';
 
@@ -27,6 +28,6 @@
     class="absolute inset-s-1/2 bottom-14 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-primary px-3 py-1 text-xs text-primary-foreground shadow-md"
     onclick={() => scroller.scrollToEnd()}
   >
-    <ArrowDown class="size-3.5" /> New messages
+    <ArrowDown class="size-3.5" /> {t('New messages')}
   </button>
 {/if}

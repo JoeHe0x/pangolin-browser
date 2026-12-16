@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import { Button } from '@/lib/components/ui/button';
@@ -24,8 +25,8 @@
         variant="ghost"
         size="icon"
         class="size-6 w-fit text-muted-foreground opacity-0 transition-opacity group-hover/reply:opacity-100 focus-visible:opacity-100"
-        aria-label="Copy reply"
-        title="Copy reply"
+        aria-label={t('Copy reply')}
+        title={t('Copy reply')}
         onclick={copy}
       >
         {#if copied}<Check />{:else}<Copy />{/if}

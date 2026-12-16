@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, runBrowserTool } from './page-tools';
@@ -151,7 +152,7 @@ export class HostConnection {
     port.onDisconnect.addListener(() => {
       this.status = 'disconnected';
       this.#finish('failed');
-      this.error = chrome.runtime.lastError?.message ?? 'Host disconnected';
+      this.error = chrome.runtime.lastError?.message ?? t('Host disconnected');
     });
 
     return () => {
@@ -252,7 +253,7 @@ export class HostConnection {
     this.#pendingEdit = null;
     if (!edit || from !== this.#sessionId) return;
     if (error) {
-      this.error = `Could not edit the message: ${error}`;
+      this.error = t('Could not edit the message: {error}', { error });
       return;
     }
     const source = this.sessions.find((r) => r.id === from);
@@ -408,7 +409,7 @@ export class HostConnection {
     this.loadingSession = false;
     this.#lastUuid = lastUuid;
     if (error) {
-      this.error = `Could not load the chat: ${error}`;
+      this.error = t('Could not load the chat: {error}', { error });
       return;
     }
     this.messages = items.map((item): ChatMessage =>

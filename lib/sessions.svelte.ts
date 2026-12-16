@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 /** Session records kept by the extension (PRD §4.7): id, title and time only; content stays in Claude's session files. */
 export type SessionRecord = { id: string; title: string; updatedAt: number };
 
@@ -14,5 +15,5 @@ export async function saveSessionRecords(records: SessionRecord[]) {
 
 export function titleFrom(prompt: string): string {
   const line = prompt.trim().split('\n')[0] ?? '';
-  return line.length > 60 ? `${line.slice(0, 60)}…` : line || 'New chat';
+  return line.length > 60 ? `${line.slice(0, 60)}…` : line || t('New chat');
 }

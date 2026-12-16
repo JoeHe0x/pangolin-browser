@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import SquareDashedMousePointer from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import Square from '@lucide/svelte/icons/square';
@@ -63,7 +64,7 @@
   const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
 
   // --- "/" commands and "@" tab mentions: a menu over the token before the caret ---
-  const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: 'Start a new chat', argumentHint: '' }];
+  const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: t('Start a new chat'), argumentHint: '' }];
   let caret = $state(0);
   let active = $state(0);
   let dismissed = $state(false);
@@ -136,7 +137,7 @@
   async function add(pending: Promise<Attachment>) {
     attachError = null;
     if (attachments.length >= MAX_ATTACHMENTS) {
-      attachError = `At most ${MAX_ATTACHMENTS} attachments per message.`;
+      attachError = t('At most {max} attachments per message.', { max: MAX_ATTACHMENTS });
       return;
     }
     try {
@@ -215,7 +216,7 @@
       <Badge variant="outline" class="h-10 w-full justify-start gap-2 pr-1.5 pl-3 text-sm font-normal" title={picked.text}>
         <SquareDashedMousePointer class="shrink-0 text-muted-foreground" />
         <span class="min-w-0 flex-1 truncate"><code class="font-code">{picked.tag}</code> {picked.text || picked.selector}</span>
-        <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label="Remove the selected element" onclick={onclearpicked}>
+        <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={onclearpicked}>
           <X />
         </Button>
       </Badge>
@@ -232,7 +233,7 @@
               <FileText class="size-4 shrink-0 text-muted-foreground" />
             {/if}
             <span class="min-w-0 truncate">{a.name}</span>
-            <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label="Remove {a.name}" onclick={() => (attachments = attachments.filter((x) => x.id !== a.id))}>
+            <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove {name}', { name: a.name })} onclick={() => (attachments = attachments.filter((x) => x.id !== a.id))}>
               <X />
             </Button>
           </Badge>
@@ -248,7 +249,7 @@
     rows={1}
     bind:value={draft}
     bind:ref={textarea}
-    placeholder={disabled ? 'Waiting for the host…' : busy ? 'Queue a message to run next…' : 'Ask your local agent…'}
+    placeholder={disabled ? t('Waiting for the host…') : busy ? t('Queue a message to run next…') : t('Ask your local agent…')}
     {onkeydown}
     {oninput}
     {onpaste}
@@ -257,7 +258,7 @@
   />
   <InputGroup.Addon align="block-end" class="justify-between">
     <div class="flex items-center gap-1">
-      <InputGroup.Button size="icon-sm" variant="secondary" class="size-10 rounded-full text-muted-foreground" aria-label="Attach files" title="Attach images or text files" onclick={() => fileInput?.click()}>
+      <InputGroup.Button size="icon-sm" variant="secondary" class="size-10 rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
         <Paperclip />
       </InputGroup.Button>
       <input
@@ -276,8 +277,8 @@
           variant="secondary"
           class="size-10 rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
           aria-pressed={picking}
-          aria-label={picking ? 'Cancel selecting an element' : 'Select an element on the page'}
-          title={picking ? 'Click an element on the page. Esc to cancel.' : 'Select an element on the page'}
+          aria-label={picking ? t('Cancel selecting an element') : t('Select an element on the page')}
+          title={picking ? t('Click an element on the page. Esc to cancel.') : t('Select an element on the page')}
           onclick={picking ? oncancelpick : onpick}
         >
           <SquareDashedMousePointer />
@@ -287,12 +288,12 @@
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
     {#if busy && !canSend}
-      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full" aria-label="Stop" title="Stop" onclick={oncancel}>
+      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
         <Square class="fill-current" />
       </InputGroup.Button>
     {:else}
       <!-- aria-disabled, not disabled: a disabled control inside the group would grey the whole composer. -->
-      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full aria-disabled:opacity-50" aria-label={busy ? 'Queue' : 'Send'} title={busy ? 'Queue for after this run' : 'Send'} aria-disabled={!canSend} onclick={submit}>
+      <InputGroup.Button size="icon-sm" variant="default" class="size-10 rounded-full aria-disabled:opacity-50" aria-label={busy ? t('Queue') : t('Send')} title={busy ? t('Queue for after this run') : t('Send')} aria-disabled={!canSend} onclick={submit}>
         <ArrowUp />
       </InputGroup.Button>
     {/if}

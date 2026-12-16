@@ -5,6 +5,7 @@
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import Keyboard from '@lucide/svelte/icons/keyboard';
   import MousePointerClick from '@lucide/svelte/icons/mouse-pointer-click';
+  import { t } from '../i18n.svelte';
   import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Trace from '@/lib/components/ui/trace';
   import type { ToolItem } from '../host.svelte';
@@ -32,7 +33,7 @@
       <Trace.CollapsibleTrigger>
         <Trace.Line status={lineStatus}>
           <Trace.Icon><Icon /></Trace.Icon>
-          <Trace.Title>{meta[name].label}</Trace.Title>
+          <Trace.Title>{t(meta[name].label)}</Trace.Title>
           {#if target}<Trace.Description class="max-w-40 truncate">{target}</Trace.Description>{/if}
         </Trace.Line>
       </Trace.CollapsibleTrigger>
@@ -45,7 +46,7 @@
   {:else}
     <Trace.Line status={lineStatus}>
       <Trace.Icon><Icon /></Trace.Icon>
-      <Trace.Title>{meta[name].label}</Trace.Title>
+      <Trace.Title>{t(meta[name].label)}</Trace.Title>
           {#if target}<Trace.Description class="max-w-40 truncate">{target}</Trace.Description>{/if}
     </Trace.Line>
   {/if}

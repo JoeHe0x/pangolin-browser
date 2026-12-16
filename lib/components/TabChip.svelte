@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import Globe from '@lucide/svelte/icons/globe';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
@@ -37,13 +38,13 @@
     {:else}
       <Globe class="size-4 shrink-0 text-muted-foreground" />
     {/if}
-    <span class="min-w-0 flex-1 truncate">Sharing “{label}”</span>
+    <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label })}</span>
     <Button
       variant="ghost"
       size="icon-xs"
       class="shrink-0 rounded-full text-muted-foreground"
-      aria-label="Stop sharing this page"
-      title="Stop sharing this page"
+      aria-label={t('Stop sharing this page')}
+      title={t('Stop sharing this page')}
       onclick={onstop}
     >
       <X />
@@ -51,6 +52,6 @@
   </Badge>
 {:else if readable}
   <Button variant="outline" class="h-10 rounded-full border-dashed px-3 text-sm text-muted-foreground" onclick={onshare}>
-    <Plus /> Share this page
+    <Plus /> {t('Share this page')}
   </Button>
 {/if}

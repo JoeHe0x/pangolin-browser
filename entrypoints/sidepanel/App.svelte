@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../lib/i18n.svelte';
   import Plus from '@lucide/svelte/icons/plus';
   import { Button } from '@/lib/components/ui/button';
   import { onMount } from 'svelte';
@@ -62,8 +63,8 @@
       variant="ghost"
       size="icon"
       class="text-muted-foreground"
-      aria-label="New chat"
-      title="New chat"
+      aria-label={t('New chat')}
+      title={t('New chat')}
       disabled={host.messages.length === 0 && !host.error && !host.loadingSession}
       onclick={() => host.newChat()}
     >
@@ -77,7 +78,7 @@
       <MessageScroller.Viewport>
         <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4">
           {#if host.loadingSession}
-            <p class="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Spinner /> Loading chat…</p>
+            <p class="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Spinner /> {t('Loading chat…')}</p>
           {:else if host.messages.length === 0 && !host.error}
             <Welcome disabled={!ready} onpick={send} />
           {/if}

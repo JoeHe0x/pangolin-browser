@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { isReadableUrl, runBrowserTool } from './page-tools';
 
 export type Attachment =
@@ -24,18 +25,18 @@ function toBase64(file: File): Promise<string> {
 export async function attachFile(file: File): Promise<Attachment> {
   const id = crypto.randomUUID();
   if (IMAGE_TYPES.includes(file.type)) {
-    if (file.size > MAX_IMAGE_BYTES) throw new Error(`${file.name} is larger than 5 MB.`);
+    if (file.size > MAX_IMAGE_BYTES) throw new Error(t('{name} is larger than 5 MB.', { name: file.name }));
     const data = await toBase64(file);
     return { id, kind: 'image', name: file.name || 'image', mimeType: file.type, data, preview: `data:${file.type};base64,${data}` };
   }
   const text = await file.text();
-  if (text.includes('\0')) throw new Error(`${file.name} is not a text file.`);
-  if (text.length > MAX_FILE_CHARS) throw new Error(`${file.name} is longer than ${MAX_FILE_CHARS / 1000}k characters.`);
+  if (text.includes('\0')) throw new Error(t('{name} is not a text file.', { name: file.name }));
+  if (text.length > MAX_FILE_CHARS) throw new Error(t('{name} is longer than {max}k characters.', { name: file.name, max: MAX_FILE_CHARS / 1000 }));
   return { id, kind: 'file', name: file.name, text };
 }
 
 export async function attachTab(tab: { id: number; title: string; url: string }): Promise<Attachment> {
-  if (!isReadableUrl(tab.url)) throw new Error('That tab cannot be read: only regular http(s) pages are supported.');
+  if (!isReadableUrl(tab.url)) throw new Error(t('That tab cannot be read: only regular http(s) pages are supported.'));
   const content = await runBrowserTool('get_page', tab.id);
   const text = content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
   return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text };

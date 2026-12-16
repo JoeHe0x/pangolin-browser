@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import FileText from '@lucide/svelte/icons/file-text';
   import Globe from '@lucide/svelte/icons/globe';
   import Paperclip from '@lucide/svelte/icons/paperclip';
@@ -54,14 +55,14 @@
         {/each}
       </div>
     {:else if item.extras}
-      <p class="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip class="size-3.5" /> {item.extras} attachment{item.extras > 1 ? 's' : ''}</p>
+      <p class="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip class="size-3.5" /> {t(item.extras > 1 ? '{n} attachments' : '{n} attachment', { n: item.extras })}</p>
     {/if}
     {#if editing}
       <div class="flex w-full flex-col items-end gap-2">
         <Textarea class="field-sizing-content max-h-40 min-h-10 w-full" bind:value={draft} {onkeydown} />
         <div class="flex gap-2">
-          <Button variant="ghost" size="sm" onclick={() => (editing = false)}>Cancel</Button>
-          <Button size="sm" onclick={save}>Resend</Button>
+          <Button variant="ghost" size="sm" onclick={() => (editing = false)}>{t('Cancel')}</Button>
+          <Button size="sm" onclick={save}>{t('Resend')}</Button>
         </div>
       </div>
     {:else}
@@ -71,8 +72,8 @@
           variant="ghost"
           size="icon"
           class="size-6 text-muted-foreground opacity-0 transition-opacity group-hover/user:opacity-100 focus-visible:opacity-100"
-          aria-label="Edit and resend"
-          title="Edit and resend from here"
+          aria-label={t('Edit and resend')}
+          title={t('Edit and resend from here')}
           onclick={start}
         >
           <Pencil />

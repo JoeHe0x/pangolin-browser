@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import X from '@lucide/svelte/icons/x';
@@ -79,8 +80,8 @@
     bind:ref={input}
     bind:value={query}
     class="h-8 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-    placeholder="Find in chat"
-    aria-label="Find in chat"
+    placeholder={t('Find in chat')}
+    aria-label={t('Find in chat')}
     oninput={() => {
       index = 0;
       ranges = collect();
@@ -89,9 +90,9 @@
     {onkeydown}
   />
   <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
-    {query ? (ranges.length ? `${index + 1}/${ranges.length}` : 'No results') : ''}
+    {query ? (ranges.length ? `${index + 1}/${ranges.length}` : t('No results')) : ''}
   </span>
-  <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label="Previous match" onclick={() => step(-1)}><ChevronUp /></Button>
-  <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label="Next match" onclick={() => step(1)}><ChevronDown /></Button>
-  <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label="Close find" onclick={onclose}><X /></Button>
+  <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label={t('Previous match')} onclick={() => step(-1)}><ChevronUp /></Button>
+  <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label={t('Next match')} onclick={() => step(1)}><ChevronDown /></Button>
+  <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label={t('Close find')} onclick={onclose}><X /></Button>
 </div>

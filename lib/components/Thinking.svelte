@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import Brain from '@lucide/svelte/icons/brain';
   import * as Trace from '@/lib/components/ui/trace';
   import type { ThinkingItem } from '../host.svelte';
@@ -9,9 +10,9 @@
 
   const running = $derived(item.endedAt === undefined);
   const title = $derived.by(() => {
-    if (item.endedAt === undefined) return 'Thinking…';
+    if (item.endedAt === undefined) return t('Thinking…');
     const span = spanLabel(item.startedAt, item.endedAt);
-    return span ? `Thought for ${span}` : 'Thought';
+    return span ? t('Thought for {span}', { span }) : t('Thought');
   });
 </script>
 

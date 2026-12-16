@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { UserItem } from '../host.svelte';
@@ -20,13 +21,12 @@
   });
 
   const label = $derived.by(() => {
-    if (user.endedAt === undefined && user.outcome === undefined) return `Working for ${formatDuration((now - (user.startedAt ?? now)) / 1000)}`;
+    if (user.endedAt === undefined && user.outcome === undefined) return t('Working for {span}', { span: formatDuration((now - (user.startedAt ?? now)) / 1000) });
     // A restored turn has no clock, so the label drops the duration.
     const span = user.endedAt === undefined ? undefined : spanLabel(user.startedAt, user.endedAt);
-    const after = span ? ` after ${span}` : '';
-    if (user.outcome === 'interrupted') return `Interrupted${after}`;
-    if (user.outcome === 'failed') return `Failed${after}`;
-    return span ? `Worked for ${span}` : 'Worked';
+    if (user.outcome === 'interrupted') return span ? t('Interrupted after {span}', { span }) : t('Interrupted');
+    if (user.outcome === 'failed') return span ? t('Failed after {span}', { span }) : t('Failed');
+    return span ? t('Worked for {span}', { span }) : t('Worked');
   });
 </script>
 
@@ -43,6 +43,6 @@
 </button>
 {#if onretry && (user.outcome === 'failed' || user.outcome === 'interrupted')}
   <button type="button" class="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground" onclick={onretry}>
-    <RotateCcw class="size-3.5" /> Retry
+    <RotateCcw class="size-3.5" /> {t('Retry')}
   </button>
 {/if}
