@@ -100,23 +100,69 @@ function kindOf(m: ChatMessage): Kind | null {
   return 'tool';
 }
 
-const COUNT_TEXT: Record<Kind, [one: string, many: string]> = {
-  command: ['ran {n} command', 'ran {n} commands'],
-  file: ['read {n} file', 'read {n} files'],
-  edit: ['edited {n} file', 'edited {n} files'],
-  page: ['{n} page action', '{n} page actions'],
-  tool: ['called {n} tool', 'called {n} tools'],
+const COUNT_TEXT: Record<Kind, { done: [string, string]; live: [string, string] }> = {
+  command: { done: ['ran {n} command', 'ran {n} commands'], live: ['running {n} command', 'running {n} commands'] },
+  file: { done: ['read {n} file', 'read {n} files'], live: ['reading {n} file', 'reading {n} files'] },
+  edit: { done: ['edited {n} file', 'edited {n} files'], live: ['editing {n} file', 'editing {n} files'] },
+  page: { done: ['{n} page action', '{n} page actions'], live: ['{n} page action', '{n} page actions'] },
+  tool: { done: ['used {n} tool', 'used {n} tools'], live: ['using {n} tool', 'using {n} tools'] },
 };
 
-/** "ran 2 commands, read 1 file": what a turn did, in the order each kind first appeared. */
-export function activitySummary(items: readonly ChatMessage[]): string {
+/** "Ran 2 commands, read 1 file" (or "Running…" while live): what a run of steps did, in the order each kind first appeared. */
+export function activitySummary(items: readonly ChatMessage[], live = false): string {
   const counts = new Map<Kind, number>();
   for (const m of items) {
     const kind = kindOf(m);
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  const text = [...counts].map(([kind, n]) => t(COUNT_TEXT[kind][n === 1 ? 0 : 1], { n })).join(t(', '));
+  const tense = live ? 'live' : 'done';
+  const text = [...counts].map(([kind, n]) => t(COUNT_TEXT[kind][tense][n === 1 ? 0 : 1], { n })).join(t(', '));
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function failedCount(items: readonly ChatMessage[]): number {
+  return items.filter((m) => (m.role === 'tool' || m.role === 'mcp') && m.status === 'error').length;
+}
+
+/** A built-in tool call as a weak verb plus its target ("Read" + "README.md"); a command is just its text. */
+export function callLabel(name: string, input: string | undefined): { verb?: string; target?: string } {
+  const target = inputSummary(input);
+  switch (name) {
+    case 'Bash':
+      return { target };
+    case 'Read':
+      return { verb: t('Read'), target };
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      return { verb: t('Edited'), target };
+    case 'Write':
+      return { verb: t('Wrote'), target };
+    case 'Grep':
+      return { verb: t('Searched'), target };
+    case 'Glob':
+      return { verb: t('Listed'), target };
+    case 'WebFetch':
+      return { verb: t('Fetched'), target };
+    case 'WebSearch':
+      return { verb: t('Searched the web'), target };
+    default:
+      return { verb: name, target };
+  }
+}
+
+/** What to show when a step opens: a command as plain text, anything else as its JSON input. */
+export function inputDetail(name: string, input: string | undefined): string | undefined {
+  if (!input || input === '{}') return undefined;
+  if (name === 'Bash') {
+    try {
+      const command = (JSON.parse(input) as { command?: unknown }).command;
+      if (typeof command === 'string') return command;
+    } catch {
+      // fall through to the raw input
+    }
+  }
+  return input;
 }
 
 /** The latest tool call as "Bash git status", for the line shown while the agent works. */
