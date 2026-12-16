@@ -26,14 +26,14 @@
 <ul
   bind:this={list}
   role="listbox"
-  class="popover-in absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 origin-bottom overflow-y-auto rounded-2xl border border-border/60 bg-popover/90 p-1.5 text-popover-foreground shadow-xl backdrop-blur-md"
+  class="popover-in absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 origin-bottom overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
 >
   {#each items as item, i (item.key)}
     <!-- mousedown, not click: the textarea must keep focus -->
     <li
       role="option"
       aria-selected={i === active}
-      class="flex min-h-8 cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"
+      class="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"
       onmousedown={(e) => {
         e.preventDefault();
         onselect(i);

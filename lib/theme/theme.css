@@ -1,5 +1,22 @@
 /* Tailwind 4 on top of the product tokens (copied from zuri-agent, Apache-2.0). */
 @layer theme, base, components, utilities;
+/* Geist for the interface, Geist Mono for code and meta text; Latin only, CJK falls back to the system font. */
+@font-face {
+  font-family: 'Geist Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 @import "./tokens.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
 @import "./base.css" layer(base);
@@ -53,11 +70,11 @@
   /* The 13px document root would shrink rem-based Tailwind scales; pin spacing and radii to px like zuri-agent. */
   --spacing: 4px;
   --radius-xs: 2px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-2xl: 20px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
   --radius-3xl: 28px;
   /* Explicit px type scale for the same reason. */
   --text-xs: 11px;
@@ -95,20 +112,17 @@
 @utility step-row {
   @apply -mx-1 rounded-md px-1 transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
 }
-/* A permission request lifts in with a small overshoot so it is noticed. */
-@utility permission-in {
-  animation: permission-in 360ms var(--ease-emphasized) both;
+/* The one opening move: the wordmark is drawn in column by column, in pixel steps. */
+@utility pixel-in {
+  animation: pixel-in 900ms steps(24, end) both;
 }
-@keyframes permission-in {
+@keyframes pixel-in {
   from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    clip-path: inset(0 100% 0 0);
   }
-}
-/* The greeting rises in line by line. */
-@utility welcome-in {
-  animation: message-in 520ms var(--ease-emphasized) both;
-  animation-delay: calc(var(--i, 0) * 90ms);
+  to {
+    clip-path: inset(0 0 0 0);
+  }
 }
 /* New transcript rows settle in instead of popping. */
 @utility message-in {
@@ -151,40 +165,40 @@
 @media (prefers-reduced-motion: reduce) {
   .shimmer,
   .suggestion-in,
-  .welcome-in,
-  .permission-in,
+  .pixel-in,
   .popover-in {
     animation: none;
   }
 }
 
-/* One gradient across header, transcript and dock, with a cool glow rising from the bottom. */
+/* Flat graphite with a faint scale pattern that fades out toward the composer. */
 @utility app-surface {
-  background:
-    radial-gradient(90% 38% at 0% 0%, var(--app-glow-2), transparent 70%),
-    radial-gradient(80% 36% at 100% 18%, var(--app-glow-3), transparent 70%),
-    radial-gradient(120% 55% at 50% 100%, var(--app-glow), transparent 70%),
-    var(--app-bg);
+  position: relative;
+  isolation: isolate;
+  background: var(--app-bg);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--scale-texture);
+    background-size: 28px 20px;
+    mask-image: linear-gradient(180deg, #000 0%, transparent 70%);
+  }
 }
 
-/* The AI accent as a gradient: blue to violet to pink, for the greeting and the avatar. */
-@utility ai-gradient-text {
-  background: linear-gradient(90deg, var(--ai-accent), var(--ai-accent-2), var(--ai-accent-3));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-@utility ai-gradient-fill {
-  background: linear-gradient(135deg, var(--ai-accent), var(--ai-accent-2), var(--ai-accent-3));
+/* The AI accent is one flat amber, used for state (focus, live, mark), never for decoration. */
+@utility ai-accent-text {
+  color: var(--ai-accent);
 }
 
-/* Composer frame: a hairline at rest, the AI gradient with a soft glow while typing. */
+/* Composer frame: a hairline at rest, amber while typing. */
 @utility composer-frame {
-  background: color-mix(in srgb, var(--border) 70%, transparent);
-  transition: box-shadow var(--motion-base) var(--ease-emphasized);
+  background: var(--border);
+  transition: background-color var(--motion-base) var(--ease-standard);
   &:focus-within {
-    background: linear-gradient(135deg, var(--ai-accent), var(--ai-accent-2), var(--ai-accent-3));
-    box-shadow: 0 0 28px color-mix(in srgb, var(--ai-accent-2) 28%, transparent);
+    background: var(--ai-accent);
   }
 }
 

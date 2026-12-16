@@ -274,7 +274,7 @@
 </script>
 
 <div class="app-surface flex h-screen flex-col font-ui">
-  <header class="flex shrink-0 items-center gap-1 border-b border-border/40 bg-background/40 px-3 py-2.5 backdrop-blur-md">
+  <header class="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2.5">
     <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Back')} title={t('Back')} onclick={onclose}>
       <ArrowLeft />
     </Button>

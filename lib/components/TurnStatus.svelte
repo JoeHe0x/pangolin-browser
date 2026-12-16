@@ -45,7 +45,7 @@
   {/if}
 </div>
 {#if onretry && (failed || stopped)}
-  <button type="button" class="flex w-fit items-center gap-1.5 rounded-full border border-border/70 bg-card/60 px-3 py-1 text-xs text-foreground shadow-sm transition-all hover:-translate-y-px hover:bg-card" onclick={onretry}>
+  <button type="button" class="flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs text-foreground transition-colors hover:bg-accent" onclick={onretry}>
     <RotateCcw class="size-3.5" /> {t('Retry')}
   </button>
 {/if}

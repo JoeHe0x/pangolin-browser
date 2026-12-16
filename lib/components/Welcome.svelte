@@ -3,8 +3,7 @@
   import Wordmark from './Wordmark.svelte';
 </script>
 
-<div class="flex w-full flex-col items-start gap-1 px-2 pt-8">
-  <Wordmark class="mb-5 w-20 text-muted-foreground" />
-  <h1 class="ai-gradient-text welcome-in text-3xl font-semibold tracking-tight">{t('Hello there')}</h1>
-  <p class="welcome-in text-2xl font-medium tracking-tight text-muted-foreground" style="--i: 1">{t('What can I do for you today?')}</p>
+<div class="flex w-full flex-col items-start gap-3 px-1 pt-10">
+  <Wordmark class="pixel-in w-full max-w-72 text-foreground" />
+  <p class="text-sm text-muted-foreground">{t('Your local Claude Code, in the browser.')}</p>
 </div>

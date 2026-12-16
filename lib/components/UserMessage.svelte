@@ -66,7 +66,7 @@
         </div>
       </div>
     {:else}
-      <p class="w-fit max-w-4/5 rounded-3xl rounded-br-lg bg-user-bubble px-4 py-2.5 text-base whitespace-pre-wrap shadow-sm">{item.text}</p>
+      <p class="w-fit max-w-4/5 rounded-2xl rounded-br-md bg-user-bubble px-3.5 py-2 text-base whitespace-pre-wrap">{item.text}</p>
       {#if onedit}
         <Button
           variant="ghost"
