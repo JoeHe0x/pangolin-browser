@@ -301,6 +301,20 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 | 3 | 上架 Chrome Web Store | **否**；名称、隐私声明按个人使用处理，不做审核准备 |
 | 4 | 删除会话时是否删除 Claude 侧记录 | **否**，只删扩展侧记录 |
 
+## 12. 后续候选（未排期，2026-12-16 记录）
+
+### 连接远程机器上的 Claude Code（SSH / 容器 / VM）
+
+- 目标：侧边栏连接运行在远程主机、容器或 VM 上的 Claude Code，而不只是本机；**不涉及** Anthropic 托管云端会话（Claude Code on the web / cloud sessions，仍属 §1 非目标）。
+- 思路：Agent SDK 的 `spawnClaudeCodeProcess` 可替换本地 spawn；通过 SSH、`docker exec` 等代理远程 CLI 的 stdio，沿用 SDK 控制协议。浏览器工具仍由本地侧边栏执行，`canUseTool` 确认卡片仍在本地显示。
+- 与本地模式的差异：
+  - `cwd`、`~/.claude`（登录、设置、skill、MCP、插件）都在远程机器；远程机器需已安装并登录 Claude Code。
+  - 会话文件在远程磁盘，当前的 `getSessionMessages` / `forkSession` / `renameSession`（都带本地 `dir: homedir()`）看不到远程会话。
+  - 模型、命令、账号信息需从远程会话获取；诊断里的版本信息应显示远程版本。
+  - 网络延迟与远程进程生命周期受影响；`tools: []` 仍关闭 Bash 与文件工具。
+- 实现时需要处理：host 增加远程连接配置和 `spawnClaudeCodeProcess` 实现；传入并校验远程可用的 `cwd`，不要沿用本机 `homedir()`；会话历史、分叉、重命名改为远程执行或在该模式下禁用；模型列表等从远程取。
+- 验证：在命令行驱动 host 通过 SSH/容器完成一轮对话，确认浏览器工具调用与确认卡片仍走本地侧边栏。
+
 ## 附：R1 条款核实记录（2026-12-16）
 
 来源：[Claude Code 法律与合规](https://code.claude.com/docs/en/legal-and-compliance)、
