@@ -33,6 +33,8 @@ const zh: Record<string, string> = {
   'Searched the web': '联网搜索',
   ', ': '、',
   'Reads the page you share': '读取你共享的页面',
+  'Hello there': '你好呀',
+  'What can I do for you today?': '今天想让我帮你做什么？',
   Today: '今天',
   Yesterday: '昨天',
   'Last 7 days': '过去 7 天',

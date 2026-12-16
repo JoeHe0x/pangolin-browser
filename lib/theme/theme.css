@@ -53,12 +53,12 @@
   /* The 13px document root would shrink rem-based Tailwind scales; pin spacing and radii to px like zuri-agent. */
   --spacing: 4px;
   --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  --radius-2xl: 16px;
-  --radius-3xl: 24px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 28px;
   /* Explicit px type scale for the same reason. */
   --text-xs: 11px;
   --text-xs--line-height: 1.5;
@@ -94,6 +94,11 @@
 /* One look for the transcript's step rows (tool calls, thinking, run headers): faint until hovered, inset focus ring. */
 @utility step-row {
   @apply -mx-1 rounded-md px-1 transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
+}
+/* The greeting rises in line by line. */
+@utility welcome-in {
+  animation: message-in 520ms var(--ease-emphasized) both;
+  animation-delay: calc(var(--i, 0) * 90ms);
 }
 /* New transcript rows settle in instead of popping. */
 @utility message-in {
@@ -136,6 +141,7 @@
 @media (prefers-reduced-motion: reduce) {
   .shimmer,
   .suggestion-in,
+  .welcome-in,
   .popover-in {
     animation: none;
   }
@@ -144,8 +150,31 @@
 /* One gradient across header, transcript and dock, with a cool glow rising from the bottom. */
 @utility app-surface {
   background:
+    radial-gradient(90% 38% at 0% 0%, var(--app-glow-2), transparent 70%),
+    radial-gradient(80% 36% at 100% 18%, var(--app-glow-3), transparent 70%),
     radial-gradient(120% 55% at 50% 100%, var(--app-glow), transparent 70%),
     var(--app-bg);
+}
+
+/* The AI accent as a gradient: blue to violet to pink, for the greeting and the avatar. */
+@utility ai-gradient-text {
+  background: linear-gradient(90deg, var(--ai-accent), var(--ai-accent-2), var(--ai-accent-3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@utility ai-gradient-fill {
+  background: linear-gradient(135deg, var(--ai-accent), var(--ai-accent-2), var(--ai-accent-3));
+}
+
+/* Composer frame: a hairline at rest, the AI gradient with a soft glow while typing. */
+@utility composer-frame {
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+  transition: box-shadow var(--motion-base) var(--ease-emphasized);
+  &:focus-within {
+    background: linear-gradient(135deg, var(--ai-accent), var(--ai-accent-2), var(--ai-accent-3));
+    box-shadow: 0 0 28px color-mix(in srgb, var(--ai-accent-2) 28%, transparent);
+  }
 }
 
 /* In-chat find: matches painted through the CSS Custom Highlight API. */

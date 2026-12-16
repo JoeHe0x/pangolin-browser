@@ -299,12 +299,12 @@
 <svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
 
 <!-- The group would draw a dark 3px ring while typing; keep the quiet border instead. -->
-<div class="relative" role="presentation">
+<div class="composer-frame relative rounded-3xl p-px" role="presentation">
 {#if options.length > 0}
   <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} onhover={(i) => (active = i)} />
 {/if}
 <InputGroup.Root
-  class="rounded-3xl border-composer-border px-3.5 py-2.5 transition-shadow has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0 {draggingFiles ? 'bg-subtle shadow-composer-focus' : 'bg-background shadow-composer dark:bg-background focus-within:shadow-composer-focus'}"
+  class="rounded-3xl border-transparent px-3.5 py-2.5 transition-shadow has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0 {draggingFiles ? 'bg-subtle shadow-composer-focus' : 'bg-background shadow-composer dark:bg-background focus-within:shadow-composer-focus'}"
 >
   {#if hasTop}
   <InputGroup.Addon align="block-start" class="flex-col items-stretch gap-2 p-0 pb-2">

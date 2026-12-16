@@ -7,6 +7,8 @@
   --bg-primary: #fafafa;
   --app-bg: #fafafa;
   --app-glow: #dbe9fb;
+  --app-glow-2: #ebe3fb;
+  --app-glow-3: #fde9e1;
   --bg-secondary: #ffffff;
   --bg-tertiary: #f4f4f2;
   --bg-elevated: #f7f7f5;
@@ -54,6 +56,8 @@
   --accent-subtle: rgba(0, 0, 0, 0.024);
   /* One cool accent for AI surfaces (model picker, ambient wash). */
   --ai-accent: #2f6fed;
+  --ai-accent-2: #8b5cf6;
+  --ai-accent-3: #ec4899;
   --control-track: var(--bg-primary);
   --control-hover-fill: var(--accent-subtle);
   --control-active-fill: var(--accent-subtle);
@@ -120,7 +124,7 @@
   --switch-thumb-size: 12px;
   /* Floating surfaces own material only; placement remains component-specific. */
   --popover-border: color-mix(in srgb, var(--border) 88%, transparent);
-  --popover-radius: var(--radius-sm);
+  --popover-radius: var(--radius-lg);
   --popover-shadow: var(--shadow-lg);
   --popover-padding: 4px;
   --menu-item-min-height: 30px;
@@ -163,10 +167,10 @@
   --border: rgba(0, 0, 0, 0.08);
   --border-focus: rgba(0, 0, 0, 0.26);
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 8px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-pill: 999px;
   --lane-header-height: 30px;
   --chat-sticky-offset: 0px;
@@ -208,6 +212,8 @@
   --bg-primary: #181818;
   --app-bg: #181818;
   --app-glow: #1c2a42;
+  --app-glow-2: #241d3f;
+  --app-glow-3: #33202d;
   --bg-secondary: #1f1f1f;
   --bg-tertiary: #2b2b2b;
   --bg-elevated: #242424;
@@ -254,6 +260,8 @@
   --accent-glow: rgba(255, 255, 255, 0.07);
   --accent-subtle: rgba(255, 255, 255, 0.038);
   --ai-accent: #7aa7ff;
+  --ai-accent-2: #a78bfa;
+  --ai-accent-3: #f472b6;
   --control-hover-fill: var(--accent-subtle);
   --control-active-fill: var(--accent-subtle);
   --control-active-border: color-mix(in srgb, var(--border-focus) 22%, transparent);
