@@ -1,0 +1,264 @@
+// Native Messaging host: bridges the Side Panel to a local Claude Code session through the Agent SDK.
+// stdout carries only framed protocol messages; every log goes to stderr.
+import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
+import { createSdkMcpServer, getSessionMessages, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+
+const VERSION = '0.1.0';
+const TOOL_TIMEOUT_MS = 30_000;
+const runs = new Map(); // request id -> AbortController
+const waiting = new Map(); // callId / requestId -> resolve(reply from the Side Panel)
+
+function send(msg) {
+  const body = Buffer.from(JSON.stringify(msg), 'utf8');
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(body.length);
+  process.stdout.write(Buffer.concat([header, body]));
+}
+
+let modelsPromise = null;
+
+/** List the selectable models once. An idle streaming input keeps the query from sending any prompt. */
+function loadModels() {
+  modelsPromise ??= (async () => {
+    let release;
+    const idle = (async function* () {
+      await new Promise((resolve) => (release = resolve));
+    })();
+    const abort = new AbortController();
+    const q = query({ prompt: idle, options: { abortController: abort, cwd: homedir(), tools: [] } });
+    try {
+      const list = await q.supportedModels();
+      return list
+        .filter((m) => m.value !== 'default') // "default" resolves differently from what Claude Code actually uses
+        .map((m) => ({
+          value: m.value,
+          resolved: m.resolvedModel ?? m.value,
+          name: m.displayName,
+          description: m.description,
+          efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []) : [],
+        }));
+    } finally {
+      release?.();
+      abort.abort();
+    }
+  })().catch((err) => {
+    modelsPromise = null; // let the next request retry
+    throw err;
+  });
+  return modelsPromise;
+}
+
+async function sendModels() {
+  try {
+    send({ type: 'models', models: await loadModels() });
+  } catch (err) {
+    console.error(err);
+    send({ type: 'models', models: [], error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/** Send a request to the Side Panel and wait for its reply; cancelling the run (or the deadline) rejects. */
+function ask(message, key, signal, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    const finish = (settle, value) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      waiting.delete(key);
+      settle(value);
+    };
+    const onAbort = () => finish(reject, new Error('Run cancelled'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (timeoutMs) timer = setTimeout(() => finish(reject, new Error('The browser did not respond in time')), timeoutMs);
+    waiting.set(key, (reply) => finish(resolve, reply));
+    send(message);
+  });
+}
+
+/** Browser tools run in the Side Panel; this in-process MCP server only forwards the calls. */
+function browserServer(runId, signal) {
+  const forward = (name) => async (args = {}) => {
+    try {
+      const callId = randomUUID();
+      const reply = await ask({ type: 'tool_request', id: runId, callId, name, args }, callId, signal, TOOL_TIMEOUT_MS);
+      if (reply.ok) return { content: reply.content };
+      return { content: [{ type: 'text', text: reply.error }], isError: true };
+    } catch (err) {
+      return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true };
+    }
+  };
+  const readOnly = { annotations: { readOnlyHint: true } };
+  return createSdkMcpServer({
+    name: 'browser',
+    tools: [
+      tool('get_page', "Read the title, URL and main text of the user's current browser tab.", {}, forward('get_page'), readOnly),
+      tool('screenshot', "Capture the visible area of the user's current browser tab as an image.", {}, forward('screenshot'), readOnly),
+      tool(
+        'click',
+        "Click an element on the user's current tab, identified by a CSS selector (for example the one from an element the user selected). The user confirms each click.",
+        { selector: z.string().min(1).max(1000) },
+        forward('click'),
+      ),
+      tool(
+        'type',
+        "Type text into an input, textarea or editable element on the user's current tab, identified by a CSS selector. Replaces the current value. The user confirms each use.",
+        { selector: z.string().min(1).max(1000), text: z.string().max(10000) },
+        forward('type'),
+      ),
+      tool(
+        'select',
+        "Choose an option in a <select> dropdown on the user's current tab, identified by a CSS selector. `value` matches the option's value or its visible label. The user confirms each use.",
+        { selector: z.string().min(1).max(1000), value: z.string().max(1000) },
+        forward('select'),
+      ),
+      tool(
+        'navigate',
+        "Navigate the user's current tab to an http(s) URL. The user confirms each use and sees the URL first.",
+        { url: z.url().max(2000) },
+        forward('navigate'),
+      ),
+    ],
+  });
+}
+
+const BROWSER_TOOLS = new Set(['get_page', 'screenshot', 'click', 'type', 'select', 'navigate']);
+
+/** Flatten a Claude session transcript into the entries the Side Panel draws. */
+function toHistory(messages) {
+  const items = [];
+  const tools = new Map(); // tool_use id -> its item, to attach the result
+  for (const m of messages) {
+    if (m.parent_tool_use_id) continue; // subagent traffic
+    const content = m.message?.content;
+    const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+    if (m.type === 'user') {
+      for (const b of blocks) {
+        const item = b.type === 'tool_result' ? tools.get(b.tool_use_id) : undefined;
+        if (!item) continue;
+        if (b.is_error) item.status = 'error';
+        const parts = typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : (b.content ?? []);
+        item.detail = parts.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
+      }
+      const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      if (text) items.push({ role: 'user', text });
+    } else if (m.type === 'assistant') {
+      for (const b of blocks) {
+        if (b.type === 'text' && b.text) items.push({ role: 'assistant', text: b.text });
+        else if (b.type === 'thinking' && b.thinking) items.push({ role: 'thinking', text: b.thinking });
+        else if (b.type === 'tool_use' && b.name?.startsWith('mcp__browser__')) {
+          const name = b.name.slice('mcp__browser__'.length);
+          if (!BROWSER_TOOLS.has(name)) continue;
+          const item = { role: 'tool', name, status: 'done' };
+          tools.set(b.id, item);
+          items.push(item);
+        }
+      }
+    }
+  }
+  return items;
+}
+
+async function loadSession(sessionId) {
+  try {
+    const messages = await getSessionMessages(sessionId, { dir: homedir() });
+    send({ type: 'history', sessionId, items: toHistory(messages) });
+  } catch (err) {
+    console.error(err);
+    send({ type: 'history', sessionId, items: [], error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+async function runPrompt(req, attempt = 1) {
+  const { id, text, sessionId, model, effort } = req;
+  const abort = new AbortController();
+  runs.set(id, abort);
+  let full = '';
+  try {
+    const stream = query({
+      prompt: text,
+      options: {
+        abortController: abort,
+        cwd: homedir(),
+        resume: sessionId,
+        ...(typeof model === 'string' && model ? { model } : {}), // absent: follow the local Claude Code setting
+        ...(typeof effort === 'string' && effort ? { effort } : {}),
+        includePartialMessages: true,
+        thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
+        tools: [], // no built-in tools (Bash, file access); only the browser tools below
+        mcpServers: { browser: browserServer(id, abort.signal) },
+        allowedTools: ['mcp__browser__get_page', 'mcp__browser__screenshot'], // read-only: no confirmation needed
+        // Anything else that would run is confirmed by the user in the Side Panel.
+        canUseTool: async (toolName, input, { signal }) => {
+          const requestId = randomUUID();
+          const reply = await ask({ type: 'permission_request', id, requestId, tool: toolName, input }, requestId, signal);
+          return reply.allow
+            ? { behavior: 'allow', updatedInput: input }
+            : { behavior: 'deny', message: 'The user denied this action.' };
+        },
+      },
+    });
+    for await (const m of stream) {
+      if (m.type === 'system' && m.subtype === 'init') {
+        send({ type: 'session', id, sessionId: m.session_id, model: m.model });
+      } else if (m.type === 'stream_event') {
+        const e = m.event;
+        if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+          full += e.delta.text;
+          send({ type: 'delta', id, text: e.delta.text });
+        } else if (e.type === 'content_block_delta' && e.delta.type === 'thinking_delta') {
+          send({ type: 'thinking', id, text: e.delta.thinking });
+        }
+      } else if (m.type === 'result') {
+        if (m.is_error) throw new Error(m.errors?.join('; ') || m.result || 'Agent run failed');
+        send({ type: 'done', id, text: full });
+        return;
+      }
+    }
+    send({ type: 'done', id, text: full });
+  } catch (err) {
+    console.error(err);
+    // The first launch of claude.exe can hit a transient EBUSY (likely an antivirus scan); retry before any output.
+    if (err?.code === 'EBUSY' && attempt < 3 && !full) {
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+      return await runPrompt(req, attempt + 1); // await keeps the abort handle registered until the retry ends
+    }
+    if (abort.signal.aborted) send({ type: 'done', id, text: full });
+    else send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
+  } finally {
+    runs.delete(id);
+  }
+}
+
+function handle(msg) {
+  if (msg.type === 'prompt') void runPrompt(msg);
+  else if (msg.type === 'cancel') runs.get(msg.id)?.abort();
+  else if (msg.type === 'list_models') void sendModels();
+  else if (msg.type === 'load_session') void loadSession(msg.sessionId);
+  else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
+  else if (msg.type === 'permission_reply') waiting.get(msg.requestId)?.(msg);
+}
+
+let buffer = Buffer.alloc(0);
+process.stdin.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (buffer.length >= 4) {
+    const length = buffer.readUInt32LE(0);
+    if (buffer.length < 4 + length) break;
+    const raw = buffer.subarray(4, 4 + length).toString('utf8');
+    buffer = buffer.subarray(4 + length);
+    try {
+      handle(JSON.parse(raw));
+    } catch (err) {
+      console.error('bad message', err);
+    }
+  }
+});
+process.stdin.on('end', () => {
+  for (const abort of runs.values()) abort.abort();
+  process.exit(0);
+});
+
+send({ type: 'ready', version: VERSION });

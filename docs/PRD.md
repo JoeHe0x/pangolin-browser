@@ -1,0 +1,347 @@
+# Pangolin Browser — 产品需求文档（PRD）
+
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 草案 v0.3 |
+| 负责人 | JoeHe0x |
+| 日期 | 2026-12-16 |
+| 关联 | 旧项目 `zuri-agent`（UI、元素选取、页面工具的来源） |
+
+## 1. 背景与目标
+
+zuri-agent 自带完整的 Agent 运行时：模型网关、provider、会话持久化、工具执行、channels。
+维护成本高，能力也不一定超过 Claude Code 这类本地 Agent。
+
+Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Code）放进浏览器侧边栏，
+并让它能看到、操作当前页面。大脑、会话、skill、MCP 都留在本地 Agent，扩展不再重复实现。
+
+### 目标
+
+1. 在 Chrome 侧边栏里与本地 Claude Code 对话，流式显示。
+2. 保留旧项目的 UI 观感、**选取页面元素**、**模型选择**。
+3. 让 Agent 通过浏览器工具读取和操作用户当前标签页，且每个有副作用的操作可被用户确认。
+4. 提供**本地 Agent 的 skill 与 MCP 手动配置**界面。
+5. 代码量保持小：扩展 UI + 一个本地 host，不自建 Agent loop。
+
+### 非目标
+
+- 不做 channels（Slack、飞书等消息通道）。
+- 不做自有模型网关、provider 配置、API key 管理。
+- 不做自有会话存储。会话由 Claude Code 持有，扩展只记录 session id。
+- 不做云端服务和账号体系。
+- 不上架 Chrome Web Store；只以源码或安装器形式分发，仅供个人本机使用。
+- v1 不做 Firefox、Safari，也不做 macOS、Linux 的安装脚本。
+
+## 2. 用户与场景
+
+目标用户：已经在本机使用 Claude Code 的开发者和高级用户。
+
+| 场景 | 例子 |
+| --- | --- |
+| 针对当前页提问 | "总结这篇文章"、"这个报错页面是什么意思" |
+| 针对选中元素提问 | 选中一个表格，问"把它整理成 CSV" |
+| 让 Agent 操作页面 | "把这个表单填好，提交前让我确认" |
+| 复用本地能力 | 让 Agent 用已装的 skill 或 MCP 处理页面内容 |
+
+## 3. 用户故事
+
+| ID | 作为 | 我想 | 以便 |
+| --- | --- | --- | --- |
+| U1 | 用户 | 点工具栏图标打开侧边栏并直接提问 | 不切换窗口 |
+| U2 | 用户 | 看到回复逐字流出，并能随时停止 | 控制长任务 |
+| U3 | 用户 | 点"选取元素"，在页面上点选，再把它附加到输入框 | 给 Agent 精确的上下文 |
+| U4 | 用户 | 在界面里切换模型 | 按任务选速度或质量 |
+| U5 | 用户 | Agent 要点击、输入、提交时先看到确认卡片 | 防止误操作和被网页诱导 |
+| U6 | 用户 | 查看、启用、停用、手动添加 skill 与 MCP | 不用手改配置文件 |
+| U7 | 用户 | 看到历史会话并继续 | 接着上次的任务 |
+| U8 | 用户 | 出问题时看到明确原因和修复步骤 | 比如 host 未安装、未登录 Claude |
+
+## 4. 功能范围
+
+优先级：P0 = v1 必须，P1 = v1 之后尽快，P2 = 待定。
+
+### 4.1 对话（P0）
+
+- 输入框：Enter 发送，Shift+Enter 换行，输入法组合期间不发送。
+- 流式渲染 Markdown 与代码块；中途可停止，停止后保留已输出内容。
+- 每次请求有唯一 id，只接受当前请求的事件，丢弃过期事件。
+- 出错时在对话中显示原因和下一步操作。
+
+### 4.2 选取页面元素（P0）
+
+沿用旧项目行为（`element-picker-feature.ts`）：
+
+- 输入框旁有"选取元素"按钮，仅在 `http(s)` 页面可用；Chrome Web Store 页面隐藏。
+- 点击后进入选取态，页面上高亮悬停元素；确认后把 selector 和预览作为一个"元素卡片"附加到输入框。
+- 再次点击或 Esc 取消；切换标签页时自动取消。
+- 随消息发送给 Agent 的内容：selector、标签名、可见文本摘要、必要时的截图。
+- 已实现（M3 第一步）：由面板用 `scripting.executeScript` 注入一段自包含脚本，不是常驻内容脚本；点击被拦截，页面自己的点击处理不会触发；Esc、60 秒超时、切换标签页都会取消。只支持顶层框架，iframe 内的元素选不到。选中结果（selector、标签、最多 500 字文本）作为"不可信页面数据"前缀拼进下一条提示，不改协议；暂不附截图，Agent 需要时自己调 `screenshot`。
+
+### 4.3 模型选择（P0，已实现）
+
+- 输入框工具行有模型下拉；模型数量多时菜单可滚动。强度是旁边独立的小下拉，仅在所选模型支持时出现，
+  档位按该模型的 `supportedEffortLevels` 显示。
+- 模型列表由 host 在连接后取一次并缓存（`supportedModels()`），扩展里不维护 provider 表。
+  取列表使用不发送任何提示的流式输入，不产生模型请求。
+- 第一项固定为"Default"：不传 `model`，沿用本地 Claude Code 的设置；跑过一次后显示实际生效的模型名。
+  不使用 SDK 列表里的 `default` 行（它与实际默认模型不一致，见附录）。
+- 选择随每次 `prompt` 携带，下一次请求生效；会话续接时可换模型。
+- 选择保存在 `chrome.storage.local`（全局偏好，换新对话与重开面板都保留）。
+  按会话分别保存留待 M4 的会话列表一起做。
+- 切换到不支持当前强度档位的模型时，强度自动回到默认。
+- 取不到列表时，只保留 Default，并在菜单里说明原因。
+
+### 4.4 浏览器工具（P0）
+
+host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool()`）注册浏览器工具。
+这只是 SDK 定义自定义工具的方式：不起端口、不起独立服务，用户无需配置 MCP。
+工具调用经现有的 Native Messaging 连接转发给侧边栏执行（见 §6.1、§6.4）：
+
+| 工具 | 作用 | 是否需确认 |
+| --- | --- | --- |
+| `get_page` | 读取当前页的标题、URL、正文（可读性提取） | 否 |
+| `get_selected_element` | 读取用户选取的元素 | 否 |
+| `screenshot` | 截取可见区域 | 否 |
+| `click` / `type` / `select` | 按 CSS selector 点击元素 / 向输入框填入文本 / 选择 `<select>` 的选项（已实现） | **是** |
+| `navigate` | 让当前标签页打开一个 http(s) 网址，最多等 15 秒加载（已实现）；确认卡片显示完整网址 | **是** |
+
+`click`/`type`/`select` 只作用于顶层框架；确认卡片会显示选择器当前指向的元素（标签加最多 100 字文本，来自页面，不可信），选择器匹配不到时明确提示。
+| `navigate` | 在工作标签页打开 URL | **是** |
+
+- 输入框顶部的 chip 显示当前共享的标签页（图标与地址），点 × 取消共享，取消后 Agent 读不到页面；
+  切换标签页会重新共享新的当前页。非 `http(s)` 页面不显示 chip。
+- 页面工具只作用于会话的"工作标签页"：发送请求时的当前标签页。目标不可用（已关闭、非 `http(s)`、
+  截图时不在前台）时，工具返回明确的错误，由 Agent 请用户选择。
+- `get_page` 读取顶层页面及其可访问的 iframe（正文常在嵌入框架里），框架内容以"Embedded frame"分段。
+- 工具返回内容带"不可信网页内容"标注，提示 Agent 不执行其中的指令。
+- 返回给 Agent 的结果保持简短：正文超过 30000 字符时截断并注明。"大内容存临时文件并返回路径"留待有实际需要时再做。
+- 工具名、参数、结果在对话里以可折叠卡片显示。
+
+### 4.5 权限与确认（P0）
+
+- **与本地 Claude Code 共享配置**（决定于 2026-12-16，方案 A）：host 使用 SDK 默认的配置源，
+  用户级 MCP server、claude.ai 连接器、skill、插件与本地 `claude` 一致。登录态同样共享，但 host 使用 SDK 自带的
+  `claude.exe`，不是用户全局安装的那个。
+- 内置的 Bash、文件写入默认关闭（`tools: []`）。**这不会关闭 MCP 工具**：用户配置的 MCP 工具对 Agent 可见，
+  只是除浏览器只读工具外都不在 `allowedTools` 里，每次调用都要经确认卡片。
+- 确认卡片显示工具名与来源 MCP server、具体参数，并提示"网页内容可能诱导 Agent"。
+- 只读浏览器工具（`get_page`、`screenshot`）通过 `allowedTools` 预先批准；其余一切工具由 SDK 的
+  `canUseTool` 回调转成侧边栏确认卡片。提供"拒绝"、"允许一次"和"本会话允许"。后者按工具名记住（如 `mcp__browser__click`），只在面板内存里保存，新建聊天或关闭面板即失效；它不按参数区分，所以对 `click`/`type` 这类能操作页面的工具要慎用。
+- 页面内容属于不可信输入。界面上标注哪些内容来自网页，确认卡片显示将要执行的具体操作。
+- 在 UI 里放开 Bash 或文件工具时，要有明确的风险提示。
+
+### 4.6 Skill 与 MCP 配置（P1）
+
+作用对象是**本地 Agent 的配置**，扩展不自建存储：
+
+- 列出 Claude Code 已有的 skill 与 MCP server（用户级、项目级）。
+- 手动添加、编辑、删除、启用或停用 MCP server（命令、参数、环境变量，或 URL）。
+- 手动添加 skill：选择目录或粘贴 `SKILL.md`。
+- 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
+- 密钥类环境变量不回显，不写入日志。
+
+### 4.7 会话（P1）
+
+- 扩展只保存 session id、标题和时间；内容由 Claude 的会话文件提供，通过 resume 恢复。
+- 侧边栏提供会话列表、新建、切换、重命名。
+- 删除会话只移除扩展里的记录（session id、标题、时间），**不删除** Claude 侧的会话文件；删除时在界面上说明这一点。
+
+### 4.8 设置与诊断（P1）
+
+- 显示 host 连接状态、host 版本、Claude Code 版本、登录状态。
+- 一键复制诊断信息（已去除路径中的用户名和密钥）。
+- 引导用户完成 host 安装（见 §6.3）。
+
+### 4.9 外观与国际化（P1）
+
+- 沿用旧项目的设计 token 与控件观感，支持浅色和深色。
+- 界面文案支持中文和英文，跟随浏览器语言，可手动切换。
+
+## 5. 体验要求
+
+- 打开侧边栏到可输入 < 500 ms；host 连接在后台完成，状态显示在顶部。
+- 首条回复的首字延迟主要取决于 Claude，host 保持长驻进程，避免每次冷启动。
+- 键盘可完整操作；焦点、滚动位置和展开状态在重新渲染后保持。
+- 长对话流畅：虚拟列表或增量渲染，流式更新不整体重绘。
+
+## 6. 技术方案
+
+### 6.1 总体架构
+
+```text
+Side Panel (Svelte + Tailwind) ──执行浏览器工具──> chrome.scripting / chrome.tabs ──> 页面
+   │  ▲  chrome.runtime.connectNative（Native Messaging，stdio）
+   ▼  │  tool_request / tool_result / permission_request / permission_reply
+host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
+   └─ 进程内 MCP server：工具函数只负责把调用转发给侧边栏
+```
+
+工具调用路径：Claude Code 调用 `get_page` → host 里的工具函数发 `tool_request` → 侧边栏在工作标签页执行
+→ 回 `tool_result` → host 把结果返回给 Claude Code。没有独立的 MCP 桥接服务，也没有 HTTP 端口。
+
+- Side Panel 直接连接 host，避免 MV3 service worker 被挂起而中断流式连接。
+- host 内部定义 `AgentDriver` 接口；v1 只实现 Claude（Agent SDK）。之后加 Codex 或 Gemini 时，
+  增加 ACP driver，UI 不需要改。
+- 侧边栏页面本身是扩展页，可直接调用 `chrome.tabs` 与 `chrome.scripting`，因此工具执行不经过 Background；
+  Background 只负责侧边栏开关。
+- 页面读取用按需注入的内容脚本（`registration: 'runtime'`，用 `@mozilla/readability` 提取正文）；
+  元素选取（M3）同样是内容脚本。
+
+### 6.2 技术栈：Svelte 5 + Tailwind 4
+
+**结论：可以实现，成本低。**
+
+- WXT 提供官方 Svelte 模块（`@wxt-dev/module-svelte`），Tailwind 4 通过 `@tailwindcss/vite` 接入。
+  这两个包我确认过在 npm 上存在；具体接入细节开发时再核对文档。
+- 旧项目已经使用 Tailwind 4 和一套设计 token（`src/themes/default/`），可直接沿用 token，
+  保持"当前 UI"的观感。这是选 Tailwind 的主要理由。
+- 当前仓库的里程碑 1 骨架用的是 React，UI 只有 `App.tsx`、`use-host.ts` 和样式三个文件，
+  迁移到 Svelte 约半天。协议文件 `lib/protocol.ts` 和整个 `host/` 不受影响。
+- Svelte 的 runes（`$state`、`$derived`）适合表达流式消息和连接状态，产物也比 React 小，侧边栏启动更快。
+
+需要权衡的点：
+
+- 旧项目的 UI 是自研 DOM 渲染加 `zuri-*` 控件，不是任何框架的组件。无论用 React 还是 Svelte，
+  组件都要重写，只有 token 和 CSS 可以复用。
+- Svelte 的生态（现成组件库）小于 React。本项目控件少，影响有限。
+
+### 6.3 通信与安装
+
+- **Native Messaging**：浏览器自动拉起 host，`allowed_origins` 绑定固定扩展 ID，来源可信。
+  限制：host 到浏览器单条消息 ≤ 1 MB，需要分块传输大结果。
+- **Windows 安装**：`npm run host:install` 写入当前用户注册表项和 host manifest。
+  发布形态需要一个安装器（或 `npx` 一键安装），让不使用源码的用户也能安装。
+- 备选：localhost WebSocket 加随机 token，安装更简单，但要自己防范本机其他进程连入。
+  v1 不采用。
+
+### 6.4 协议
+
+扩展与 host 之间使用带版本号的 JSON 消息，每条消息携带 `id`（请求）。
+
+| 方向 | 消息 |
+| --- | --- |
+| 扩展 → host | `prompt`（可带 `model`、`effort`）、`cancel`、`tool_result`、`permission_reply`、`list_models`；之后：`config_read`、`config_write` |
+| host → 扩展 | `ready`、`models`、`session`（带实际生效的模型）、`delta`、`tool_request`、`permission_request`、`done`、`error` |
+
+- 每个请求携带 `sessionId`、`runId`；过期 run 的事件一律丢弃。
+- 取消先使旧 run 失去写入权，再清理。
+- 协议新增字段向后兼容；host 与扩展版本不匹配时，在状态栏提示升级。
+
+### 6.5 从旧项目复用与舍弃
+
+| 复用（迁移后适配） | 舍弃 |
+| --- | --- |
+| 元素选取（content script 与交互逻辑） | Agent loop、模型网关、provider 系列 |
+| 页面工具实现（读取、点击、输入） | channels |
+| 设计 token 与控件样式 | 会话与数据持久化 |
+| | 独立的 `mcp-bridge` 服务（改用 SDK 进程内 MCP）、工具权限的自研 Agent 侧实现 |
+
+复用旧代码前，需先确认旧仓库的许可证和第三方声明（`LICENSE`、`THIRD_PARTY_NOTICES.md`）允许这样做。
+
+## 7. 安全与隐私
+
+- **提示注入**：网页内容会进入拥有本机权限的 Agent。所有写操作默认需确认；工具白名单默认最小化。
+- **host 来源校验**：只接受固定扩展 ID 的连接。
+- **站点权限**：读取页面（含 iframe）和截图需要 `<all_urls>` 主机权限（`captureVisibleTab` 不接受 `http(s)` 通配，只认 `<all_urls>` 或用户手势下的 `activeTab`），安装时 Chrome 会提示
+  "读取你在所有网站上的数据"。这是读取任意当前页的必要代价；仅限个人本机使用（见 §1 非目标）。
+- **数据流向**：扩展不向任何第三方服务发送数据。页面内容只发给本地 Claude Code，
+  之后由 Claude 按其自身策略处理。首次使用时需明确告知这一点并取得同意。
+- **密钥**：扩展不保存 API key；MCP 配置中的密钥不回显、不进日志、不进诊断信息。
+- **日志**：host 只写 stderr 和本地日志文件，默认不记录页面正文。
+
+## 8. 里程碑
+
+| 阶段 | 内容 | 完成标准 |
+| --- | --- | --- |
+| M1（已完成） | WXT 骨架、host、流式对话（React 版） | 命令行下 host 能完成一轮流式对话 |
+| M1.5 | 迁移到 Svelte + Tailwind，套用旧 token；在 Chrome 中验证连接 | 侧边栏显示 `ready`，能收发消息 |
+| M2 | 进程内浏览器工具（`get_page`、`screenshot`）、权限确认通路 | Agent 能读取当前页并回答；未预批准的工具会弹确认卡片 |
+| M3 | 元素选取、模型选择、点击与输入工具、"本会话允许" | 选元素提问；有副作用操作需确认 |
+| M4 | Skill 与 MCP 配置页、会话列表与恢复 | 不改文件即可添加 MCP 并被 Agent 使用 |
+| M5 | 诊断、国际化、安装器、打包 | 干净的 Windows 机器上可安装使用 |
+
+## 9. 成功标准
+
+- 新用户在 5 分钟内完成安装，并得到第一条回复。
+- 选取元素后提问的路径不超过 3 次点击。
+- 没有一次未经确认的有副作用操作。
+- 代码总量保持在小规模，不含 Agent loop 与 provider 层。
+
+## 10. 风险与待确认
+
+| # | 问题 | 处理 |
+| --- | --- | --- |
+| R1 | 用 Claude 订阅登录驱动第三方产品，是否符合 Anthropic 条款 | **已核实（2026-12-16，官方原文见下）**：官方未明文允许也未明文禁止"个人本机使用"，属灰色地带。保留订阅登录，**严格限定个人本机使用**，不分发给他人、不代他人登录；若收到限制或被改计 usage credits，退回自备 API key（SDK 读取 `ANTHROPIC_API_KEY` 即可，无需改架构） |
+| R2 | Agent SDK 是否能提供模型列表、能否按会话切换模型 | **已核实（2026-12-16 spike，见下）**：可以列出，也可以按请求切换；强度档位同样可选 |
+| R3 | 修改 Claude 配置文件的格式与位置可能随版本变化 | 写入前校验；失败时提示手动编辑；优先用官方命令（如 `claude mcp add`） |
+| R4 | Windows 上 `claude.exe` 首次启动偶发 `spawn EBUSY` | 已在 host 加重试；原因是推测（杀毒扫描），需在更多机器上观察 |
+| R5 | Native Messaging 在企业管理的 Chrome 上可能被策略限制 | 在安装文档里说明，并提供检测提示 |
+| R6 | 旧代码许可证与第三方声明 | 复用前核对（见 §6.5） |
+| R7 | 网页诱导 Agent 执行危险操作 | 默认确认、最小工具集、界面标注不可信内容；M3 做针对性的安全测试 |
+| R8 | 每次发送都会启动新的 `claude` 进程，首字延迟偏高 | 2026-12-16 实测（haiku、`tools: []`、极短提示）：每次新建 `query()` 首字约 3.0 秒；长驻流式 `query()` 约 0.9–2 秒。节省约 1–2 秒/条，不到 R8 原先估计的量级，见文末 spike 记录。是否改为长驻待定 |
+
+## 11. 已决定事项
+
+| # | 问题 | 决定（2026-12-16） |
+| --- | --- | --- |
+| 1 | 技术栈 | 确认 **Svelte 5 + Tailwind 4** 取代骨架里的 React |
+| 2 | 认证方式（R1） | **订阅登录驱动**；合规核实仍是 M2 前的前置项 |
+| 3 | 上架 Chrome Web Store | **否**；名称、隐私声明按个人使用处理，不做审核准备 |
+| 4 | 删除会话时是否删除 Claude 侧记录 | **否**，只删扩展侧记录 |
+
+## 附：R1 条款核实记录（2026-12-16）
+
+来源：[Claude Code 法律与合规](https://code.claude.com/docs/en/legal-and-compliance)、
+[登录 Claude 账号（帮助中心）](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)。
+页面均无绝对更新日期，帮助中心页显示"Updated over a week ago"。
+
+- 对我们**不利或需注意**：
+  - "Developers building products or services that interact with Claude's capabilities, including those using the Agent SDK, should use API key authentication through Claude Console or a supported cloud provider."
+  - "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users."
+  - "developers may not collect, store, or intermediate Claude.ai credentials or session tokens"
+  - 帮助中心：试图让第三方流量占用订阅额度、或向 Anthropic 隐瞒身份的工具"is prohibited and such use may be enforced against"；Anthropic 也保留把第三方工具用量改计 usage credits 的权利。
+  - "Anthropic reserves the right to take measures to enforce these restrictions and may do so without prior notice."
+- 对我们**有利**：
+  - "Advertised usage limits for Pro, Max, and Ultra plans assume ordinary, individual usage of Claude Code and the Agent SDK."（官方把个人使用 Agent SDK 列入额度的前提）
+  - 我们**不**读取、不保存、不转发登录凭证（`claude.exe` 自己读 `~/.claude`）；运行的是 SDK 自带的未修改 `claude.exe`，身份没有伪装；不代他人登录。
+- **官方两页都没有回答**：仅供个人使用、不分发的本地工具是否允许；Chrome 扩展与 native host 这种形态。
+- 未能在官方页面确认、仅见于二手博客的说法（不作为依据）：2026-06 帮助中心称 Agent SDK、`claude -p` 与第三方应用用量"仍计入订阅额度"。
+- 组织账号（Team / Enterprise）可能由管理员关闭订阅登录，SDK 会报 `oauth_org_not_allowed`，本地无法绕过。
+- 对里程碑的影响：M5 的"安装器"只用于用户**自己的机器**；不公开发布、不上架（与 §1 非目标一致）。
+
+## 附：模型选择 spike 记录（2026-12-16）
+
+环境：`@anthropic-ai/claude-agent-sdk` 0.3.348（内置 Claude Code 2.1.348）。
+
+| 问题 | 结论 | 依据 |
+| --- | --- | --- |
+| 能否列出可用模型 | 能。`Query.supportedModels()` 返回 14 项，含别名（`opus`、`sonnet`、`fable`、`haiku`）、完整 ID、显示名、说明、`supportsEffort` 与 `supportedEffortLevels` | 实测，耗时约 1.5 秒；需要先创建 `Query`（会拉起 `claude` 进程），列表在 host 启动时取一次并缓存 |
+| 能否按请求指定模型 | 能。`options.model` 生效 | 传 `haiku` 后初始化消息与 `modelUsage` 均为 `claude-haiku-5-5` |
+| 换模型后能否续接会话 | 能。`resume` 同一会话换模型，会话 ID 不变，上下文保留 | Haiku 记住词语后换 Sonnet 续接，正确答出 |
+| 强度（effort） | `options.effort` 可传入且不报错；**是否真的改变了行为未验证** | 仅验证了参数被接受 |
+| 默认模型 | 不传 `model` 时沿用本地 `~/.claude/settings.json` 的 `model`，与列表里 `default` 行的解析结果**不一致**（实测前者 Sonnet 5.5，后者 Opus 5.5） | 实测 |
+| 流式输入模式 | `setModel()` 只在流式输入模式可用；我们每次发送新建 `query()`，不需要它 | SDK 类型注释 |
+
+对界面的含义：
+- 第一项固定为"跟随本地 Claude Code 设置"，即不传 `model`，并显示初始化消息里的实际模型名，不使用列表里的 `default` 行。
+- 选择按会话保存，随每次 `prompt` 携带 `model` 与 `effort`，不需要 `set_model` 消息。协议改为新增 `list_models`（扩展→host）与 `models`（host→扩展）。
+- 不支持强度的模型（如 Haiku 4.5）隐藏强度选择；各模型的可选档位不同（如 Opus 4.6 没有 `xhigh`），按 `supportedEffortLevels` 显示。
+
+## 附：首字延迟 spike 记录（2026-12-16）
+
+条件：`claude.exe` 2.1.348，haiku，effort low，`tools: []`，提示"回复 OK"，加载完整用户配置。
+
+| 方案 | 首字 | 完成 |
+| --- | --- | --- |
+| A. 现状：每条消息新建 `query()`（6 次） | 约 3.0 秒 | 约 3.2 秒 |
+| B. `startup()` 预热后再 `query()` | 约 2.0 秒 | 约 2.2 秒 |
+| C. 长驻流式 `query()`，第 3–8 条 | 约 0.8–1.0 秒 | 约 1.0–1.3 秒 |
+| E. 面板连接时建立空闲长驻 `query()`（预热约 1.4 秒，同时取到模型列表），停 4 秒后发首条 | 约 1.7 秒 | 约 1.9 秒 |
+
+补充：
+- 加载用户配置使初始化多约 0.7 秒（约 1.9 秒 vs `settingSources: []` 的 1.15 秒）。
+- 长驻模式下 `setModel('sonnet')` 生效（`modelUsage` 同时含两个模型），但切换后的首字约 3.5 秒；`applyFlagSettings({effortLevel})` 被接受（实际效果仍未验证）。
+- `interrupt()` 可用：返回 `error_during_execution`，同一进程可继续发下一条（本次下一条首字约 2.3 秒）。
+- 单次测量波动较大（有一次约 2.3 秒的离群值），上表为中位数量级，不是承诺值。
+
+结论：长驻能省约 1–2 秒/条，并顺带得到 `setModel`、`interrupt`，但需要把工具回调改成引用"当前运行"状态、新会话/恢复旧会话要重启进程、进程随 native messaging 端口退出。收益有限，是否重构由用户决定。

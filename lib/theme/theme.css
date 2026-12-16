@@ -1,0 +1,62 @@
+/* Tailwind 4 on top of the product tokens (copied from zuri-agent, Apache-2.0). */
+@layer theme, base, components, utilities;
+@import "./tokens.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "./base.css" layer(base);
+@import "tailwindcss/theme.css" layer(theme);
+@import "tw-animate-css";
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../../entrypoints";
+@source "../components";
+@source "../../node_modules/svelte-streamdown/**/*";
+
+/* Inline aliases keep the token variables authoritative at the element.
+   Names follow the shadcn semantic scheme so shadcn-svelte and svelte-streamdown work unchanged. */
+@theme inline {
+  --color-background: var(--bg-primary);
+  --color-foreground: var(--text-primary);
+  --color-card: var(--bg-secondary);
+  --color-card-foreground: var(--text-primary);
+  --color-popover: var(--popover-surface);
+  --color-popover-foreground: var(--text-primary);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--bg-primary);
+  --color-secondary: var(--bg-tertiary);
+  --color-secondary-foreground: var(--text-secondary);
+  --color-muted: var(--bg-tertiary);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--bg-elevated);
+  --color-accent-foreground: var(--text-primary);
+  --color-destructive: var(--red);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--border-focus);
+  --color-success: var(--green);
+  --color-warning: var(--orange);
+  --color-user-bubble: var(--user-bubble-bg);
+  /* Faint blue wash at the bottom of the chat surface. */
+  --color-glow: color-mix(in srgb, var(--code-accent) 7%, var(--bg-primary));
+  --font-ui: var(--font-sans);
+  --font-code: var(--font-mono);
+  --radius-control: var(--control-radius);
+  --radius-panel: var(--radius-lg);
+}
+
+/* Moving highlight on text that is still working (turn clock, running tool, open reasoning). */
+@utility shimmer {
+  background: linear-gradient(90deg, currentColor 35%, var(--color-foreground) 50%, currentColor 65%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -150% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+  }
+}

@@ -1,0 +1,34 @@
+<script lang="ts">
+  import type { Component } from 'svelte';
+  import * as MessageScroller from '@/lib/components/ui/message-scroller';
+  import type { ChatMessage } from '../host.svelte';
+  import type { Turn } from '../turns';
+  import AssistantMessage from './AssistantMessage.svelte';
+  import Thinking from './Thinking.svelte';
+  import ToolCall from './ToolCall.svelte';
+  import TurnStatus from './TurnStatus.svelte';
+  import UserMessage from './UserMessage.svelte';
+
+  let { turn }: { turn: Turn } = $props();
+
+  // One row component per transcript item kind; each takes the item as its only prop.
+  const rows = { user: UserMessage, assistant: AssistantMessage, thinking: Thinking, tool: ToolCall };
+
+  let expanded = $state(false);
+  // A settled turn keeps only the replies; thinking and tool steps fold under the status line.
+  const shown = $derived(turn.live || expanded ? turn.items : turn.items.filter((m) => m.role === 'assistant'));
+  const lastIndex = $derived(turn.items.length - 1);
+</script>
+
+<MessageScroller.Item scrollAnchor>
+  <UserMessage item={turn.user} />
+</MessageScroller.Item>
+<MessageScroller.Item>
+  <TurnStatus user={turn.user} live={turn.live} {expanded} ontoggle={() => (expanded = !expanded)} />
+</MessageScroller.Item>
+{#each shown as m (m)}
+  {@const Row = rows[m.role as Exclude<ChatMessage['role'], 'user'>] as Component<{ item: ChatMessage; streaming?: boolean }>}
+  <MessageScroller.Item>
+    <Row item={m} streaming={turn.live && m === turn.items[lastIndex]} />
+  </MessageScroller.Item>
+{/each}

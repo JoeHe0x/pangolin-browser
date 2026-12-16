@@ -1,0 +1,41 @@
+/** Native Messaging protocol between the Side Panel and the host. Keep in sync with host/host.mjs. */
+export const HOST_NAME = 'com.pangolin.browser';
+
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+/** One selectable model; `efforts` is empty when the model has no effort levels. */
+export type ModelOption = { value: string; resolved: string; name: string; description: string; efforts: Effort[] };
+
+export type ToolName = 'get_page' | 'screenshot' | 'click' | 'type' | 'select' | 'navigate';
+/** Arguments of the tools that act on the page (`click`, `type`, `select`, `navigate`). */
+export type ToolArgs = { selector?: string; text?: string; value?: string; url?: string };
+export type ToolContent =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string };
+
+/** One restored transcript entry; timing is not kept in Claude's session files. */
+export type HistoryItem =
+  | { role: 'user'; text: string }
+  | { role: 'assistant'; text: string }
+  | { role: 'thinking'; text: string }
+  | { role: 'tool'; name: ToolName; status: 'done' | 'error'; detail?: string };
+
+export type ClientMessage =
+  | { type: 'prompt'; id: string; text: string; sessionId?: string; model?: string; effort?: Effort }
+  | { type: 'list_models' }
+  | { type: 'load_session'; sessionId: string }
+  | { type: 'cancel'; id: string }
+  | { type: 'tool_result'; callId: string; ok: true; content: ToolContent[] }
+  | { type: 'tool_result'; callId: string; ok: false; error: string }
+  | { type: 'permission_reply'; requestId: string; allow: boolean };
+
+export type HostMessage =
+  | { type: 'ready'; version: string }
+  | { type: 'session'; id: string; sessionId: string; model: string }
+  | { type: 'models'; models: ModelOption[]; error?: string }
+  | { type: 'history'; sessionId: string; items: HistoryItem[]; error?: string }
+  | { type: 'delta'; id: string; text: string }
+  | { type: 'thinking'; id: string; text: string }
+  | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
+  | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
+  | { type: 'done'; id: string; text: string }
+  | { type: 'error'; id: string; message: string };

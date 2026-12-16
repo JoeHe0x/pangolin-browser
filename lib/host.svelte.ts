@@ -1,0 +1,369 @@
+import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
+import { describeTarget, runBrowserTool } from './page-tools';
+import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
+import { HOST_NAME, type ClientMessage, type Effort, type HistoryItem, type HostMessage, type ModelOption, type ToolArgs, type ToolName } from './protocol';
+
+export type TurnOutcome = 'done' | 'interrupted' | 'failed';
+/** A user message opens a turn; the turn's clock and verdict live on it. */
+export type UserItem = { role: 'user'; text: string; element?: PickedElement; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
+export type AssistantItem = { role: 'assistant'; text: string };
+/** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
+export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
+export type ToolItem = { role: 'tool'; name: ToolName; status: 'running' | 'done' | 'error'; args?: ToolArgs; detail?: string };
+export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem;
+export type HostStatus = 'connecting' | 'ready' | 'disconnected';
+const PREFERENCE_KEY = 'pangolin.modelPreference';
+
+export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean };
+export type PermissionPrompt = {
+  requestId: string;
+  tool: string;
+  input: Record<string, unknown>;
+  /** For click/type: what the selector points at on the page right now. `null` when it matches nothing. */
+  target?: { tag: string; text: string } | null;
+};
+
+/** Connects the Side Panel directly to the native host (a service worker would be suspended mid-stream). */
+export class HostConnection {
+  status = $state<HostStatus>('connecting');
+  error = $state<string | null>(null);
+  messages = $state<ChatMessage[]>([]);
+  busy = $state(false);
+  permission = $state<PermissionPrompt | null>(null);
+  /** The tab the agent can see: the active tab, until the user stops sharing it. */
+  tab = $state<PageTab | null>(null);
+  sharing = $state(true);
+  /** The element the user clicked on the page; attached to the next prompt. */
+  picked = $state<PickedElement | null>(null);
+  picking = $state(false);
+  models = $state<ModelOption[]>([]);
+  modelsError = $state<string | null>(null);
+  /** `null` follows the local Claude Code setting. */
+  model = $state<string | null>(null);
+  /** `null` uses the model's own default effort. */
+  effort = $state<Effort | null>(null);
+  /** Model id reported by the last run, so "Default" can say what it resolves to. */
+  activeModelId = $state<string | null>(null);
+  /** Past chats of this extension, newest first. */
+  sessions = $state<SessionRecord[]>([]);
+  /** The chat being shown; set once the host reports a session or a restored one has loaded. */
+  currentSessionId = $state<string | null>(null);
+  loadingSession = $state(false);
+
+  #port: chrome.runtime.Port | null = null;
+  #sessionId: string | undefined;
+  #activeId: string | null = null;
+  #cancelled = false;
+  #firstPrompt = '';
+  #workingTabId: number | null = null;
+  #pickTabId: number | null = null;
+  /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
+  #allowedTools = new Set<string>();
+
+  connect(): () => void {
+    void this.#loadPreference();
+    void loadSessionRecords().then((records) => (this.sessions = records));
+    const stopWatching = this.#watchTab();
+    const port = chrome.runtime.connectNative(HOST_NAME);
+    this.#port = port;
+
+    port.onMessage.addListener((msg: HostMessage) => {
+      if (msg.type === 'ready') {
+        this.status = 'ready';
+        port.postMessage({ type: 'list_models' } satisfies ClientMessage);
+        void this.#restoreLatest();
+        return;
+      }
+      if (msg.type === 'history') {
+        this.#applyHistory(msg.sessionId, msg.items, msg.error);
+        return;
+      }
+      if (msg.type === 'models') {
+        this.models = msg.models;
+        this.modelsError = msg.error ?? null;
+        // A saved choice may no longer exist (model retired, different account).
+        if (msg.models.length && this.model && !msg.models.some((m) => m.value === this.model)) this.setModel(null);
+        return;
+      }
+      if (msg.id !== this.#activeId) return; // late event from an obsolete run
+      switch (msg.type) {
+        case 'session':
+          this.#sessionId = msg.sessionId;
+          this.currentSessionId = msg.sessionId;
+          this.#remember(msg.sessionId);
+          this.activeModelId = msg.model;
+          break;
+        case 'delta': {
+          this.#endThinking();
+          const last = this.messages.at(-1);
+          if (last?.role === 'assistant') last.text += msg.text;
+          else this.messages.push({ role: 'assistant', text: msg.text });
+          break;
+        }
+        case 'thinking': {
+          const last = this.messages.at(-1);
+          if (last?.role === 'thinking' && last.endedAt === undefined) last.text += msg.text;
+          else this.messages.push({ role: 'thinking', text: msg.text, startedAt: Date.now() });
+          break;
+        }
+        case 'tool_request':
+          this.#endThinking();
+          void this.#runTool(msg.id, msg.callId, msg.name, msg.args);
+          break;
+        case 'permission_request':
+          void this.#askPermission(msg.requestId, msg.tool, msg.input);
+          break;
+        case 'done':
+          this.#finish(this.#cancelled ? 'interrupted' : 'done');
+          break;
+        case 'error':
+          this.#finish('failed');
+          this.error = msg.message;
+          break;
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      this.status = 'disconnected';
+      this.#finish('failed');
+      this.error = chrome.runtime.lastError?.message ?? 'Host disconnected';
+    });
+
+    return () => {
+      stopWatching();
+      port.disconnect();
+    };
+  }
+
+  /** Follow the active tab; switching tabs shares the new one again. */
+  #watchTab(): () => void {
+    const refresh = async () => {
+      const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+      this.tab = t?.id === undefined ? null : { id: t.id, title: t.title ?? '', url: t.url ?? '', favIconUrl: t.favIconUrl, loading: t.status === 'loading' };
+    };
+    const onActivated = () => {
+      this.sharing = true;
+      this.picked = null; // the element belongs to the page it was picked on
+      void this.cancelPick();
+      void refresh();
+    };
+    const onUpdated = (_id: number, _info: unknown, t: chrome.tabs.Tab) => {
+      if (t.active) void refresh();
+    };
+    chrome.tabs.onActivated.addListener(onActivated);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    void refresh();
+    return () => {
+      chrome.tabs.onActivated.removeListener(onActivated);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+    };
+  }
+
+  async startPick() {
+    if (this.picking || !this.tab) return;
+    const tabId = this.tab.id;
+    this.picking = true;
+    this.#pickTabId = tabId;
+    try {
+      const el = await pickElement(tabId);
+      if (el && this.#pickTabId === tabId) this.picked = el;
+    } catch {
+      // The page navigated or closed while picking; nothing to attach.
+    } finally {
+      if (this.#pickTabId === tabId) {
+        this.picking = false;
+        this.#pickTabId = null;
+      }
+    }
+  }
+
+  async cancelPick() {
+    const tabId = this.#pickTabId;
+    if (tabId === null) return;
+    this.#pickTabId = null;
+    this.picking = false;
+    await cancelPick(tabId);
+  }
+
+  async send(text: string) {
+    if (!this.#port || this.#activeId) return;
+    const id = crypto.randomUUID();
+    this.#cancelled = false;
+    this.#activeId = id; // claim the slot before awaiting so a second send cannot interleave
+    this.error = null;
+    this.busy = true;
+    const element = this.picked ?? undefined;
+    this.picked = null;
+    if (!this.#sessionId) this.#firstPrompt = text;
+    this.messages.push({ role: 'user', text, element, startedAt: Date.now() });
+    // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
+    const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
+    this.#workingTabId = tab?.id ?? null;
+    if (this.#activeId !== id) return; // cancelled or disconnected while looking up the tab
+    const msg: ClientMessage = {
+      type: 'prompt',
+      id,
+      text: element ? `${describePicked(element)}\n\n${text}` : text,
+      sessionId: this.#sessionId,
+      model: this.model ?? undefined,
+      effort: this.effort ?? undefined,
+    };
+    this.#port.postMessage(msg);
+  }
+
+  cancel() {
+    const id = this.#activeId;
+    if (id) this.#cancelled = true;
+    if (id) this.#port?.postMessage({ type: 'cancel', id } satisfies ClientMessage);
+  }
+
+  setModel(value: string | null) {
+    this.model = value;
+    // Effort levels differ per model; drop a level the new model does not offer.
+    const efforts = this.models.find((m) => m.value === value)?.efforts ?? [];
+    if (this.effort && !efforts.includes(this.effort)) this.effort = null;
+    void this.#savePreference();
+  }
+
+  setEffort(value: Effort | null) {
+    this.effort = value;
+    void this.#savePreference();
+  }
+
+  async #loadPreference() {
+    const saved = (await chrome.storage.local.get(PREFERENCE_KEY))[PREFERENCE_KEY] as { model?: string | null; effort?: Effort | null } | undefined;
+    this.model = saved?.model ?? null;
+    this.effort = saved?.effort ?? null;
+  }
+
+  async #savePreference() {
+    await chrome.storage.local.set({ [PREFERENCE_KEY]: { model: this.model, effort: this.effort } });
+  }
+
+  /** Start a fresh conversation: stop any run, drop its late events, forget the Claude session. */
+  newChat() {
+    this.cancel();
+    this.#finish(); // clearing the active id makes the stopped run's remaining events obsolete
+    this.#sessionId = undefined;
+    this.currentSessionId = null;
+    this.loadingSession = false;
+    this.#allowedTools.clear();
+    this.messages = [];
+    this.error = null;
+  }
+
+  answerPermission(allow: boolean, forChat = false) {
+    const prompt = this.permission;
+    if (!prompt) return;
+    this.permission = null;
+    if (allow && forChat) this.#allowedTools.add(prompt.tool);
+    this.#port?.postMessage({ type: 'permission_reply', requestId: prompt.requestId, allow } satisfies ClientMessage);
+  }
+
+  async #askPermission(requestId: string, tool: string, input: Record<string, unknown>) {
+    if (this.#allowedTools.has(tool)) {
+      this.#port?.postMessage({ type: 'permission_reply', requestId, allow: true } satisfies ClientMessage);
+      return;
+    }
+    let target: PermissionPrompt['target'];
+    const selector = input.selector;
+    if (/^mcp__browser__(click|type|select)$/.test(tool) && typeof selector === 'string') {
+      target = await describeTarget(this.#workingTabId, selector).catch(() => null);
+    }
+    this.permission = { requestId, tool, input, target };
+  }
+
+  async #runTool(runId: string, callId: string, name: ToolName, args?: ToolArgs) {
+    this.messages.push({ role: 'tool', name, status: 'running', args });
+    const entry = this.messages.at(-1)!;
+    let reply: ClientMessage;
+    try {
+      const content = await runBrowserTool(name, this.#workingTabId, args);
+      if (entry.role === 'tool') {
+        entry.status = 'done';
+        entry.detail = content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
+      }
+      reply = { type: 'tool_result', callId, ok: true, content };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      if (entry.role === 'tool') {
+        entry.status = 'error';
+        entry.detail = error;
+      }
+      reply = { type: 'tool_result', callId, ok: false, error };
+    }
+    if (this.#activeId === runId) this.#port?.postMessage(reply); // the run may have ended meanwhile
+  }
+
+  /** Record a chat the first time the host reports it, and bump it on later runs. */
+  #remember(sessionId: string) {
+    const existing = this.sessions.find((r) => r.id === sessionId);
+    if (existing) existing.updatedAt = Date.now();
+    else this.sessions.unshift({ id: sessionId, title: titleFrom(this.#firstPrompt), updatedAt: Date.now() });
+    this.sessions.sort((a, b) => b.updatedAt - a.updatedAt);
+    void saveSessionRecords(this.sessions);
+  }
+
+  /** On first connect, pick up where the last chat left off. */
+  async #restoreLatest() {
+    this.sessions = await loadSessionRecords();
+    const latest = this.sessions[0];
+    if (latest && this.messages.length === 0 && !this.#sessionId) this.openSession(latest.id);
+  }
+
+  openSession(sessionId: string) {
+    if (sessionId === this.#sessionId && !this.loadingSession) return;
+    this.newChat(); // stops any run and drops its late events
+    this.#sessionId = sessionId;
+    this.currentSessionId = sessionId;
+    this.loadingSession = true;
+    this.#port?.postMessage({ type: 'load_session', sessionId } satisfies ClientMessage);
+  }
+
+  #applyHistory(sessionId: string, items: HistoryItem[], error?: string) {
+    if (sessionId !== this.#sessionId || !this.loadingSession) return; // switched away meanwhile
+    this.loadingSession = false;
+    if (error) {
+      this.error = `Could not load the chat: ${error}`;
+      return;
+    }
+    this.messages = items.map((item): ChatMessage =>
+      item.role === 'user'
+        ? { role: 'user', text: item.text, outcome: 'done' }
+        : item.role === 'thinking'
+          ? { role: 'thinking', text: item.text, startedAt: 0, endedAt: 0 }
+          : item,
+    );
+  }
+
+  renameSession(sessionId: string, title: string) {
+    const record = this.sessions.find((r) => r.id === sessionId);
+    if (!record || !title.trim()) return;
+    record.title = title.trim();
+    void saveSessionRecords(this.sessions);
+  }
+
+  /** Removes only the extension's record; Claude's own session file stays. */
+  deleteSession(sessionId: string) {
+    this.sessions = this.sessions.filter((r) => r.id !== sessionId);
+    void saveSessionRecords(this.sessions);
+    if (sessionId === this.currentSessionId) this.newChat();
+  }
+
+  #endThinking() {
+    const last = this.messages.at(-1);
+    if (last?.role === 'thinking' && last.endedAt === undefined) last.endedAt = Date.now();
+  }
+
+  #finish(outcome: TurnOutcome = 'done') {
+    this.#endThinking();
+    const turn = this.messages.findLast((m) => m.role === 'user');
+    if (this.#activeId && turn?.role === 'user' && turn.endedAt === undefined) {
+      turn.endedAt = Date.now();
+      turn.outcome = outcome;
+    }
+    this.#activeId = null;
+    this.busy = false;
+    this.permission = null;
+  }
+}
