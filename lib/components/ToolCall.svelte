@@ -3,6 +3,7 @@
   import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Trace from '@/lib/components/ui/trace';
   import type { ToolItem } from '../host.svelte';
+  import { PAGE_TOOL_ICONS } from '../tool-display';
   import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: ToolItem } = $props();
@@ -26,7 +27,7 @@
     status={lineStatus}
     class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring hover:bg-accent"
   >
-    <TraceMarker {status} />
+    <TraceMarker {status} icon={PAGE_TOOL_ICONS[name]} />
     <Trace.Title class="text-primary">{t(meta[name])}</Trace.Title>
     {#if target}<Trace.Description class="max-w-40 truncate">{target}</Trace.Description>{/if}
   </Trace.Line>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
-  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import ModelIcon from './ModelIcon.svelte';
+  import { shortModelName } from '../model-brand';
   import { buttonVariants } from '@/lib/components/ui/button/button.svelte';
   import { cn } from '@/lib/utils.js';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
@@ -28,9 +29,10 @@
   const effortNames: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }; // translated where shown
 
   const active = $derived(models.find((m) => m.resolved === activeModelId));
-  /** The model whose effort levels apply: the chosen one, or what "Default" resolved to on the last run. */
-  const effective = $derived(model ? models.find((m) => m.value === model) : active);
-  const label = $derived(model ? (effective?.name ?? model) : (active?.name ?? t('Default')));
+  const followed = $derived(active ?? models.find((m) => m.value === 'default'));
+  /** The model whose effort levels apply: the chosen one, or what "Default" resolved to (last run, else the SDK default entry). */
+  const effective = $derived(model ? models.find((m) => m.value === model) : (active ?? models.find((m) => m.value === 'default')));
+  const label = $derived(effective ? shortModelName(effective) : (model ?? t('Default')));
 </script>
 
 <DropdownMenu.Root>
@@ -38,7 +40,7 @@
     class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-xs text-muted-foreground')}
     aria-label={t('Model')}
   >
-    <Sparkles class="size-3.5 text-ai" />
+    <ModelIcon ids={[effective?.resolved, effective?.name, model]} class="size-3.5" />
     <span class="truncate">{label}</span>
   </DropdownMenu.Trigger>
 
@@ -49,15 +51,18 @@
 
     <DropdownMenu.RadioGroup value={model ?? FOLLOW} onValueChange={(v) => onmodel(v === FOLLOW ? null : v)}>
       <DropdownMenu.RadioItem value={FOLLOW} class="py-1.5">
+        <ModelIcon ids={[followed?.resolved, followed?.name]} />
         <span class="min-w-0 flex-1">
           <span class="block">{t('Default')}</span>
           <span class="block truncate text-muted-foreground">
-            {active ? t('Follows Claude Code: {name}', { name: active.name }) : t('Follows your Claude Code setting')}
+            {followed ? t('Follows Claude Code: {name}', { name: shortModelName(followed) }) : t('Follows your Claude Code setting')}
           </span>
         </span>
       </DropdownMenu.RadioItem>
-      {#each models as m (m.value)}
+      <!-- The SDK's own "default" entry is the Default row above. -->
+      {#each models.filter((m) => m.value !== 'default') as m (m.value)}
         <DropdownMenu.RadioItem value={m.value} class="py-1.5">
+          <ModelIcon ids={[m.resolved, m.name, m.value]} />
           <span class="min-w-0 flex-1">
             <span class="block">{m.name}</span>
             <span class="block truncate text-muted-foreground">{m.description}</span>

@@ -16,6 +16,7 @@
     "host:uninstall": "node host/install.mjs --uninstall"
   },
   "devDependencies": {
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@lucide/svelte": "^1.93.0",
     "@mozilla/readability": "^0.6.0",
     "@shadcn-svelte/primitives": "^0.0.1",

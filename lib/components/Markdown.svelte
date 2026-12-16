@@ -4,6 +4,8 @@
 </script>
 
 <script lang="ts">
+  import { markdownTheme } from '../markdown-theme';
+
   let { content, class: className }: { content: string; class?: string } = $props();
 </script>
 
@@ -15,6 +17,7 @@
     {content}
     class={className}
     baseTheme="shadcn"
+    theme={markdownTheme}
     allowedImagePrefixes={[]}
     allowedLinkPrefixes={['https://', 'http://']}
   />

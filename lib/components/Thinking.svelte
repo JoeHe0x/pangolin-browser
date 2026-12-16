@@ -4,6 +4,7 @@
   import type { ThinkingItem } from '../host.svelte';
   import { spanLabel } from '../turns';
   import Markdown from './Markdown.svelte';
+  import { THINKING_ICON } from '../tool-display';
   import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: ThinkingItem } = $props();
@@ -23,7 +24,7 @@
         status={running ? 'running' : undefined}
         class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring hover:bg-accent"
       >
-        <TraceMarker status={running ? 'running' : 'done'} />
+        <TraceMarker status={running ? 'running' : 'done'} icon={THINKING_ICON} />
         <Trace.Title class="text-primary">{title}</Trace.Title>
       </Trace.Line>
     </Trace.CollapsibleTrigger>

@@ -3,6 +3,7 @@
   import * as Trace from '@/lib/components/ui/trace';
   import { t } from '../i18n.svelte';
   import type { McpItem } from '../host.svelte';
+  import { inputSummary, mcpToolIcon } from '../tool-display';
   import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: McpItem } = $props();
@@ -12,6 +13,7 @@
     const m = /^mcp__(.+?)__(.+)$/.exec(item.name);
     return m ? { server: m[1]!, tool: m[2]! } : { server: null, tool: item.name };
   });
+  const summary = $derived(inputSummary(item.input));
   const lineStatus = $derived(item.status === 'done' ? undefined : item.status);
   const hasDetail = $derived(Boolean(item.input && item.input !== '{}') || Boolean(item.detail));
 </script>
@@ -21,9 +23,9 @@
     status={lineStatus}
     class="min-h-7.5 w-fit gap-1.5 rounded-sm border border-border bg-card/30 px-2 py-1 font-code text-xs text-secondary transition-colors hover:border-ring"
   >
-    <TraceMarker status={item.status} />
+    <TraceMarker status={item.status} icon={mcpToolIcon(item.name)} />
     <Trace.Title class="text-primary">{source.tool}</Trace.Title>
-    {#if source.server}<Trace.Description class="max-w-40 truncate">{source.server}</Trace.Description>{/if}
+    {#if source.server}<Trace.Description class="max-w-40 truncate">{source.server}</Trace.Description>{:else if summary}<Trace.Description class="max-w-40 truncate">{summary}</Trace.Description>{/if}
   </Trace.Line>
 {/snippet}
 

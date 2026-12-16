@@ -14,6 +14,7 @@
 @custom-variant data-unchecked (&[data-state="unchecked"]);
 @source "../../entrypoints";
 @source "../components";
+@source "../markdown-theme.ts";
 @source "../../node_modules/svelte-streamdown/**/*";
 
 /* Inline aliases keep the token variables authoritative at the element.

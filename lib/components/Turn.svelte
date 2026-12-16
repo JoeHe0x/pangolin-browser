@@ -29,7 +29,8 @@
 </MessageScroller.Item>
 {#each shown as m (m)}
   {@const Row = rows[m.role as Exclude<ChatMessage['role'], 'user'>] as Component<{ item: ChatMessage; streaming?: boolean }>}
-  <MessageScroller.Item class="message-in">
+  <!-- Tool and thinking rows sit closer together than replies. -->
+  <MessageScroller.Item class={m.role === 'assistant' ? 'message-in' : 'message-in -my-1'}>
     <Row item={m} streaming={turn.live && m === turn.items[lastIndex]} />
   </MessageScroller.Item>
 {/each}
