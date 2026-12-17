@@ -54,7 +54,7 @@
   --color-destructive: var(--red);
   --color-border: var(--border);
   --color-subtle: var(--accent-subtle);
-  --color-input: var(--border);
+  --color-input: color-mix(in srgb, var(--border-focus) 55%, var(--border));
   --color-ring: var(--border-focus);
   --color-success: var(--green);
   --color-warning: var(--orange);
