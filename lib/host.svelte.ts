@@ -1,13 +1,13 @@
 import { t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, type Attachment } from './attachments';
-import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElement, type PickedElement } from './element-picker';
+import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElements, type PickedElement } from './element-picker';
 import { describeTarget, isErrorPageTab, isReadableUrl, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
-export type UserItem = { role: 'user'; text: string; element?: PickedElement; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; attachments?: Attachment[]; /** Attachment blocks of a restored prompt. */ extras?: number; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
+export type UserItem = { role: 'user'; text: string; elements?: PickedElement[]; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; attachments?: Attachment[]; /** Attachment blocks of a restored prompt. */ extras?: number; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
 export type AssistantItem = { role: 'assistant'; text: string };
 /** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
 export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
@@ -18,7 +18,7 @@ export type McpItem = { role: 'mcp'; callId?: string; name: string; status: 'run
 /** The user's answer to a permission request, kept in the transcript as a one-line record. */
 export type DecisionItem = { role: 'decision'; tool: string; allow: boolean; forChat: boolean };
 export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | McpItem | DecisionItem;
-export type QueuedMessage = { text: string; element?: PickedElement; attachments: Attachment[] };
+export type QueuedMessage = { text: string; elements?: PickedElement[]; attachments: Attachment[] };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 const PROJECT_KEY = 'pangolin.project';
@@ -43,8 +43,8 @@ export class HostConnection {
   /** The tab the agent can see: the active tab, until the user stops sharing it. */
   tab = $state<PageTab | null>(null);
   sharing = $state(true);
-  /** The element the user clicked on the page; attached to the next prompt. */
-  picked = $state<PickedElement | null>(null);
+  /** The elements the user clicked on the page, in order; attached to the next prompt. */
+  picked = $state<PickedElement[]>([]);
   picking = $state(false);
   models = $state<ModelOption[]>([]);
   commands = $state<CommandInfo[]>([]);
@@ -81,7 +81,7 @@ export class HostConnection {
   #cancelled = false;
   #firstPrompt = '';
   #lastUuid: string | undefined;
-  #pendingEdit: { text: string; element?: PickedElement; attachments?: Attachment[]; index: number; parentUuid: string } | null = null;
+  #pendingEdit: { text: string; elements?: PickedElement[]; attachments?: Attachment[]; index: number; parentUuid: string } | null = null;
   #workingTabId: number | null = null;
   #pickTabId: number | null = null;
   /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
@@ -247,7 +247,7 @@ export class HostConnection {
     };
     const onActivated = () => {
       this.sharing = true;
-      this.picked = null; // the element belongs to the page it was picked on
+      this.picked = []; // the element belongs to the page it was picked on
       void this.cancelPick();
       void refresh();
     };
@@ -269,8 +269,8 @@ export class HostConnection {
     this.picking = true;
     this.#pickTabId = tabId;
     try {
-      const el = await pickElement(tabId);
-      if (el && this.#pickTabId === tabId) this.picked = el;
+      const els = await pickElements(tabId);
+      if (els.length && this.#pickTabId === tabId) this.picked = els;
     } catch {
       // The page navigated or closed while picking; nothing to attach.
     } finally {
@@ -297,10 +297,10 @@ export class HostConnection {
 
   /** Send now, or queue behind the run in progress. */
   send(text: string, attachments: Attachment[] = []) {
-    const element = this.picked ?? undefined;
-    this.picked = null;
-    if (this.#activeId) this.queue.push({ text, element, attachments });
-    else void this.#dispatch(text, element, attachments);
+    const elements = this.picked.length ? this.picked : undefined;
+    this.picked = [];
+    if (this.#activeId) this.queue.push({ text, elements, attachments });
+    else void this.#dispatch(text, elements, attachments);
   }
 
   removeQueued(index: number) {
@@ -310,12 +310,12 @@ export class HostConnection {
   /** Run the next queued message; failures leave the queue for the user to look at. */
   #sendNext() {
     const next = this.queue.shift();
-    if (next) void this.#dispatch(next.text, next.element, next.attachments);
+    if (next) void this.#dispatch(next.text, next.elements, next.attachments);
   }
 
   /** Send the turn's prompt again as a new turn. */
   retry(user: UserItem) {
-    if (!this.#activeId) void this.#dispatch(user.text, user.element, user.attachments);
+    if (!this.#activeId) void this.#dispatch(user.text, user.elements, user.attachments);
   }
 
   /** Edit an earlier prompt: fork the chat just before it and send the new text from there. */
@@ -325,10 +325,10 @@ export class HostConnection {
     if (index < 0) return;
     if (!user.parentUuid || !this.#sessionId) {
       this.newChat(); // the first turn has nothing before it to keep
-      void this.#dispatch(text, user.element, user.attachments);
+      void this.#dispatch(text, user.elements, user.attachments);
       return;
     }
-    this.#pendingEdit = { text, element: user.element, attachments: user.attachments, index, parentUuid: user.parentUuid };
+    this.#pendingEdit = { text, elements: user.elements, attachments: user.attachments, index, parentUuid: user.parentUuid };
     this.#port?.postMessage({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid, cwd: this.project ?? undefined } satisfies ClientMessage);
   }
 
@@ -347,10 +347,10 @@ export class HostConnection {
     this.#lastUuid = edit.parentUuid;
     this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now(), cwd: source?.cwd });
     void saveSessionRecords(this.sessions);
-    void this.#dispatch(edit.text, edit.element, edit.attachments);
+    void this.#dispatch(edit.text, edit.elements, edit.attachments);
   }
 
-  async #dispatch(text: string, element?: PickedElement, attachments: Attachment[] = []) {
+  async #dispatch(text: string, elements?: PickedElement[], attachments: Attachment[] = []) {
     if (!this.#port || this.#activeId) return;
     const id = crypto.randomUUID();
     this.#cancelled = false;
@@ -358,7 +358,7 @@ export class HostConnection {
     this.error = null;
     this.busy = true;
     if (!this.#sessionId) this.#firstPrompt = text;
-    this.messages.push({ role: 'user', text, element, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt: Date.now() });
+    this.messages.push({ role: 'user', text, elements, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt: Date.now() });
     // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
     const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
     this.#workingTabId = tab?.id ?? null;
@@ -367,7 +367,7 @@ export class HostConnection {
       type: 'prompt',
       id,
       text,
-      context: [...contextBlocks(attachments), ...(element ? [describePicked(element)] : [])],
+      context: [...contextBlocks(attachments), ...(elements ? [describePicked(elements)] : [])],
       images: imageBlocks(attachments),
       sessionId: this.#sessionId,
       model: this.model ?? undefined,

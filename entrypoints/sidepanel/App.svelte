@@ -170,7 +170,7 @@
       picking={host.picking}
       onpick={() => host.startPick()}
       onconfirmpick={() => host.confirmPick()}
-      onclearpicked={() => (host.picked = null)}
+      onclearpicked={(i) => (host.picked = host.picked.filter((_, j) => j !== i))}
       commands={host.commands}
       onsend={send}
       onnew={() => host.newChat()}

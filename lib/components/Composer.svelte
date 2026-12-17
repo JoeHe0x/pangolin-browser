@@ -42,11 +42,11 @@
     disabled: boolean;
     tab: PageTab | null;
     sharing: boolean;
-    picked: PickedElement | null;
+    picked: PickedElement[];
     picking: boolean;
     onpick: () => void;
     onconfirmpick: () => void;
-    onclearpicked: () => void;
+    onclearpicked: (index: number) => void;
     commands: CommandInfo[];
     onsend: (text: string, attachments: Attachment[]) => void;
     onnew: () => void;
@@ -87,7 +87,7 @@
   });
   const canShare = $derived(Boolean(tab && isReadableUrl(tab.url) && !sharing));
   const otherAttachments = $derived(attachments.filter((a) => a.kind !== 'tab'));
-  const hasTop = $derived(Boolean(canShare || sharedTabs.length > 0 || picked || otherAttachments.length > 0 || attachError));
+  const hasTop = $derived(Boolean(canShare || sharedTabs.length > 0 || picked.length > 0 || otherAttachments.length > 0 || attachError));
 
   // --- "/" commands and "@" tab mentions: a menu over the token before the caret ---
   const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: t('Start a new chat'), argumentHint: '' }];
@@ -317,25 +317,25 @@
       }}
       {onshare}
     />
-    {#if picked}
+    {#each picked as el, i (i)}
       <Badge
         variant="outline"
-        class={picked.preview
+        class={el.preview
           ? 'h-auto min-h-12 w-full justify-start gap-2.5 rounded-xl bg-background p-1 pr-1.5 text-sm font-normal'
           : 'h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal'}
-        title={picked.text}
+        title={el.text}
       >
-        {#if picked.preview}
-          <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={picked.preview} alt="" />
+        {#if el.preview}
+          <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={el.preview} alt="" />
         {:else}
           <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
         {/if}
-        <span class="min-w-0 flex-1 truncate"><code class="font-code">{picked.tag}</code> {picked.text || picked.selector}</span>
-        <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={onclearpicked}>
+        <span class="min-w-0 flex-1 truncate"><span class="text-muted-foreground">#{i + 1}</span> <code class="font-code">{el.tag}</code> {el.text || el.selector}</span>
+        <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
           <X />
         </Button>
       </Badge>
-    {/if}
+    {/each}
     {#if otherAttachments.length > 0}
       <div class="flex flex-wrap items-center gap-1.5">
         {#each otherAttachments as a (a.id)}

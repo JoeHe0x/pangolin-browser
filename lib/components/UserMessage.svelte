@@ -36,11 +36,11 @@
 
 <Message.Root align="end">
   <Message.Content class="group/user items-end">
-    {#if item.element}
-      <p class="max-w-full truncate text-xs text-muted-foreground" title={item.element.selector}>
-        <code class="font-code">{item.element.tag}</code> {item.element.text || item.element.selector}
+    {#each item.elements ?? [] as el, i (i)}
+      <p class="max-w-full truncate text-xs text-muted-foreground" title={el.selector}>
+        #{i + 1} <code class="font-code">{el.tag}</code> {el.text || el.selector}
       </p>
-    {/if}
+    {/each}
     {#if item.attachments?.length}
       <div class="flex max-w-full flex-wrap justify-end gap-1.5">
         {#each item.attachments as a (a.id)}
