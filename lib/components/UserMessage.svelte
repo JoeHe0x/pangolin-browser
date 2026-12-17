@@ -15,23 +15,68 @@
 
   let editing = $state(false);
   let draft = $state('');
+  let rewinding = $state(false);
+  let rewindToken = 0;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   function start() {
+    rewindToken++;
+    rewinding = false;
     draft = item.text;
     editing = true;
   }
 
   function save() {
+    if (rewinding) return;
     const text = draft.trim();
     editing = false;
     if (text && text !== item.text) onedit?.(text);
   }
 
+  /** Esc un-types the edit back to the original, letter by letter (DawnUI Inline Edit). */
+  async function cancel() {
+    if (rewinding) return;
+    const original = item.text;
+    if (draft === original) {
+      editing = false;
+      return;
+    }
+    let prefix = 0;
+    while (prefix < draft.length && prefix < original.length && draft[prefix] === original[prefix]) prefix++;
+    const steps = draft.length - prefix + (original.length - prefix);
+    if (steps > 600) {
+      editing = false;
+      return;
+    }
+    const token = ++rewindToken;
+    const delay = steps > 0 ? Math.min(24, 400 / steps) : 0;
+    rewinding = true;
+    while (draft.length > prefix && token === rewindToken) {
+      draft = draft.slice(0, -1);
+      await wait(delay);
+    }
+    while (draft.length < original.length && token === rewindToken) {
+      draft = original.slice(0, draft.length + 1);
+      await wait(delay);
+    }
+    if (token !== rewindToken) return;
+    rewinding = false;
+    draft = original;
+    editing = false;
+  }
+
   function onkeydown(e: KeyboardEvent) {
+    if (rewinding) {
+      if (e.key === 'Enter' || e.key === 'Escape') e.preventDefault();
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       save();
-    } else if (e.key === 'Escape') editing = false;
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      void cancel();
+    }
   }
 </script>
 
@@ -71,10 +116,15 @@
     {/if}
     {#if editing}
       <div class="flex w-full flex-col items-end gap-2">
-        <Textarea class="field-sizing-content max-h-40 min-h-10 w-full" bind:value={draft} {onkeydown} />
+        <Textarea
+          class="field-sizing-content max-h-40 min-h-10 w-full {rewinding ? 'text-muted-foreground' : ''}"
+          bind:value={draft}
+          readonly={rewinding}
+          {onkeydown}
+        />
         <div class="flex gap-2">
-          <Button variant="ghost" size="sm" onclick={() => (editing = false)}>{t('Cancel')}</Button>
-          <Button size="sm" onclick={save}>{t('Resend')}</Button>
+          <Button variant="ghost" size="sm" disabled={rewinding} onclick={() => void cancel()}>{t('Cancel')}</Button>
+          <Button size="sm" disabled={rewinding} onclick={save}>{t('Resend')}</Button>
         </div>
       </div>
     {:else}

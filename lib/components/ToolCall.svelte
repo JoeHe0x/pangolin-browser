@@ -11,7 +11,7 @@
   // What the call targets, so a line reads "Click element · button.buy" rather than just the verb.
   const target = $derived(args?.selector ?? args?.url ?? args?.text ?? args?.query ?? args?.expression);
 
-  const lineStatus = $derived(status === 'done' ? undefined : status);
+  const lineStatus = $derived(status === 'error' ? 'error' : undefined);
 </script>
 
 {#snippet line(spacer = false)}

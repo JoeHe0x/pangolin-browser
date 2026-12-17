@@ -326,6 +326,45 @@
     transform: scale(1.015);
   }
 }
+/* Paper Plane (DawnUI): sending launches a plane off the send button. */
+@utility send-plane {
+  position: absolute;
+  inset: 0;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  pointer-events: none;
+  animation: send-plane 620ms var(--ease-standard) both;
+}
+@keyframes send-plane {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5) rotate(0deg);
+    color: var(--bg-primary);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    color: var(--bg-primary);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-36px, -44px) scale(0.9) rotate(-24deg);
+    color: var(--text-primary);
+  }
+}
+/* Dismiss Chip (DawnUI): a removed item leaves a slot whose line drains before it closes. */
+@utility dismiss-drain {
+  animation: dismiss-drain 4000ms linear forwards;
+}
+@keyframes dismiss-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
 /* Copy Done (DawnUI): an icon or label pair swaps by rolling vertically. */
 @utility roll-swap {
   display: inline-grid;
@@ -809,6 +848,8 @@
   .concertina > *,
   .copy-tip,
   .skeleton::after,
+  .send-plane,
+  .dismiss-drain,
   .warning-icon .warn-tri,
   .warning-icon .warn-ex,
   .field-shake,

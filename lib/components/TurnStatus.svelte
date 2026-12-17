@@ -5,7 +5,6 @@
   import X from '@lucide/svelte/icons/x';
   import type { ChatMessage, UserItem } from '../host.svelte';
   import { formatDuration, spanLabel } from '../turns';
-  import Odometer from './Odometer.svelte';
 
   let { user, items, live, waiting = false, onretry }: { user: UserItem; items: ChatMessage[]; live: boolean; /** A permission request is open. */ waiting?: boolean; onretry?: () => void } = $props();
 
@@ -89,10 +88,10 @@
 
 <!-- The turn's clock, at the turn's end. -->
 <div class="flex items-center gap-1.5 text-xs tabular-nums {failed ? 'text-destructive' : 'text-muted-foreground'}">
-  <span class={live ? 'shimmer' : ''}>
-    {#if live}{phase} · <Odometer value={elapsed} />{:else}{label}{/if}
-  </span>
-  {#if !live}
+  {#if live}
+    <span>{phase} · {elapsed}</span>
+  {:else}
+    <span>{label}</span>
     {#if failed || stopped}<X class="size-3.5" />{:else}<Check class="size-3.5 text-success" />{/if}
   {/if}
 </div>

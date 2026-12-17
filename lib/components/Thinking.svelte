@@ -22,7 +22,6 @@
   <Trace.Collapsible>
     <Trace.CollapsibleTrigger class="-mx-2 w-fit max-w-full flex-row-reverse gap-1.5 rounded-lg! px-2 hover:bg-subtle focus-visible:ring-3! focus-visible:ring-ring! [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]_svg]:size-3.5!">
       <Trace.Line
-        status={running ? 'running' : undefined}
         class="w-fit min-h-7 gap-1.5 py-1 text-meta text-muted-foreground"
       >
         <TraceMarker status={running ? 'running' : 'done'} icon={THINKING_ICON} />

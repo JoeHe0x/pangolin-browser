@@ -5,6 +5,7 @@
   import Square from '@lucide/svelte/icons/square';
   import FileText from '@lucide/svelte/icons/file-text';
   import Paperclip from '@lucide/svelte/icons/paperclip';
+  import Send from '@lucide/svelte/icons/send';
   import Upload from '@lucide/svelte/icons/upload';
   import Check from '@lucide/svelte/icons/check';
   import X from '@lucide/svelte/icons/x';
@@ -78,6 +79,8 @@
   let dropped = $state(false);
   let overDepth = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  let plane = $state(0);
+  let planeTimer: ReturnType<typeof setTimeout> | undefined;
   const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
   const sharedTabs = $derived.by((): SharedTab[] => {
     const rows: SharedTab[] = [];
@@ -232,6 +235,19 @@
     attachments = attachments.filter((x) => x.id !== id);
   }
 
+  /** Launch the paper plane once the message is on its way (DawnUI Paper Plane). */
+  function launchPlane() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    clearTimeout(planeTimer);
+    plane += 1;
+    planeTimer = setTimeout(() => (plane = 0), 640);
+  }
+
+  $effect(() => () => {
+    clearTimeout(planeTimer);
+    clearTimeout(doneTimer);
+  });
+
   function formatSize(bytes: number) {
     if (!Number.isFinite(bytes) || bytes <= 0) return '';
     if (bytes < 1024) return `${bytes} B`;
@@ -318,6 +334,7 @@
       return;
     }
     reset();
+    launchPlane();
     if (text === '/new') return onnew();
     onsend(text, sent);
   }
@@ -488,6 +505,7 @@
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
       <ContextRing usage={contextUsage} />
+    <span class="relative inline-flex">
     {#if busy && !canSend}
       <InputGroup.Button size="icon-sm" variant="default" class="size-7.5 rounded-full p-0" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
         <Square class="size-4 fill-current" />
@@ -506,6 +524,12 @@
         <ArrowUp class="size-4.5 transition-transform duration-300 ease-spring group-active/send:-translate-y-1 group-active/send:scale-110" strokeWidth={1.8} />
       </InputGroup.Button>
     {/if}
+    {#if plane}
+      {#key plane}
+        <Send class="send-plane" strokeWidth={1.8} aria-hidden="true" />
+      {/key}
+    {/if}
+    </span>
     </div>
   </InputGroup.Addon>
 </InputGroup.Root>

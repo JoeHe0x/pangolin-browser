@@ -386,6 +386,10 @@ export class HostConnection {
     this.queue.splice(index, 1);
   }
 
+  restoreQueued(index: number, message: QueuedMessage) {
+    this.queue.splice(Math.min(Math.max(0, index), this.queue.length), 0, message);
+  }
+
   /** Run the next queued message; failures leave the queue for the user to look at. */
   #sendNext() {
     const next = this.queue.shift();

@@ -332,6 +332,8 @@ const zh: Record<string, string> = {
   Saved: '已保存',
   'Unsaved changes': '有未保存的修改',
   'Back to top': '回到顶部',
+  'Message removed': '消息已移除',
+  'Undo': '撤销',
   'Retry in {seconds}s': '请等 {seconds} 秒',
   'Wait {seconds}s': '请等 {seconds} 秒',
   'Name': '名称',

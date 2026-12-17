@@ -41,6 +41,7 @@
   });
   let finding = $state(false);
   let transcript = $state<HTMLElement | null>(null);
+  let viewport = $state<HTMLElement | null>(null);
   let composer = $state<ReturnType<typeof Composer> | null>(null);
   let showConfig = $state(false);
   let fullAccessNotice = $state(false);
@@ -159,7 +160,7 @@
   </header>
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
-      <MessageScroller.Viewport>
+      <MessageScroller.Viewport bind:ref={viewport}>
         <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4">
           {#if host.loadingSession}
             <div class="flex flex-col gap-4 py-2" role="status">
@@ -183,6 +184,7 @@
           {#each turns as turn, i (turn.user)}
             <Turn
               {turn}
+              {viewport}
               waiting={(host.permission !== null || host.question !== null) && i === turns.length - 1}
               onedit={host.busy || host.loadingSession ? undefined : (text) => host.edit(turn.user, text)}
               onretry={host.busy || i !== turns.length - 1 ? undefined : () => host.retry(turn.user)}
@@ -223,7 +225,7 @@
     {#if landing}
       <PageSuggestions tab={host.tab} disabled={!ready} onpick={send} suggest={(tab, avoid) => host.suggest(tab, avoid)} />
     {/if}
-    <QueuedMessages queue={host.queue} onremove={(i) => host.removeQueued(i)} />
+    <QueuedMessages queue={host.queue} onremove={(i) => host.removeQueued(i)} onrestore={(i, message) => host.restoreQueued(i, message)} />
     <Composer
       bind:this={composer}
       busy={host.busy}

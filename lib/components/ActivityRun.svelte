@@ -41,7 +41,7 @@
     >
       <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-300 ease-spring group-hover/run:text-foreground {open ? 'rotate-90' : ''}" />
       {#if Icon}<Icon class="size-3.5 shrink-0 {live ? 'animate-pulse text-warning' : 'text-muted-foreground/80'}" />{/if}
-      <span class="min-w-0 break-words {live ? 'shimmer' : 'text-muted-foreground group-hover/run:text-foreground'}">
+      <span class="min-w-0 break-words text-muted-foreground group-hover/run:text-foreground">
         {summary || t('Working…')}
       </span>
       {#if live}<TypingDots />{/if}
