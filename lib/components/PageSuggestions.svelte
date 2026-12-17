@@ -11,7 +11,7 @@
   let loading = $state(false);
 
   // Ask again only when the page itself changes, not on every title or favicon update.
-  const pageKey = $derived(!disabled && tab && !tab.loading && !tab.error && isReadableUrl(tab.url) ? `${tab.id}\n${tab.url}` : null);
+  const pageKey = $derived(!disabled && tab && !tab.error && isReadableUrl(tab.url) ? `${tab.id}\n${tab.url}` : null);
   let requested = 0;
 
   async function load(avoid: string[] = []) {
