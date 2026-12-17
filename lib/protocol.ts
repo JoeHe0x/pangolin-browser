@@ -69,6 +69,8 @@ export type HistoryItem =
 export type PromptImage = { mimeType: string; data: string };
 /** A slash command the local Claude Code offers (skills, built-ins). */
 export type CommandInfo = { name: string; description: string; argumentHint: string };
+/** Current context-window use reported after a completed run. `percent` may exceed 100 when the window is over limit. */
+export type ContextUsage = { tokens: number; limit: number; percent: number };
 
 export type ConfigScope = 'user' | 'project' | 'local';
 export type SkillScope = 'user' | 'project';
@@ -195,7 +197,7 @@ export type HostMessage =
   | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown>; askRule?: boolean }
   | { type: 'question_request'; id: string; requestId: string; questions: AgentQuestion[] }
-  | { type: 'done'; id: string; text: string; lastUuid?: string }
+  | { type: 'done'; id: string; text: string; lastUuid?: string; contextUsage?: ContextUsage }
   | { type: 'error'; id: string; message: string }
   | { type: 'suggestions'; id: string; items: string[] }
   | { type: 'folder'; id: string; path?: string; cancelled?: boolean; error?: string }

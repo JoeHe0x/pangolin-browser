@@ -182,6 +182,7 @@
       oncancelpick={() => host.cancelPick()}
       onclearpicked={(i) => (host.picked = host.picked.filter((_, j) => j !== i))}
       commands={host.commands}
+      contextUsage={host.contextUsage}
       onsend={send}
       onnew={() => host.newChat()}
       oncancel={() => host.cancel()}

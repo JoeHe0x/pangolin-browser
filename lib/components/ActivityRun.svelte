@@ -3,7 +3,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { ChatMessage } from '../host.svelte';
   import { t } from '../i18n.svelte';
-  import { activityIcons, activitySummary, currentCall, failedCount } from '../tool-display';
+  import { activityIcon, activitySummary, currentCall, failedCount } from '../tool-display';
   import DecisionRow from './DecisionRow.svelte';
   import McpCall from './McpCall.svelte';
   import Thinking from './Thinking.svelte';
@@ -17,7 +17,7 @@
 
   let open = $state(false);
   const summary = $derived(activitySummary(items, live));
-  const icons = $derived(activityIcons(items));
+  const Icon = $derived(activityIcon(items));
   const failed = $derived(failedCount(items));
   const current = $derived(live ? currentCall(items) : undefined);
 </script>
@@ -34,20 +34,20 @@
   <div>
     <button
       type="button"
-      class="step-row group/run flex min-h-6.5 w-full min-w-0 items-baseline gap-1.5 text-left text-xs"
+      class="step-row group/run flex min-h-7 w-fit max-w-full min-w-0 items-center gap-1.5 py-1 text-left text-meta"
       aria-expanded={open}
       onclick={() => (open = !open)}
     >
-      <ChevronRight class="mt-0.5 size-3.5 shrink-0 self-start text-muted-foreground transition-transform {open ? 'rotate-90' : ''}" />
-      {#each icons as Icon, i (i)}<Icon class="mt-0.5 size-3.5 shrink-0 self-start text-muted-foreground" />{/each}
-      <span class="min-w-0 break-words {live ? 'animate-pulse text-foreground' : 'text-muted-foreground group-hover/run:text-foreground'}">
+      <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-hover/run:text-foreground {open ? 'rotate-90' : ''}" />
+      {#if Icon}<Icon class="size-3.5 shrink-0 {live ? 'animate-pulse text-warning' : 'text-muted-foreground/80'}" />{/if}
+      <span class="min-w-0 break-words {live ? 'shimmer' : 'text-muted-foreground group-hover/run:text-foreground'}">
         {summary || t('Working…')}
       </span>
-      {#if failed > 0}<span class="shrink-0 tabular-nums text-destructive">· {t('{n} failed', { n: failed })}</span>{/if}
+      {#if failed > 0}<span class="shrink-0 rounded-full bg-destructive/10 px-1.5 tabular-nums text-destructive">{t('{n} failed', { n: failed })}</span>{/if}
     </button>
-    {#if current}<p class="truncate pl-5 font-code text-xs text-muted-foreground/70">{current}</p>{/if}
+    {#if current}<p class="truncate pl-10 font-code text-meta text-muted-foreground/60">{current}</p>{/if}
     {#if open}
-      <div class="ml-1.5 flex flex-col border-l border-border pl-3">
+      <div class="mt-1 mb-0.5 ml-1.5 flex flex-col gap-0.5 border-l border-border pl-2.5">
         {#each items as m (m)}{@render row(m)}{/each}
       </div>
     {/if}

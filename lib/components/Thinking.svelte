@@ -19,13 +19,13 @@
 
 <Trace.Root>
   <Trace.Collapsible>
-    <Trace.CollapsibleTrigger class="max-w-full">
+    <Trace.CollapsibleTrigger class="-mx-2 w-fit max-w-full flex-row-reverse gap-1.5 rounded-lg! px-2 hover:bg-subtle focus-visible:ring-3! focus-visible:ring-ring! [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]_svg]:size-3.5!">
       <Trace.Line
         status={running ? 'running' : undefined}
-        class="step-row w-fit gap-2 py-1 font-code text-xs text-muted-foreground hover:text-foreground"
+        class="w-fit min-h-7 gap-1.5 py-1 text-meta text-muted-foreground"
       >
         <TraceMarker status={running ? 'running' : 'done'} icon={THINKING_ICON} />
-        <Trace.Title class="text-primary">{title}</Trace.Title>
+        <Trace.Title>{title}</Trace.Title>
       </Trace.Line>
     </Trace.CollapsibleTrigger>
     <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 border-l-0 pr-0 pl-0">

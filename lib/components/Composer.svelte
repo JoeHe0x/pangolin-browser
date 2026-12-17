@@ -10,7 +10,7 @@
   import type { PickedElement } from '../element-picker';
   import { attachFile, attachTab, MAX_ATTACHMENTS, type Attachment } from '../attachments';
   import type { PageTab } from '../host.svelte';
-  import type { CommandInfo } from '../protocol';
+  import type { CommandInfo, ContextUsage } from '../protocol';
   import { isReadableUrl } from '../page-tools';
   import * as AttachmentUI from '@/lib/components/ui/attachment';
   import { Badge } from '@/lib/components/ui/badge';
@@ -18,6 +18,7 @@
   import * as InputGroup from '@/lib/components/ui/input-group';
   import ComposerMenu, { type MenuItem } from './ComposerMenu.svelte';
   import ComposerPlus from './ComposerPlus.svelte';
+  import ContextRing from './ContextRing.svelte';
   import SharedTabs, { type SharedTab } from './SharedTabs.svelte';
 
   let {
@@ -31,6 +32,7 @@
     oncancelpick,
     onclearpicked,
     commands,
+    contextUsage,
     onsend,
     onnew,
     oncancel,
@@ -49,6 +51,7 @@
     oncancelpick: () => void;
     onclearpicked: (index: number) => void;
     commands: CommandInfo[];
+    contextUsage: ContextUsage | null;
     onsend: (text: string, attachments: Attachment[]) => void;
     onnew: () => void;
     oncancel: () => void;
@@ -436,6 +439,7 @@
     </div>
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
+      <ContextRing usage={contextUsage} />
     {#if busy && !canSend}
       <InputGroup.Button size="icon-sm" variant="default" class="size-7.5 rounded-full p-0" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
         <Square class="size-4 fill-current" />

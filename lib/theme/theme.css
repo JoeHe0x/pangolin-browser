@@ -79,6 +79,8 @@
   /* Explicit px type scale for the same reason. */
   --text-xs: 11px;
   --text-xs--line-height: 1.5;
+  --text-meta: 12px;
+  --text-meta--line-height: 1.5;
   --text-sm: 13px;
   --text-sm--line-height: 1.6;
   --text-base: 14px;
@@ -110,7 +112,7 @@
 }
 /* One look for the transcript's step rows (tool calls, thinking, run headers): faint until hovered, inset focus ring. */
 @utility step-row {
-  @apply -mx-1 rounded-md px-1 transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
+  @apply -mx-2 rounded-lg px-2 transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
 }
 /* The one opening move: the wordmark is drawn in column by column, in pixel steps. */
 @utility pixel-in {
@@ -168,6 +170,10 @@
   .pixel-in,
   .popover-in {
     animation: none;
+  }
+  .shimmer {
+    background: none;
+    color: var(--text-muted);
   }
 }
 

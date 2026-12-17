@@ -23,12 +23,13 @@
   const hasDetail = $derived(Boolean(input) || Boolean(item.detail));
 </script>
 
-{#snippet line()}
-  <Trace.Line status={lineStatus} class="step-row w-fit max-w-full gap-2 py-1 text-xs text-muted-foreground hover:text-foreground">
+{#snippet line(spacer = false)}
+  <Trace.Line status={lineStatus} class="w-fit max-w-full min-h-7 gap-1.5 py-1 text-meta text-muted-foreground">
+    {#if spacer}<span class="size-3.5 shrink-0" aria-hidden="true"></span>{/if}
     <TraceMarker status={item.status} icon={mcpToolIcon(item.name)} />
-    {#if label.verb}<Trace.Title class="shrink-0 text-muted-foreground">{label.verb}</Trace.Title>{/if}
+    {#if label.verb}<Trace.Title class="shrink-0">{label.verb}</Trace.Title>{/if}
     {#if label.target}
-      <Trace.Description class="min-w-0 max-w-56 truncate font-code text-foreground">{label.target}</Trace.Description>
+      <Trace.Description class="min-w-0 max-w-56 truncate font-code">{label.target}</Trace.Description>
     {:else if source.server}
       <Trace.Description class="max-w-40 truncate">{source.server}</Trace.Description>
     {/if}
@@ -38,7 +39,7 @@
 <Trace.Root>
   {#if hasDetail}
     <Trace.Collapsible>
-      <Trace.CollapsibleTrigger class="max-w-full">{@render line()}</Trace.CollapsibleTrigger>
+      <Trace.CollapsibleTrigger class="-mx-2 w-fit max-w-full flex-row-reverse gap-1.5 rounded-lg! px-2 hover:bg-subtle focus-visible:ring-3! focus-visible:ring-ring! [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]_svg]:size-3.5!">{@render line()}</Trace.CollapsibleTrigger>
       <Trace.CollapsibleContent class="mt-1 mr-0 mb-1 ml-5 flex flex-col gap-1.5 border-l-0 pr-0 pl-0">
         {#if diff}
           <DiffView lines={diff} />
@@ -52,6 +53,6 @@
       </Trace.CollapsibleContent>
     </Trace.Collapsible>
   {:else}
-    {@render line()}
+    {@render line(true)}
   {/if}
 </Trace.Root>

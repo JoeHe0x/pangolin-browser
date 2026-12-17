@@ -482,10 +482,38 @@ function promptInput(text, context = [], images = []) {
   })();
 }
 
+const CONTEXT_USAGE_TIMEOUT_MS = 1500;
+
+/** Read the live streaming query's context use; best-effort so a completed turn is never held up. */
+async function readContextUsage(stream) {
+  let timer;
+  try {
+    const usage = await Promise.race([
+      stream.getContextUsage({ detail: 'summary' }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Context usage timed out')), CONTEXT_USAGE_TIMEOUT_MS);
+      }),
+    ]);
+    const limit = Math.max(0, Number(usage.maxTokens || usage.rawMaxTokens) || 0);
+    const tokens = Math.max(0, Number(usage.totalTokens) || 0);
+    if (!limit) return undefined;
+    return {
+      tokens,
+      limit,
+      percent: Number.isFinite(usage.percentage) ? Math.max(0, usage.percentage) : (tokens / limit) * 100,
+    };
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runPrompt(req, attempt = 1) {
   const { id, text, context: blocks = [], images, files, sessionId, model, effort, cwd: cwdValue } = req;
   const abort = new AbortController();
   runs.set(id, abort);
+  let releaseInput;
   let full = '';
   const browserCalls = new Set(); // tool_use ids of the browser tools, whose results the panel already has
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
@@ -508,8 +536,18 @@ async function runPrompt(req, attempt = 1) {
     // built-in tools too, and skips permission checks except deny rules. Other modes keep the restricted tool list.
     const fullAccess = permissionModeFor(cwd) === 'bypassPermissions';
     const context = [...blocks, ...(files?.length ? storeFiles(id, files) : [])];
+    const hold = new Promise((resolve) => (releaseInput = resolve));
+    const input = (async function* () {
+      const message = promptInput(text, context, images);
+      if (typeof message === 'string') {
+        yield { type: 'user', message: { role: 'user', content: message }, parent_tool_use_id: null };
+      } else {
+        for await (const item of message) yield item;
+      }
+      await hold; // keep the streaming query alive so getContextUsage can answer after the result
+    })();
     const stream = query({
-      prompt: promptInput(text, context, images),
+      prompt: input,
       options: {
         abortController: abort,
         ...claudeOptions(),
@@ -614,7 +652,8 @@ async function runPrompt(req, attempt = 1) {
           full = m.result;
           send({ type: 'delta', id, text: m.result });
         }
-        send({ type: 'done', id, text: full, lastUuid });
+        const contextUsage = await readContextUsage(stream);
+        send({ type: 'done', id, text: full, lastUuid, ...(contextUsage ? { contextUsage } : {}) });
         return;
       }
     }
@@ -631,6 +670,7 @@ async function runPrompt(req, attempt = 1) {
     else if (abort.signal.aborted) send({ type: 'done', id, text: full, lastUuid });
     else send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
   } finally {
+    releaseInput?.();
     clearTimeout(idleTimer);
     runs.delete(id);
   }

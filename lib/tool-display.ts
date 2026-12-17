@@ -145,14 +145,13 @@ function kindOf(m: ChatMessage): Kind | null {
 
 const KIND_ICONS: Record<Kind, Icon> = { command: Terminal, search: FileSearch, file: FileText, edit: FilePen, page: PanelTop, tool: Plug };
 
-/** Icons of the kinds of step in a run, in the order each kind first appeared. */
-export function activityIcons(items: readonly ChatMessage[]): Icon[] {
-  const kinds = new Set<Kind>();
+/** The icon of the first kind of step in a run; the summary text names the rest. */
+export function activityIcon(items: readonly ChatMessage[]): Icon | undefined {
   for (const m of items) {
     const kind = kindOf(m);
-    if (kind) kinds.add(kind);
+    if (kind) return KIND_ICONS[kind];
   }
-  return [...kinds].map((k) => KIND_ICONS[k]);
+  return undefined;
 }
 
 const COUNT_TEXT: Record<Kind, { done: [string, string]; live: [string, string] }> = {
@@ -172,7 +171,10 @@ export function activitySummary(items: readonly ChatMessage[], live = false): st
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   const tense = live ? 'live' : 'done';
-  const text = [...counts].map(([kind, n]) => t(COUNT_TEXT[kind][tense][n === 1 ? 0 : 1], { n })).join(live ? t(' and ') : t(', '));
+  // Keep each phrase together when a narrow panel wraps the summary at its separators.
+  const text = [...counts]
+    .map(([kind, n]) => t(COUNT_TEXT[kind][tense][n === 1 ? 0 : 1], { n }).replace(/ /g, '\u00a0'))
+    .join(live ? t(' and ') : t(', '));
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

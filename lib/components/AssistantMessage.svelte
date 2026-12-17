@@ -7,7 +7,7 @@
   import type { AssistantItem } from '../host.svelte';
   import Markdown from './Markdown.svelte';
 
-  let { item, copyable = false }: { item: AssistantItem; copyable?: boolean } = $props();
+  let { item, copyable = false, muted = false }: { item: AssistantItem; copyable?: boolean; muted?: boolean } = $props();
 
   let copied = $state(false);
   async function copy() {
@@ -19,7 +19,7 @@
 
 <Message.Root>
   <Message.Content class="group/reply">
-    <Markdown content={item.text} class="text-base" />
+    <Markdown content={item.text} class={muted ? 'text-sm text-muted-foreground' : 'text-base'} />
     {#if copyable}
       <Button
         variant="ghost"

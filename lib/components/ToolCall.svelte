@@ -14,27 +14,28 @@
   const lineStatus = $derived(status === 'done' ? undefined : status);
 </script>
 
-{#snippet line()}
+{#snippet line(spacer = false)}
   <Trace.Line
     status={lineStatus}
-    class="step-row w-fit gap-2 py-1 font-code text-xs text-muted-foreground hover:text-foreground"
+    class="w-fit min-h-7 gap-1.5 py-1 text-meta text-muted-foreground"
   >
+    {#if spacer}<span class="size-3.5 shrink-0" aria-hidden="true"></span>{/if}
     <TraceMarker {status} icon={PAGE_TOOL_ICONS[name]} />
-    <Trace.Title class="text-primary">{t(PAGE_TOOL_LABELS[name])}</Trace.Title>
-    {#if target}<Trace.Description class="max-w-40 truncate">{target}</Trace.Description>{/if}
+    <Trace.Title>{t(PAGE_TOOL_LABELS[name])}</Trace.Title>
+    {#if target}<Trace.Description class="max-w-40 truncate font-code">{target}</Trace.Description>{/if}
   </Trace.Line>
 {/snippet}
 
 <Trace.Root>
   {#if detail}
     <Trace.Collapsible>
-      <Trace.CollapsibleTrigger class="max-w-full">{@render line()}</Trace.CollapsibleTrigger>
+      <Trace.CollapsibleTrigger class="-mx-2 w-fit max-w-full flex-row-reverse gap-1.5 rounded-lg! px-2 hover:bg-subtle focus-visible:ring-3! focus-visible:ring-ring! [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]_svg]:size-3.5!">{@render line()}</Trace.CollapsibleTrigger>
       <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 flex flex-col gap-1.5 border-l-0 pr-0 pl-0">
         <OutputBlock code={detail} />
       </Trace.CollapsibleContent>
     </Trace.Collapsible>
   {:else}
-    {@render line()}
+    {@render line(true)}
   {/if}
 </Trace.Root>
 {#if images?.length}

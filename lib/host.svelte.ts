@@ -4,7 +4,7 @@ import { cancelPick, describePicked, pickElement, type PickedElement } from './e
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type ContextUsage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -66,6 +66,8 @@ export class HostConnection {
   effort = $state<Effort | null>(null);
   /** Model id reported by the last run, so "Default" can say what it resolves to. */
   activeModelId = $state<string | null>(null);
+  /** Context-window use reported by the last completed run of this chat. */
+  contextUsage = $state<ContextUsage | null>(null);
   /** Project folder of the current chat, and of the next new one. `null` is the home folder. */
   project = $state<string | null>(null);
   /** Folders used before, newest first, for quick switching. */
@@ -220,6 +222,7 @@ export class HostConnection {
           break;
         case 'done':
           this.#lastUuid = msg.lastUuid ?? this.#lastUuid;
+          if (msg.contextUsage) this.contextUsage = msg.contextUsage;
           this.#finish(this.#cancelled ? 'interrupted' : 'done');
           this.#sendNext();
           break;
@@ -393,6 +396,7 @@ export class HostConnection {
     this.messages = this.messages.slice(0, edit.index);
     this.#sessionId = sessionId;
     this.currentSessionId = sessionId;
+    this.contextUsage = null;
     this.#lastUuid = edit.parentUuid;
     this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now(), cwd: source?.cwd });
     void saveSessionRecords(this.sessions);
@@ -562,6 +566,7 @@ export class HostConnection {
   }
 
   setModel(value: string | null) {
+    if (this.model !== value) this.contextUsage = null;
     this.model = value;
     // Effort levels differ per model; drop a level the new model does not offer.
     const efforts = this.models.find((m) => m.value === value)?.efforts ?? [];
@@ -635,6 +640,7 @@ export class HostConnection {
     this.#finish(); // clearing the active id makes the stopped run's remaining events obsolete
     this.#sessionId = undefined;
     this.currentSessionId = null;
+    this.contextUsage = null;
     this.loadingSession = false;
     this.#allowedTools.clear();
     this.messages = [];
