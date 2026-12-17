@@ -187,15 +187,17 @@ const zh: Record<string, string> = {
   Dismiss: '忽略',
   // errors
   'The local host is not installed': '没有安装本地 host',
-  'Run npm run host:install in the project folder, then reopen this panel.': '在项目目录运行 npm run host:install，然后重新打开此面板。',
+  'Install it once (macOS: paste this in Terminal; Windows: run install.cmd from the release), then reopen this panel.':
+    '安装一次本地 host（macOS 在终端粘贴下面这行；Windows 运行发布包里的 install.cmd），然后重新打开此面板。',
+  'Copy the install command': '复制安装命令',
   'The host does not trust this extension': 'host 不信任此扩展',
-  'Check that the extension ID matches extension-key.json, then run npm run host:install again.': '检查扩展 ID 是否与 extension-key.json 一致，然后重新运行 npm run host:install。',
+  'Install the host again for this extension, then reopen this panel.': '为当前扩展重新安装本地 host，然后重新打开此面板。',
   'The local host stopped': '本地 host 已停止',
   'Make sure Node.js is on your PATH and Claude Code is signed in, then reopen this panel.': '确认 Node.js 在 PATH 中且 Claude Code 已登录，然后重新打开此面板。',
   // diagnostics and settings
   'Connecting to the local host…': '正在连接本地 host…',
   'Connected.': '已连接。',
-  'Not connected. Run `npm run host:install`, then reload the extension.': '未连接。请运行 `npm run host:install`，然后重新加载扩展。',
+  'Not connected. Install the local host, then reload the extension.': '未连接。请安装本地 host，然后重新加载扩展。',
   'Host status and settings': 'host 状态与设置',
   'Copy diagnostics': '复制诊断信息',
   Theme: '主题',

@@ -1,22 +1,34 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
+  import Check from '@lucide/svelte/icons/check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import Copy from '@lucide/svelte/icons/copy';
   import { Alert, AlertDescription, AlertTitle } from '@/lib/components/ui/alert';
 
   let { message }: { message: string } = $props();
+
+  // Downloads the latest release and runs its installer; the comment in install.sh at the repo root has the details.
+  const INSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash';
+  let copied = $state(false);
+  async function copyInstall() {
+    await navigator.clipboard.writeText(INSTALL_COMMAND);
+    copied = true;
+    setTimeout(() => (copied = false), 1500);
+  }
 
   /** Turn the raw error into a cause and a next step (PRD U8). */
   const hint = $derived.by(() => {
     if (/native messaging host not found/i.test(message)) {
       return {
         title: t('The local host is not installed'),
-        steps: t('Run npm run host:install in the project folder, then reopen this panel.'),
+        steps: t('Install it once (macOS: paste this in Terminal; Windows: run install.cmd from the release), then reopen this panel.'),
+        install: true,
       };
     }
     if (/access to the specified native messaging host is forbidden/i.test(message)) {
       return {
         title: t('The host does not trust this extension'),
-        steps: t('Check that the extension ID matches extension-key.json, then run npm run host:install again.'),
+        steps: t('Install the host again for this extension, then reopen this panel.'),
       };
     }
     if (/host has exited|host disconnected/i.test(message)) {
@@ -35,6 +47,14 @@
     <AlertTitle class="font-medium">{hint.title}</AlertTitle>
     <AlertDescription class="text-muted-foreground">
       <p>{hint.steps}</p>
+      {#if hint.install}
+        <div class="mt-1.5 flex items-start gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1.5">
+          <code class="min-w-0 flex-1 font-mono break-all">{INSTALL_COMMAND}</code>
+          <button type="button" class="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t('Copy the install command')} onclick={copyInstall}>
+            {#if copied}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
+          </button>
+        </div>
+      {/if}
       <p class="break-words">{message}</p>
     </AlertDescription>
   {:else}

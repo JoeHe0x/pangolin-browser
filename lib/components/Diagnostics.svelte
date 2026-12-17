@@ -13,7 +13,7 @@
   const hint = $derived({
     connecting: t('Connecting to the local host…'),
     ready: t('Connected.'),
-    disconnected: t('Not connected. Run `npm run host:install`, then reload the extension.'),
+    disconnected: t('Not connected. Install the local host, then reload the extension.'),
   });
   const themes: [Theme, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
