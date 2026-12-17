@@ -89,18 +89,19 @@ export const PAGE_TOOL_LABELS: Record<ToolName, string> = {
   navigate: 'Open page',
 };
 
-type Kind = 'command' | 'file' | 'edit' | 'page' | 'tool';
+type Kind = 'command' | 'search' | 'file' | 'edit' | 'page' | 'tool';
 
 function kindOf(m: ChatMessage): Kind | null {
   if (m.role === 'tool') return 'page';
   if (m.role !== 'mcp') return null;
   if (m.name === 'Bash') return 'command';
-  if (m.name === 'Read' || m.name === 'Grep' || m.name === 'Glob') return 'file';
+  if (m.name === 'Grep' || m.name === 'Glob') return 'search';
+  if (m.name === 'Read') return 'file';
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(m.name)) return 'edit';
   return 'tool';
 }
 
-const KIND_ICONS: Record<Kind, Icon> = { command: Terminal, file: FileSearch, edit: FilePen, page: PanelTop, tool: Plug };
+const KIND_ICONS: Record<Kind, Icon> = { command: Terminal, search: FileSearch, file: FileText, edit: FilePen, page: PanelTop, tool: Plug };
 
 /** Icons of the kinds of step in a run, in the order each kind first appeared. */
 export function activityIcons(items: readonly ChatMessage[]): Icon[] {
@@ -114,6 +115,7 @@ export function activityIcons(items: readonly ChatMessage[]): Icon[] {
 
 const COUNT_TEXT: Record<Kind, { done: [string, string]; live: [string, string] }> = {
   command: { done: ['ran {n} command', 'ran {n} commands'], live: ['running {n} command', 'running {n} commands'] },
+  search: { done: ['searched {n} time', 'searched {n} times'], live: ['searching {n} time', 'searching {n} times'] },
   file: { done: ['read {n} file', 'read {n} files'], live: ['reading {n} file', 'reading {n} files'] },
   edit: { done: ['edited {n} file', 'edited {n} files'], live: ['editing {n} file', 'editing {n} files'] },
   page: { done: ['{n} page action', '{n} page actions'], live: ['{n} page action', '{n} page actions'] },
@@ -128,7 +130,7 @@ export function activitySummary(items: readonly ChatMessage[], live = false): st
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   const tense = live ? 'live' : 'done';
-  const text = [...counts].map(([kind, n]) => t(COUNT_TEXT[kind][tense][n === 1 ? 0 : 1], { n })).join(t(', '));
+  const text = [...counts].map(([kind, n]) => t(COUNT_TEXT[kind][tense][n === 1 ? 0 : 1], { n })).join(live ? t(' and ') : t(', '));
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
