@@ -44,7 +44,9 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger class="relative flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-label={t('Host status and settings')} title={t('Host status and settings')}>
     <Settings class="size-4.5" strokeWidth={1.8} />
-    <span class="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}"></span>
+    {#if host.status !== 'ready'}
+      <span class="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}"></span>
+    {/if}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="w-72 text-xs">
     <div class="flex items-start gap-2 px-2 py-1.5">
