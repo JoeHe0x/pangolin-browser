@@ -13,7 +13,7 @@ export default defineConfig({
     // captureVisibleTab only accepts '<all_urls>' (or a user-gesture activeTab), not http(s) patterns.
     host_permissions: ['<all_urls>'],
     // Floating mode embeds the side panel page in an iframe on web pages.
-    web_accessible_resources: [{ resources: ['sidepanel.html'], matches: ['<all_urls>'] }],
+    web_accessible_resources: [{ resources: ['sidepanel.html', 'icon/48.png'], matches: ['<all_urls>'] }],
     action: { default_title: 'Open Pangolin' },
   },
 });

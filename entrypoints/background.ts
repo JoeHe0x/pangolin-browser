@@ -9,6 +9,12 @@ export default defineBackground(() => {
     if (UI_MODE_KEY in changes) void applyMode();
   });
 
+  // Open pages keep the previous version's (now disconnected) content script after an install, update or reload; put the current one in.
+  chrome.runtime.onInstalled.addListener(async () => {
+    const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+    await Promise.allSettled(tabs.map((t) => chrome.scripting.executeScript({ target: { tabId: t.id! }, files: ['content-scripts/floating.js'] })));
+  });
+
   chrome.action.onClicked.addListener((tab) => {
     if (tab.id === undefined) return;
     // sidePanel.open() needs the user gesture, which an earlier await would consume: decide by URL, synchronously.

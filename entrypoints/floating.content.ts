@@ -1,43 +1,104 @@
 import { FLOATING_INBOX_KEY, getUiMode, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
 
-/** Floating mode: a bottom-right ask bar (type and press Enter to send) and a logo that expands a chat window hosting the side panel page in an iframe. */
+/**
+ * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
+ * one-line ask bar, and clicking opens a chat window hosting the side panel page in an iframe.
+ */
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   async main() {
+    // After the extension reloads, pages keep the old script's UI with a dead connection: replace it with this one.
+    document.querySelectorAll('[data-pangolin-floating]').forEach((old) => old.remove());
     const host = document.createElement('div');
+    host.dataset.pangolinFloating = '';
     host.style.cssText = 'all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483647;';
     const root = host.attachShadow({ mode: 'closed' });
     root.innerHTML = `
       <style>
         * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-        .bar { display: flex; gap: 12px; align-items: center; }
-        .ask { width: 280px; height: 48px; padding: 0 20px; border: 0; border-radius: 24px; outline: 0; background: #26272b; color: #fff; font-size: 15px; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
-        .ask::placeholder { color: #8b8d94; }
-        .fab { touch-action: none; width: 48px; height: 48px; border: 0; border-radius: 14px; background: #26272b; color: #fff; font-size: 22px; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
-        .win { position: relative; display: none; width: min(var(--w, 400px), calc(100vw - 40px)); height: min(var(--h, 640px), calc(100vh - 40px)); }
-        .grip { position: absolute; top: -6px; left: -6px; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; }
-        .frame { width: 100%; height: 100%; border: 1px solid rgb(0 0 0 / .12); border-radius: 20px; background: #fff; box-shadow: 0 12px 40px rgb(0 0 0 / .25); }
-        .close { position: absolute; top: -10px; right: -10px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: #26272b; color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+        .bar { display: flex; align-items: center; transition: transform .2s; }
+        :host(:not(.shown)) .bar { transform: translateX(var(--hide, 0px)); }
+        .ask { width: 0; height: 48px; padding: 0; margin-right: 0; border: 1px solid var(--line); border-radius: 24px; outline: 0; background: var(--bg); color: var(--fg); font-size: 15px; opacity: 0; transition: width .15s, padding .15s, margin .15s, opacity .15s; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+        .ask::placeholder { color: var(--muted); }
+        :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .2s; } /* wait for the logo to finish sliding out */
+        .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 32px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+        /* The window grows up and to the left from the anchor corner; cap it so it never leaves the viewport. */
+        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - var(--right, 20px) - 12px)); height: min(var(--h, 640px), calc(100vh - var(--bottom, 20px) - 12px)); }
+        :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); }
+        :host(.dark) { --bg: #1b1a17; --fg: #ece6d8; --muted: #9d978a; --line: rgba(236, 230, 216, 0.11); }
+        :host(.open) .win { display: flex; }
         :host(.open) .bar { display: none; }
-        :host(.open) .win { display: block; }
+        .handle { position: relative; display: flex; flex: none; align-items: center; justify-content: center; height: 24px; cursor: grab; touch-action: none; }
+        .handle::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .6; }
+        .tools { position: absolute; right: 6px; display: flex; gap: 2px; }
+        .tool { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+        .tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .tool:hover { background: var(--line); color: var(--fg); }
+        .tool.on { background: var(--fg); color: var(--bg); }
+        .tool.on svg { fill: currentColor; }
+        .frame { flex: 1; min-height: 0; width: 100%; border: 1px solid rgb(0 0 0 / .12); border-radius: 20px; background: #fff; box-shadow: 0 12px 40px rgb(0 0 0 / .25); }
+        .grip { position: absolute; top: 0; left: 0; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; }
       </style>
-      <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin">🦔</button></div>
-      <div class="win"><div class="grip" aria-label="Resize"></div><button class="close" aria-label="Close">×</button></div>`;
+      <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
+      <div class="win">
+        <div class="handle" aria-label="Move"><div class="tools"><button class="tool pin" aria-label="Keep open" title="Keep open"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="grip" aria-label="Resize"></div>
+      </div>`;
     const win = root.querySelector<HTMLElement>('.win')!;
     const ask = root.querySelector<HTMLInputElement>('.ask')!;
+    const fab = root.querySelector<HTMLElement>('.fab')!;
+    const handle = root.querySelector<HTMLElement>('.handle')!;
+    const pin = root.querySelector<HTMLElement>('.pin')!;
     const frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
+    let pinned = false;
 
+    const POS_KEY = 'pangolin.floatingPos';
+    const SIZE_KEY = 'pangolin.floatingSize';
+    const PIN_KEY = 'pangolin.floatingPinned';
+    const PEEK = 18; // px of the logo left visible while tucked away
+
+    // Follow the app's Theme setting (same storage key as lib/appearance.svelte.ts; `system` follows the OS).
+    const APPEARANCE_KEY = 'pangolin.appearance';
+    const osDark = matchMedia('(prefers-color-scheme: dark)');
+    let theme = 'system';
+    const applyTheme = () => host.classList.toggle('dark', theme === 'dark' || (theme === 'system' && osDark.matches));
+    osDark.addEventListener('change', applyTheme);
+    void chrome.storage.local.get(APPEARANCE_KEY).then((r) => {
+      theme = (r[APPEARANCE_KEY] as { theme?: string } | undefined)?.theme ?? 'system';
+      applyTheme();
+    });
+    applyTheme();
+
+    const isOpen = () => host.classList.contains('open');
+    /** Keep the anchor corner inside the viewport; while open, leave room for the window to stay usable. */
+    const place = (right: number, bottom: number) => {
+      const { clientWidth: vw, clientHeight: vh } = document.documentElement;
+      const r = Math.min(Math.max(right, 0), vw - (isOpen() ? 340 : 68));
+      const b = Math.min(Math.max(bottom, 0), vh - (isOpen() ? 320 : 68));
+      host.style.right = `${r}px`;
+      host.style.bottom = `${b}px`;
+      host.style.setProperty('--right', `${r}px`);
+      host.style.setProperty('--bottom', `${b}px`);
+      host.style.setProperty('--hide', `${r + 48 - PEEK}px`);
+    };
+    const here = () => place(parseFloat(host.style.right), parseFloat(host.style.bottom));
+
+    // Coming back from open (or a click elsewhere) tucks the logo away again.
+    const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
     const setOpen = (open: boolean) => {
       host.classList.toggle('open', open);
+      setShown(open);
+      here();
       if (open && !frame) {
         frame = document.createElement('iframe');
         frame.className = 'frame';
         frame.src = `${chrome.runtime.getURL('/sidepanel.html')}#${frameId}`;
         frame.allow = 'clipboard-read; clipboard-write';
-        win.prepend(frame);
+        win.insertBefore(frame, root.querySelector('.grip'));
       }
     };
+
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
     for (const type of ['keydown', 'keyup', 'keypress'] as const) ask.addEventListener(type, (e) => e.stopPropagation());
     ask.addEventListener('keydown', (e) => {
@@ -47,45 +108,50 @@ export default defineContentScript({
       setOpen(true);
       void chrome.storage.local.set({ [FLOATING_INBOX_KEY]: { to: frameId, text, n: Date.now() } satisfies FloatingInbox });
     });
-    // Drag the logo to move the bar (and the window, which opens from the same corner); a plain click still opens it.
-    const fab = root.querySelector<HTMLElement>('.fab')!;
-    const POS_KEY = 'pangolin.floatingPos';
-    const place = (right: number, bottom: number) => {
-      const { clientWidth: vw, clientHeight: vh } = document.documentElement;
-      host.style.right = `${Math.min(Math.max(right, 0), vw - 68)}px`;
-      host.style.bottom = `${Math.min(Math.max(bottom, 0), vh - 68)}px`;
-    };
-    void chrome.storage.local.get(POS_KEY).then((r) => {
-      const pos = r[POS_KEY] as { right: number; bottom: number } | undefined;
-      if (pos) place(pos.right, pos.bottom);
-    });
+
+    // Drag the logo (or the window's top handle) to move the anchor corner; a plain click on the logo still acts as a click.
+    // Read the saved spot before the logo is ever attached, so it doesn't appear at the default and then jump.
+    const savedPos = (await chrome.storage.local.get(POS_KEY))[POS_KEY] as { right: number; bottom: number } | undefined;
+    place(savedPos?.right ?? 20, savedPos?.bottom ?? 20);
     let dragged = false;
-    fab.addEventListener('pointerdown', (e) => {
-      fab.setPointerCapture(e.pointerId);
-      dragged = false;
-      const start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
-      const move = (m: PointerEvent) => {
-        if (!dragged && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 4) return;
-        dragged = true;
-        place(start.right - (m.clientX - start.x), start.bottom - (m.clientY - start.y));
-      };
-      const up = () => {
-        fab.removeEventListener('pointermove', move);
-        fab.removeEventListener('pointerup', up);
-        if (dragged) void chrome.storage.local.set({ [POS_KEY]: { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) } });
-      };
-      fab.addEventListener('pointermove', move);
-      fab.addEventListener('pointerup', up);
+    const draggable = (el: HTMLElement) => {
+      el.addEventListener('pointerdown', (e) => {
+        if ((e.target as HTMLElement).closest('.tool')) return;
+        el.setPointerCapture(e.pointerId);
+        dragged = false;
+        const start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
+        const move = (m: PointerEvent) => {
+          if (!dragged && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 4) return;
+          dragged = true;
+          place(start.right - (m.clientX - start.x), start.bottom - (m.clientY - start.y));
+        };
+        const up = () => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          if (dragged) void chrome.storage.local.set({ [POS_KEY]: { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) } });
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+      });
+    };
+    draggable(fab);
+    draggable(handle);
+    fab.addEventListener('click', () => {
+      if (dragged) return;
+      if (host.classList.contains('shown')) setOpen(true);
+      else setShown(true);
     });
-    fab.addEventListener('click', () => !dragged && setOpen(true));
+
     // Anchored bottom-right, so dragging the top-left corner grows the window up and to the left.
     const grip = root.querySelector<HTMLElement>('.grip')!;
-    const SIZE_KEY = 'pangolin.floatingSize';
     const setSize = (w: number, h: number) => {
       win.style.setProperty('--w', `${Math.max(320, w)}px`);
       win.style.setProperty('--h', `${Math.max(400, h)}px`);
     };
-    void chrome.storage.local.get(SIZE_KEY).then((r) => r[SIZE_KEY] && setSize((r[SIZE_KEY] as { w: number; h: number }).w, (r[SIZE_KEY] as { w: number; h: number }).h));
+    void chrome.storage.local.get(SIZE_KEY).then((r) => {
+      const size = r[SIZE_KEY] as { w: number; h: number } | undefined;
+      if (size) setSize(size.w, size.h);
+    });
     grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       grip.setPointerCapture(e.pointerId);
@@ -103,13 +169,24 @@ export default defineContentScript({
       grip.addEventListener('pointermove', move);
       grip.addEventListener('pointerup', up);
     });
+
+    const setPinned = (value: boolean) => {
+      pinned = value;
+      pin.classList.toggle('on', value);
+    };
+    void chrome.storage.local.get(PIN_KEY).then((r) => setPinned(r[PIN_KEY] === true));
+    pin.addEventListener('click', () => {
+      setPinned(!pinned);
+      void chrome.storage.local.set({ [PIN_KEY]: pinned });
+    });
     root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
-    // Clicking the page outside the window collapses it back to the bar; the chat keeps running in the hidden iframe.
+    // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
-      if (host.classList.contains('open') && !e.composedPath().includes(host)) setOpen(false);
+      if (e.composedPath().includes(host) || (pinned && isOpen())) return;
+      setOpen(false);
     }, true);
     chrome.runtime.onMessage.addListener((msg) => {
-      if (msg?.type === TOGGLE_FLOATING) setOpen(!host.classList.contains('open'));
+      if (msg?.type === TOGGLE_FLOATING) setOpen(!isOpen());
     });
 
     const sync = async () => {
@@ -118,6 +195,11 @@ export default defineContentScript({
     };
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
+      const next = (changes[APPEARANCE_KEY]?.newValue as { theme?: string } | undefined)?.theme;
+      if (next) {
+        theme = next;
+        applyTheme();
+      }
     });
     await sync();
   },
