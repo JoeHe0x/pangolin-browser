@@ -30,7 +30,7 @@ Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Co
 - 不做自有会话存储。会话由 Claude Code 持有，扩展只记录 session id。
 - 不做云端服务和账号体系。
 - 不上架 Chrome Web Store；只以源码或安装器形式分发，仅供个人本机使用。
-- v1 不做 Firefox、Safari；Linux 不在支持范围。macOS 支持源码方式注册 native host（`npm run host:install`），发布安装包仍只做 Windows。
+- v1 不做 Firefox、Safari；Linux 不在支持范围。macOS 与 Windows 都可用发布包安装，也可源码方式注册 native host（`npm run host:install`）。
 
 ## 2. 用户与场景
 
@@ -230,7 +230,8 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
   `uninstall.cmd`（`npm run package` 生成），安装到 `%LOCALAPPDATA%\PangolinBrowser`。
 - **macOS 安装**：`npm run host:install` 写入当前用户的
   `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.pangolin.browser.json`，并生成
-  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）。发布安装包目前只做 Windows。
+  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）。发布包同时含 `install.command` /
+  `uninstall.command`，安装到 `~/Library/Application Support/PangolinBrowser`。
 - 备选：localhost WebSocket 加随机 token，安装更简单，但要自己防范本机其他进程连入。
   v1 不采用。
 

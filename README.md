@@ -70,14 +70,16 @@ once the host connects.
 The extension ID is fixed by the public key in `extension-key.json`, so the host manifest's
 `allowed_origins` matches without extra steps. Remove the registration with `npm run host:uninstall`.
 
-## Install from a release package (Windows)
+## Install from a release package (Windows, macOS)
 
-`npm run package` builds the extension and writes `release/pangolin-browser-<version>-win.zip`. On the
-target machine (Chrome, Node.js 24+, Claude Code signed in), unzip it and double-click `install.cmd`. The
-installer copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser`, runs `npm install --omit=dev` there (the
-Claude Agent SDK is a few hundred MB, so it needs network), and registers the native host. Then load
-`%LOCALAPPDATA%\PangolinBrowser\extension` as an unpacked extension (see `INSTALL.md` in the package).
-`uninstall.cmd` removes the registration and the folder. Set `PANGOLIN_DIR` to install somewhere else.
+`npm run package` builds the extension and writes `release/pangolin-browser-<version>.zip` (run it on macOS
+to get executable `.command` files). On the target machine (Chrome, Node.js 24+, Claude Code signed in),
+unzip it and run `install.cmd` (Windows, double-click) or `bash install.command` (macOS, from Terminal). The
+installer copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser` or `~/Library/Application Support/PangolinBrowser`,
+runs `npm install --omit=dev` there (the Claude Agent SDK is a few hundred MB, so it needs network), and registers
+the native host. Then load the `extension` folder it prints as an unpacked extension (see `INSTALL.md` in the
+package). `uninstall.cmd` / `uninstall.command` removes the registration and the folder. Set `PANGOLIN_DIR` to
+install somewhere else.
 
 ## Layout
 

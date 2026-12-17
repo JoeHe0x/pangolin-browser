@@ -1,7 +1,8 @@
 // Registers (or removes) the native messaging host for Chrome on Windows and macOS.
 //   npm run host:install                 register the host in this folder (development)
 //   npm run host:uninstall               remove the registration
-//   node host/install.mjs --setup        packaged install (Windows): copy to %LOCALAPPDATA%\PangolinBrowser, install
+//   node host/install.mjs --setup        packaged install: copy to %LOCALAPPDATA%\PangolinBrowser (Windows) or
+//                                        ~/Library/Application Support/PangolinBrowser (macOS), install
 //                                        dependencies there, register from there
 //   node host/install.mjs --uninstall --purge   also delete the packaged install folder
 import { execFileSync, execSync } from 'node:child_process';
@@ -86,10 +87,6 @@ function unregister() {
 
 /** Packaged install: a copy in a stable folder, so moving or deleting the download does not break Chrome. */
 function setup() {
-  if (!isWindows) {
-    console.error('The packaged install currently supports Windows only.');
-    process.exit(1);
-  }
   const major = Number(process.versions.node.split('.')[0]);
   if (major < MIN_NODE) {
     console.error(`Node.js ${MIN_NODE} or newer is required (found ${process.versions.node}). Install it from https://nodejs.org and run this again.`);
