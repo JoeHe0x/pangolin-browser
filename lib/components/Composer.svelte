@@ -188,6 +188,13 @@
   }
 
   // --- attachments ---
+  // The notice is advice, not a state: let it go away on its own.
+  $effect(() => {
+    if (!attachError) return;
+    const timer = setTimeout(() => (attachError = null), 8000);
+    return () => clearTimeout(timer);
+  });
+
   async function add(pending: Promise<Attachment>) {
     attachError = null;
     if (attachments.length + pendingAttachments >= MAX_ATTACHMENTS) {

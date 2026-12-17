@@ -1,5 +1,5 @@
 import { t } from './i18n.svelte';
-import { contextBlocks, imageBlocks, type Attachment } from './attachments';
+import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
 import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElements, type PickedElement } from './element-picker';
 import { describeTarget, isErrorPageTab, isReadableUrl, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
@@ -369,6 +369,7 @@ export class HostConnection {
       text,
       context: [...contextBlocks(attachments), ...(elements ? [describePicked(elements)] : [])],
       images: imageBlocks(attachments),
+      files: largeFiles(attachments),
       sessionId: this.#sessionId,
       model: this.model ?? undefined,
       effort: this.effort ?? undefined,

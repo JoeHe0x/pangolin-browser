@@ -105,8 +105,8 @@ export type HostInfo = {
 };
 
 export type ClientMessage =
-  /** `context` blocks (files, pages, the picked element) go ahead of `text`, which is what the user typed. */
-  | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; sessionId?: string; model?: string; effort?: Effort; cwd?: string }
+  /** `context` blocks (files, pages, the picked element) go ahead of `text`, which is what the user typed. `files` are too long for that: the host stores them and the agent reads them with Read/Grep. */
+  | { type: 'prompt'; id: string; text: string; context?: string[]; images?: PromptImage[]; files?: { name: string; text: string }[]; sessionId?: string; model?: string; effort?: Effort; cwd?: string }
   /** `cwd` is the project folder; absent means the home folder. Every message that touches Claude Code state carries it. */
   | { type: 'list_models'; cwd?: string }
   /** Ask the host to open the system folder dialog; the browser cannot return absolute paths. Answered by `folder`. */

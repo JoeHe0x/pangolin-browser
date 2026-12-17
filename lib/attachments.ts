@@ -3,14 +3,16 @@ import { isReadableUrl, runBrowserTool } from './page-tools';
 
 export type Attachment =
   | { id: string; kind: 'image'; name: string; mimeType: string; data: string; preview: string }
-  | { id: string; kind: 'file'; name: string; text: string; size: number }
+  /** `large`: too long to inline, so the host stores it and the agent reads it by path. */
+  | { id: string; kind: 'file'; name: string; text: string; size: number; large?: boolean }
   /** A snapshot of an open tab's readable text, taken when it was mentioned. */
   | { id: string; kind: 'tab'; name: string; url: string; text: string; icon?: string; /** Set when the tab is showing a browser error page; its content was not read. */ error?: boolean };
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 export const MAX_ATTACHMENTS = 6;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_FILE_CHARS = 100_000;
+const MAX_FILE_CHARS = 100_000; // longer files are not inlined into the prompt (context window)
+const MAX_LARGE_BYTES = 50 * 1024 * 1024; // the whole file travels to the host in one message
 
 function toBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -31,8 +33,9 @@ export async function attachFile(file: File): Promise<Attachment> {
   }
   const text = await file.text();
   if (text.includes('\0')) throw new Error(t('{name} is not a text file.', { name: file.name }));
-  if (text.length > MAX_FILE_CHARS) throw new Error(t('{name} is longer than {max}k characters.', { name: file.name, max: MAX_FILE_CHARS / 1000 }));
-  return { id, kind: 'file', name: file.name, text, size: file.size };
+  const large = text.length > MAX_FILE_CHARS;
+  if (large && file.size > MAX_LARGE_BYTES) throw new Error(t('{name} is larger than 50 MB.', { name: file.name }));
+  return { id, kind: 'file', name: file.name, text, size: file.size, large };
 }
 
 export async function attachTab(tab: { id: number; title: string; url: string; favIconUrl?: string }): Promise<Attachment> {
@@ -56,10 +59,15 @@ export async function attachTab(tab: { id: number; title: string; url: string; f
 export function contextBlocks(attachments: Attachment[]): string[] {
   const safe = (value: string) => value.replaceAll('"', "'"); // names and titles come from files and web pages
   return attachments.flatMap((a) => {
-    if (a.kind === 'file') return [`<attached_file name="${safe(a.name)}">\n${a.text}\n</attached_file>`];
+    if (a.kind === 'file' && !a.large) return [`<attached_file name="${safe(a.name)}">\n${a.text}\n</attached_file>`];
     if (a.kind === 'tab') return [`<attached_tab title="${safe(a.name)}" url="${safe(a.url)}">\n${a.text}\n</attached_tab>`];
     return [];
   });
+}
+
+/** Files the host stores on disk (see `large`); it adds their paths to the prompt. */
+export function largeFiles(attachments: Attachment[]) {
+  return attachments.flatMap((a) => (a.kind === 'file' && a.large ? [{ name: a.name, text: a.text }] : []));
 }
 
 export function imageBlocks(attachments: Attachment[]) {

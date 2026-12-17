@@ -121,7 +121,7 @@ const zh: Record<string, string> = {
   'Images cannot be sent with a / command.': '带 / 命令时不能附带图片。',
   '{name} is larger than 5 MB.': '{name} 超过 5 MB。',
   '{name} is not a text file.': '{name} 不是文本文件。',
-  '{name} is longer than {max}k characters.': '{name} 超过 {max} 千字符。',
+  '{name} is larger than 50 MB.': '{name} 超过 50 MB。',
   'That tab cannot be read: only regular http(s) pages are supported.': '无法读取该标签页：只支持普通的 http(s) 页面。',
   'This tab is showing a browser error page. Its content was not read.': '该标签页当前显示的是浏览器错误页，未读取其内容。',
   'This page is showing a browser error page. Reload it to read its content.': '该页面当前显示的是浏览器错误页。刷新后才能读取内容。',
