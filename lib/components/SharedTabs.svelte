@@ -1,11 +1,10 @@
 <script lang="ts" module>
-  export type SharedTab = { id: string; name: string; url: string; icon?: string; loading?: boolean; error?: boolean };
+  export type SharedTab = { id: string; name: string; url: string; icon?: string; error?: boolean };
 </script>
 
 <script lang="ts">
   import { t } from '../i18n.svelte';
   import Globe from '@lucide/svelte/icons/globe';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
@@ -48,10 +47,7 @@
     class="h-8 w-full justify-start gap-2 rounded-full bg-card pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
     title={row.url}
   >
-    {#if row.loading}
-      <LoaderCircle class="size-4 shrink-0 animate-spin text-muted-foreground" />
-      <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
-    {:else if row.error}
+    {#if row.error}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
           type="button"

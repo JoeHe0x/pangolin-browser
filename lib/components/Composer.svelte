@@ -84,7 +84,7 @@
           name = tab.url;
         }
       }
-      rows.push({ id: 'current', name, url: tab.url, icon: tab.favIconUrl, loading: tab.loading, error: tab.error });
+      rows.push({ id: 'current', name, url: tab.url, icon: tab.favIconUrl, error: tab.error });
     }
     for (const a of attachments) {
       if (a.kind === 'tab') rows.push({ id: a.id, name: a.name, url: a.url, icon: a.icon, error: a.error });
