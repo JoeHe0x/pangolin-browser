@@ -2,6 +2,7 @@ import { resolvedLanguage, t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
+import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
@@ -373,6 +374,7 @@ export class HostConnection {
     // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
     const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
     this.#workingTabId = tab?.id ?? null;
+    this.#rememberQuestion(tab?.url, text);
     if (this.#activeId !== id) return; // cancelled or disconnected while looking up the tab
     const msg: ClientMessage = {
       type: 'prompt',
@@ -396,7 +398,8 @@ export class HostConnection {
     const key = `${language}\n${tab.url}`;
     const cached = avoid.length ? undefined : this.#suggestCache.get(key);
     if (cached) return cached;
-    const text = await readExcerpt(tab.id);
+    const site = siteOf(tab.url);
+    const [text, history] = await Promise.all([readExcerpt(tab.id), site ? recallQuestions(site) : []]);
     const id = crypto.randomUUID();
     const items = await new Promise<string[]>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -409,6 +412,7 @@ export class HostConnection {
         id,
         page: { title: tab.title, url: tab.url, text },
         avoid,
+        history,
         language: language === 'zh' ? '简体中文' : 'English',
         model: this.model ?? undefined,
         cwd: this.project ?? undefined,
@@ -419,6 +423,14 @@ export class HostConnection {
       this.#suggestCache.set(key, items);
     }
     return items;
+  }
+
+  /** Keep the question per site, and drop that site's cached suggestions so the next ones reflect it. */
+  #rememberQuestion(url: string | undefined, text: string) {
+    const site = siteOf(url);
+    if (!site) return;
+    void rememberQuestion(site, text);
+    for (const key of this.#suggestCache.keys()) if (siteOf(key.slice(key.indexOf('\n') + 1)) === site) this.#suggestCache.delete(key);
   }
 
   /** Ask the host for the Claude Code skill/MCP configuration. */

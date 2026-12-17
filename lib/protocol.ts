@@ -112,7 +112,7 @@ export type ClientMessage =
   /** Ask the host to open the system folder dialog; the browser cannot return absolute paths. Answered by `folder`. */
   | { type: 'pick_folder'; id: string }
   /** Three prompt ideas for the page, written in `language` (its name, e.g. "English"). `avoid` lists ones already shown. Answered by `suggestions`. */
-  | { type: 'suggest'; id: string; page: { title: string; url: string; text: string }; avoid: string[]; language: string; model?: string; cwd?: string }
+  | { type: 'suggest'; id: string; page: { title: string; url: string; text: string }; avoid: string[]; /** What the user asked before on this site, newest first. */ history: string[]; language: string; model?: string; cwd?: string }
   | { type: 'load_session'; sessionId: string; cwd?: string }
   | { type: 'rename_session'; sessionId: string; title: string; cwd?: string }
   | { type: 'fork_session'; sessionId: string; upToMessageId: string; cwd?: string }
