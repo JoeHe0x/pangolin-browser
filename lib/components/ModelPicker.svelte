@@ -8,10 +8,12 @@
   import { cn } from '@/lib/utils.js';
   import * as Popover from '@/lib/components/ui/popover';
   import { Input } from '@/lib/components/ui/input';
+  import { Skeleton } from '@/lib/components/ui/skeleton';
   import type { Effort, ModelOption } from '../protocol';
 
   let {
     models,
+    loading = false,
     error,
     model,
     effort,
@@ -20,6 +22,7 @@
     oneffort,
   }: {
     models: ModelOption[];
+    loading?: boolean;
     error: string | null;
     model: string | null;
     effort: Effort | null;
@@ -124,27 +127,42 @@
       {/if}
 
       <div class="min-w-0 flex-1 overflow-y-auto p-1.5">
-        {#if !needle}
-          <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(null)}>
-            <span class="min-w-0 flex-1">
-              <span class="block">{t('Default')}</span>
-              <span class="block truncate text-muted-foreground">
-                {followed ? t('Follows Claude Code: {name}', { name: shortModelName(followed) }) : t('Follows your Claude Code setting')}
+        {#if loading}
+          <div class="flex flex-col gap-1" role="status">
+            <span class="sr-only">{t('Loading…')}</span>
+            {#each Array(4) as _, i (i)}
+              <div class="flex items-center gap-2 px-2 py-1.5">
+                <Skeleton class="skeleton size-4 shrink-0 animate-none rounded-full" />
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                  <Skeleton class="skeleton h-3 w-1/2 animate-none" />
+                  <Skeleton class="skeleton h-2.5 w-3/4 animate-none" />
+                </div>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          {#if !needle}
+            <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(null)}>
+              <span class="min-w-0 flex-1">
+                <span class="block">{t('Default')}</span>
+                <span class="block truncate text-muted-foreground">
+                  {followed ? t('Follows Claude Code: {name}', { name: shortModelName(followed) }) : t('Follows your Claude Code setting')}
+                </span>
               </span>
-            </span>
-            {#if !model}<Check class="size-3.5 shrink-0" />{/if}
-          </button>
+              {#if !model}<Check class="size-3.5 shrink-0" />{/if}
+            </button>
+          {/if}
+          {#each visible as m (m.value)}
+            <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(m.value)}>
+              <ModelIcon ids={[m.resolved, m.name, m.value]} />
+              <span class="min-w-0 flex-1">
+                <span class="block">{m.name}</span>
+                <span class="block truncate text-muted-foreground">{m.description}</span>
+              </span>
+              {#if model === m.value}<Check class="size-3.5 shrink-0" />{/if}
+            </button>
+          {/each}
         {/if}
-        {#each visible as m (m.value)}
-          <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(m.value)}>
-            <ModelIcon ids={[m.resolved, m.name, m.value]} />
-            <span class="min-w-0 flex-1">
-              <span class="block">{m.name}</span>
-              <span class="block truncate text-muted-foreground">{m.description}</span>
-            </span>
-            {#if model === m.value}<Check class="size-3.5 shrink-0" />{/if}
-          </button>
-        {/each}
       </div>
     </div>
 

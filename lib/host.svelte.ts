@@ -54,6 +54,7 @@ export class HostConnection {
   picked = $state<PickedElement[]>([]);
   picking = $state(false);
   models = $state<ModelOption[]>([]);
+  modelsLoaded = $state(false);
   commands = $state<CommandInfo[]>([]);
   hostVersion = $state<string | null>(null);
   info = $state<HostInfo | null>(null);
@@ -74,6 +75,7 @@ export class HostConnection {
   recentProjects = $state<string[]>([]);
   /** Past chats of this extension, newest first. */
   sessions = $state<SessionRecord[]>([]);
+  sessionsLoaded = $state(false);
   /** The chat being shown; set once the host reports a session or a restored one has loaded. */
   currentSessionId = $state<string | null>(null);
   loadingSession = $state(false);
@@ -105,7 +107,10 @@ export class HostConnection {
   connect(): () => void {
     void this.#loadPreference();
     this.#projectLoaded = this.#loadProject();
-    void loadSessionRecords().then((records) => (this.sessions = records));
+    void loadSessionRecords().then((records) => {
+      this.sessions = records;
+      this.sessionsLoaded = true;
+    });
     const stopWatching = this.#watchTab();
     const port = chrome.runtime.connectNative(HOST_NAME);
     this.#port = port;
@@ -154,6 +159,7 @@ export class HostConnection {
       if (msg.type === 'models') {
         this.models = msg.models;
         this.modelsError = msg.error ?? null;
+        this.modelsLoaded = true;
         // A saved choice may no longer exist (model retired, different account).
         if (msg.models.length && this.model && !msg.models.some((m) => m.value === this.model)) this.setModel(null);
         return;
@@ -739,6 +745,7 @@ export class HostConnection {
   /** On first connect, pick up where the last chat left off. */
   async #restoreLatest() {
     this.sessions = await loadSessionRecords();
+    this.sessionsLoaded = true;
     if (this.status !== 'ready') return;
     if (this.sessions.length) {
       this.#post({

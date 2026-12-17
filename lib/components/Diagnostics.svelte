@@ -2,6 +2,8 @@
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import Settings from '@lucide/svelte/icons/settings';
+  import Odometer from './Odometer.svelte';
+  import SyncIcon from './SyncIcon.svelte';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import { appearance, setLanguage, setTheme, type Theme } from '../appearance.svelte';
   import type { HostConnection } from '../host.svelte';
@@ -29,7 +31,9 @@
       .split('\n')
       .map((line) => {
         const at = line.indexOf(': ');
-        return at < 0 ? { key: '', value: line } : { key: line.slice(0, at), value: line.slice(at + 2) };
+        const key = at < 0 ? '' : line.slice(0, at);
+        const value = at < 0 ? line : line.slice(at + 2);
+        return { key, value, parts: value.split(/(\d+)/) };
       }),
   );
 
@@ -50,21 +54,33 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="w-72 text-xs">
     <div class="flex items-start gap-2 px-2 py-1.5">
-      <span class="mt-1 size-2 shrink-0 rounded-full {statusDot[host.status]}"></span>
+      {#if host.status === 'connecting'}
+        <SyncIcon class="mt-0.5 size-4 shrink-0 text-warning" />
+      {:else}
+        <span class="mt-1 size-2 shrink-0 rounded-full {statusDot[host.status]}"></span>
+      {/if}
       <p class="whitespace-pre-line">{hint[host.status]}</p>
     </div>
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-2 pb-1.5">
       {#each rows as row, i (i)}
         {#if row.key}
           <dt class="text-muted-foreground">{row.key}</dt>
-          <dd class="min-w-0 break-words text-right font-code">{row.value}</dd>
+          <dd class="min-w-0 break-words text-right font-code">
+            {#each row.parts as part}{#if /^\d+$/.test(part)}<Odometer value={part} />{:else}{part}{/if}{/each}
+          </dd>
         {:else}
-          <dd class="col-span-2 break-words font-code">{row.value}</dd>
+          <dd class="col-span-2 break-words font-code">
+            {#each row.parts as part}{#if /^\d+$/.test(part)}<Odometer value={part} />{:else}{part}{/if}{/each}
+          </dd>
         {/if}
       {/each}
     </dl>
     <DropdownMenu.Item class="gap-2" closeOnSelect={false} onSelect={copy}>
-      {#if copied}<Check />{:else}<Copy />{/if} {t('Copy diagnostics')}
+      <span class="sr-only">{copied ? t('Copied') : t('Copy diagnostics')}</span>
+      <span class="roll-swap" data-done={copied || undefined} aria-hidden="true"><Copy /><Check /></span>
+      <span class="roll-swap" data-done={copied || undefined} aria-hidden="true">
+        <span>{t('Copy diagnostics')}</span><span>{t('Copied')}</span>
+      </span>
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
     <div class="flex items-center justify-between gap-3 px-2 py-1.5">

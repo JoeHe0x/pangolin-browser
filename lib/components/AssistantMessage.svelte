@@ -21,16 +21,21 @@
   <Message.Content class="group/reply">
     <Markdown content={item.text} class={muted ? 'text-sm text-muted-foreground' : 'text-base'} />
     {#if copyable}
-      <Button
-        variant="ghost"
-        size="icon"
-        class="size-6 w-fit text-muted-foreground opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100"
-        aria-label={t('Copy reply')}
-        title={t('Copy reply')}
-        onclick={copy}
-      >
-        {#if copied}<Check />{:else}<Copy />{/if}
-      </Button>
+      <span class="relative inline-flex">
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-6 w-fit text-muted-foreground opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+          aria-label={copied ? t('Copied') : t('Copy reply')}
+          title={copied ? t('Copied') : t('Copy reply')}
+          onclick={copy}
+        >
+          <span class="roll-swap" data-done={copied || undefined} aria-hidden="true">
+            <Copy /><Check />
+          </span>
+        </Button>
+        {#if copied}<span class="copy-tip" role="status">{t('Copied')}</span>{/if}
+      </span>
     {/if}
   </Message.Content>
 </Message.Root>

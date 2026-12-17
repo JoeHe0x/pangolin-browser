@@ -11,6 +11,7 @@
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
+  import { chipOut } from '../motion';
 
   let {
     tabs,
@@ -42,6 +43,7 @@
 {/if}
 
 {#each shown as row, i (row.id)}
+  <div class="w-full" out:chipOut>
   <Badge
     variant="outline"
     class="h-8 w-full justify-start gap-2 rounded-full bg-card pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
@@ -90,4 +92,5 @@
       <X />
     </Button>
   </Badge>
+  </div>
 {/each}

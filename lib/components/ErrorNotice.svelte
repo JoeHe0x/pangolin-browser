@@ -56,9 +56,19 @@
       {#if hint.install}
         <div class="mt-1.5 flex items-start gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1.5">
           <code class="min-w-0 flex-1 font-mono break-all">{INSTALL_COMMAND}</code>
-          <button type="button" class="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t('Copy the install command')} onclick={copyInstall}>
-            {#if copied}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
-          </button>
+          <span class="relative inline-flex shrink-0">
+            <button
+              type="button"
+              class="text-muted-foreground hover:text-foreground"
+              aria-label={copied ? t('Copied') : t('Copy the install command')}
+              onclick={copyInstall}
+            >
+              <span class="roll-swap" data-done={copied || undefined} aria-hidden="true">
+                <Copy class="size-3.5" /><Check class="size-3.5" />
+              </span>
+            </button>
+            {#if copied}<span class="copy-tip" role="status">{t('Copied')}</span>{/if}
+          </span>
         </div>
       {/if}
       <p class="break-words">{message}</p>

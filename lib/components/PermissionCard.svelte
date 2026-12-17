@@ -5,6 +5,7 @@
   import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Item from '@/lib/components/ui/item';
   import type { PermissionPrompt } from '../host.svelte';
+  import WarningIcon from './WarningIcon.svelte';
 
   let { prompt, onanswer }: { prompt: PermissionPrompt; onanswer: (allow: boolean, forChat?: boolean) => void } = $props();
 
@@ -24,7 +25,9 @@
 </script>
 
 <Item.Root variant="outline" class="message-in border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>
-  <Item.Media variant="icon" class="rounded-full bg-warning/15 text-warning"><ShieldAlert /></Item.Media>
+  <Item.Media variant="icon" class="rounded-full bg-warning/15 text-warning">
+    {#if askEveryTime}<WarningIcon class="size-4" />{:else}<ShieldAlert />{/if}
+  </Item.Media>
   <Item.Content class="min-w-0">
     <Item.Title class="block w-full line-clamp-none break-words">
       {t('Allow')} <code class="font-code break-all">{source.tool}</code>{#if source.server}{' ' + t('from') + ' '}<code class="font-code break-all">{source.server}</code>{/if}{t('?')}

@@ -55,15 +55,29 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
   return new Promise((resolve) => {
     // The floating window watches the page for outside clicks; keep it open while the user is picking.
     document.documentElement.dataset.pangolinPicking = '';
-    const BOX_TRANSITION = 'left 140ms ease,top 140ms ease,width 140ms ease,height 140ms ease';
+    // Slight overshoot on each move, like an AF bracket hunting for the subject.
+    const BOX_TRANSITION =
+      'left 200ms cubic-bezier(.2,1.35,.4,1),top 200ms cubic-bezier(.2,1.35,.4,1),width 200ms cubic-bezier(.2,1.35,.4,1),height 200ms cubic-bezier(.2,1.35,.4,1)';
     const box = document.createElement('div');
     box.style.cssText =
       'position:fixed;pointer-events:none;z-index:2147483647;border:1.5px solid #3b82f6;border-radius:8px;box-shadow:0 0 0 9999px rgba(216,220,225,.62);display:none;transition:' + BOX_TRANSITION;
+    const bracketWrap = document.createElement('div');
+    bracketWrap.style.cssText = 'position:absolute;inset:-5px;pointer-events:none;transform-origin:center;color:#3b82f6;';
+    for (const css of [
+      'left:0;top:0;border-left:2.5px solid;border-top:2.5px solid;border-top-left-radius:4px;',
+      'right:0;top:0;border-right:2.5px solid;border-top:2.5px solid;border-top-right-radius:4px;',
+      'left:0;bottom:0;border-left:2.5px solid;border-bottom:2.5px solid;border-bottom-left-radius:4px;',
+      'right:0;bottom:0;border-right:2.5px solid;border-bottom:2.5px solid;border-bottom-right-radius:4px;',
+    ]) {
+      const corner = document.createElement('i');
+      corner.style.cssText = 'position:absolute;width:11px;height:11px;' + css;
+      bracketWrap.append(corner);
+    }
     // Edge and corner handles let the user resize the captured area after locking an element.
     const handles = document.createElement('div');
     handles.dataset.pangolinPickingUi = '';
     handles.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;';
-    box.append(handles);
+    box.append(bracketWrap, handles);
     const HANDLE_SPECS: [string, string][] = [
       ['nw', 'left:0;top:0;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:3px;background:#f59e0b;border:1.5px solid #fff;cursor:nwse-resize !important;'],
       ['n', 'left:12px;right:12px;top:-5px;height:10px;cursor:ns-resize !important;'],
@@ -131,9 +145,74 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
     };
     hintEl.textContent = labels.pick;
     for (const btn of buttons) btn.textContent = btn.title = buttonText[btn.dataset.act ?? ''] ?? '';
+    // The loupe clones the hovered element and magnifies it around the pointer, like a jeweller's glass.
+    const LOUPE_R = 32;
+    const LOUPE_MAG = 2.2;
+    const loupe = document.createElement('div');
+    loupe.dataset.pangolinPickingUi = '';
+    loupe.style.cssText =
+      `position:fixed;width:${LOUPE_R * 2}px;height:${LOUPE_R * 2}px;border-radius:50%;overflow:hidden;pointer-events:none;z-index:2147483647;display:none;opacity:0;background:#fff;box-shadow:0 10px 28px rgba(0,0,0,.35);transition:opacity 120ms ease;`;
+    const lens = document.createElement('div');
+    lens.style.cssText = 'position:absolute;inset:0;overflow:hidden;border-radius:50%;';
+    const glass = document.createElement('div');
+    glass.style.cssText =
+      'position:absolute;inset:0;border-radius:50%;pointer-events:none;border:2px solid rgba(255,255,255,.85);box-shadow:inset 0 0 0 1px rgba(0,0,0,.15),inset 0 0 22px rgba(0,0,0,.38);background:radial-gradient(circle at 33% 28%,rgba(255,255,255,.24),rgba(255,255,255,0) 48%);';
+    loupe.append(lens, glass);
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let loupeTarget: Element | null = null;
+    let loupeEl: HTMLElement | null = null;
+    const hideLoupe = () => {
+      if (!loupeTarget && loupe.style.display === 'none') return;
+      loupe.style.opacity = '0';
+      loupe.style.display = 'none';
+      loupeTarget = null;
+      loupeEl = null;
+      lens.replaceChildren();
+    };
+    const aimLoupe = (el: Element, x: number, y: number) => {
+      if (el === document.body || el === document.documentElement || !usable(el)) {
+        hideLoupe();
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      if (loupeTarget !== el || !loupeEl) {
+        loupeTarget = el;
+        const clone = el.cloneNode(true) as HTMLElement;
+        clone.removeAttribute('id');
+        clone.setAttribute('inert', '');
+        clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+        clone.querySelectorAll('[data-pangolin-picking-ui]').forEach((n) => n.remove());
+        const cs = getComputedStyle(el);
+        clone.style.position = 'absolute';
+        clone.style.pointerEvents = 'none';
+        clone.style.margin = '0';
+        clone.style.boxSizing = 'border-box';
+        clone.style.width = rect.width + 'px';
+        clone.style.height = rect.height + 'px';
+        clone.style.color = cs.color;
+        clone.style.fontFamily = cs.fontFamily;
+        clone.style.fontSize = cs.fontSize;
+        clone.style.fontWeight = cs.fontWeight;
+        clone.style.lineHeight = cs.lineHeight;
+        lens.replaceChildren(clone);
+        loupeEl = clone;
+      }
+      const left = x - LOUPE_R;
+      const top = y - LOUPE_R;
+      loupe.style.display = 'block';
+      loupe.style.left = left + 'px';
+      loupe.style.top = top + 'px';
+      loupe.style.opacity = '1';
+      if (loupeEl) {
+        loupeEl.style.left = rect.left - left + 'px';
+        loupeEl.style.top = rect.top - top + 'px';
+        loupeEl.style.transformOrigin = `${x - rect.left}px ${y - rect.top}px`;
+        loupeEl.style.transform = `scale(${LOUPE_MAG})`;
+      }
+    };
     const cursorStyle = document.createElement('style');
     cursorStyle.textContent = 'html, html * { cursor: crosshair !important; }';
-    document.documentElement.append(cursorStyle, box, ui);
+    document.documentElement.append(cursorStyle, box, loupe, ui);
     let target: Element | null = null;
     let locked = false;
     let finished = false;
@@ -200,6 +279,15 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
       if (cur && !staged.some((s) => s.el === cur)) out.push(rawOf(cur));
       return out;
     };
+    const huntBrackets = (lock = false) => {
+      if (reducedMotion) return;
+      bracketWrap.animate(
+        lock
+          ? [{ transform: 'scale(1.14)' }, { transform: 'scale(0.96)', offset: 0.55 }, { transform: 'scale(1)' }]
+          : [{ transform: 'scale(1.06)' }, { transform: 'scale(0.985)', offset: 0.55 }, { transform: 'scale(1.015)', offset: 0.8 }, { transform: 'scale(1)' }],
+        { duration: lock ? 260 : 220, easing: 'cubic-bezier(.3,.7,.3,1)' },
+      );
+    };
     const sync = () => {
       const r = boxRect(target);
       if (r) {
@@ -214,6 +302,7 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
       } else {
         box.style.display = 'none';
       }
+      bracketWrap.style.color = locked ? '#f59e0b' : '#3b82f6';
       handles.style.display = locked && r ? 'block' : 'none';
       hintEl.hidden = locked;
       tagEl.hidden = !locked;
@@ -238,7 +327,9 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
       if (!next) return;
       target = next;
       resetAdjust();
+      hideLoupe();
       sync();
+      huntBrackets();
     };
     const finish = (picks: RawPicked[] | null) => {
       if (finished) return;
@@ -250,12 +341,14 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
       cursorStyle.remove();
       box.remove();
       ui.remove();
+      loupe.remove();
       delete document.documentElement.dataset.pangolinPicking;
       delete w.__pangolinPicker;
       resolve(picks && picks.length ? picks : null);
     };
     const reposition = () => {
       if (locked) sync();
+      else hideLoupe();
     };
     window.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
@@ -340,11 +433,19 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
         if (locked) return; // the toolbar changes the target after locking
         if (!(e.target instanceof Element) || isFloatingUi(e.target)) {
           target = null;
+          hideLoupe();
           sync();
           return;
         }
-        target = e.target;
-        sync();
+        if (target !== e.target) {
+          target = e.target;
+          sync();
+          huntBrackets();
+        }
+        aimLoupe(e.target, e.clientX, e.clientY);
+      },
+      mouseout(e: MouseEvent) {
+        if (!e.relatedTarget) hideLoupe();
       },
       click(e: MouseEvent) {
         if (fromUi(e)) return;
@@ -354,7 +455,9 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
         target = e.target;
         resetAdjust();
         locked = true;
+        hideLoupe();
         sync();
+        huntBrackets(true);
       },
       mousedown: onPress,
       mouseup: onPress,

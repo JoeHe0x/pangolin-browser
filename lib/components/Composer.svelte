@@ -14,6 +14,7 @@
   import type { PageTab } from '../host.svelte';
   import type { CommandInfo, ContextUsage } from '../protocol';
   import { isReadableUrl } from '../page-tools';
+  import { chipOut } from '../motion';
   import * as AttachmentUI from '@/lib/components/ui/attachment';
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
@@ -357,7 +358,7 @@
   ondrop={onframedrop}
 >
 {#if options.length > 0}
-  <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} onhover={(i) => (active = i)} />
+  <ComposerMenu items={options} {active} query={token?.query ?? ''} onselect={(i) => void choose(i)} onhover={(i) => (active = i)} />
 {/if}
 <InputGroup.Root
   class="rounded-3xl border-transparent px-3.5 py-2.5 transition-shadow has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-composer-border has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0 {draggingFiles ? 'bg-subtle shadow-composer-focus' : 'bg-background shadow-composer dark:bg-background focus-within:shadow-composer-focus'}"
@@ -373,49 +374,53 @@
       }}
       {onshare}
     />
-    {#each picked as el, i (i)}
-      <Badge
-        variant="outline"
-        class={el.visual && el.preview
-          ? 'h-auto min-h-12 w-full justify-start gap-2.5 rounded-xl bg-background p-1 pr-1.5 text-sm font-normal'
-          : 'h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal'}
-        title={el.text}
-      >
-        {#if el.visual && el.preview}
-          <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={el.preview} alt="" />
-        {:else}
-          <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
-        {/if}
-        <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
-        <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
-          <X />
-        </Button>
-      </Badge>
+    {#each picked as el, i (el)}
+      <div class="w-full" out:chipOut>
+        <Badge
+          variant="outline"
+          class={el.visual && el.preview
+            ? 'h-auto min-h-12 w-full justify-start gap-2.5 rounded-xl bg-background p-1 pr-1.5 text-sm font-normal'
+            : 'h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal'}
+          title={el.text}
+        >
+          {#if el.visual && el.preview}
+            <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={el.preview} alt="" />
+          {:else}
+            <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
+          {/if}
+          <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
+          <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
+            <X />
+          </Button>
+        </Badge>
+      </div>
     {/each}
     {#if otherAttachments.length > 0}
       <div class="flex flex-wrap items-center gap-1.5">
         {#each otherAttachments as a (a.id)}
-          <AttachmentUI.Root
-            size="xs"
-            class="max-w-44 min-w-0 border-border"
-            title={a.kind === 'file' ? `${a.name} · ${formatSize(a.size)}` : a.name}
-          >
-            {#if a.kind === 'image'}
-              <AttachmentUI.Media variant="image">
-                <img src={a.preview} alt={a.name} />
-              </AttachmentUI.Media>
-            {:else}
-              <AttachmentUI.Media><FileText /></AttachmentUI.Media>
-            {/if}
-            <AttachmentUI.Content>
-              <AttachmentUI.Title>{a.name}</AttachmentUI.Title>
-            </AttachmentUI.Content>
-            <AttachmentUI.Actions>
-              <AttachmentUI.Action aria-label={t('Remove {name}', { name: a.name })} onclick={() => removeAttachment(a.id)}>
-                <X />
-              </AttachmentUI.Action>
-            </AttachmentUI.Actions>
-          </AttachmentUI.Root>
+          <span class="inline-flex min-w-0" out:chipOut>
+            <AttachmentUI.Root
+              size="xs"
+              class="max-w-44 min-w-0 border-border"
+              title={a.kind === 'file' ? `${a.name} · ${formatSize(a.size)}` : a.name}
+            >
+              {#if a.kind === 'image'}
+                <AttachmentUI.Media variant="image">
+                  <img src={a.preview} alt={a.name} />
+                </AttachmentUI.Media>
+              {:else}
+                <AttachmentUI.Media><FileText /></AttachmentUI.Media>
+              {/if}
+              <AttachmentUI.Content>
+                <AttachmentUI.Title>{a.name}</AttachmentUI.Title>
+              </AttachmentUI.Content>
+              <AttachmentUI.Actions>
+                <AttachmentUI.Action aria-label={t('Remove {name}', { name: a.name })} onclick={() => removeAttachment(a.id)}>
+                  <X />
+                </AttachmentUI.Action>
+              </AttachmentUI.Actions>
+            </AttachmentUI.Root>
+          </span>
         {/each}
       </div>
     {/if}

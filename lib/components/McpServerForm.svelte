@@ -8,6 +8,7 @@
   import { Textarea } from '@/lib/components/ui/textarea';
   import type { ConfigChange, ConfigScope, ConfigValueEntry, McpServerEntry, McpServerInput, McpStatus, McpTransport } from '../protocol';
   import { Spinner } from '@/lib/components/ui/spinner';
+  import FieldCheck from './FieldCheck.svelte';
 
   type Row = { key: string; value: string; originalKey?: string; hadValue: boolean };
 
@@ -61,6 +62,28 @@
   let envRows = $state<Row[]>(toRows(initial?.env));
   let headerRows = $state<Row[]>(toRows(initial?.headers));
   let localError = $state<string | null>(null);
+  const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  const nameState = $derived(!name.trim() ? 'idle' : NAME_RE.test(name.trim()) ? 'ok' : 'typing');
+  const commandState = $derived(command.trim() ? 'ok' : 'idle');
+  const urlValid = $derived.by(() => {
+    try {
+      const parsed = new URL(url.trim());
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  });
+  const urlState = $derived(!url.trim() ? 'idle' : urlValid ? 'ok' : 'typing');
+  let shake = $state<'name' | 'command' | 'url' | null>(null);
+  let shakeTimer: ReturnType<typeof setTimeout> | undefined;
+  function shakeField(field: 'name' | 'command' | 'url') {
+    clearTimeout(shakeTimer);
+    shake = null;
+    requestAnimationFrame(() => {
+      shake = field;
+      shakeTimer = setTimeout(() => (shake = null), 450);
+    });
+  }
 
   function addRow(rows: Row[]) {
     return [...rows, { key: '', value: '', hadValue: false }];
@@ -86,6 +109,12 @@
     const trimmedName = name.trim();
     if (!trimmedName) {
       localError = t('Enter a server name.');
+      shakeField('name');
+      return null;
+    }
+    if (!NAME_RE.test(trimmedName)) {
+      localError = t('Server names may contain letters, numbers, underscores and hyphens (max 64).');
+      shakeField('name');
       return null;
     }
     const input: McpServerInput = {
@@ -98,9 +127,19 @@
       input.command = command.trim();
       input.args = argsText.split(/\r?\n/).filter((line) => line.length > 0);
       input.env = entriesOf(envRows);
+      if (!input.command) {
+        localError = t('A command is required for a standard MCP server.');
+        shakeField('command');
+        return null;
+      }
     } else {
       input.url = url.trim();
       input.headers = entriesOf(headerRows);
+      if (!urlValid) {
+        localError = t('Enter a valid http(s) URL.');
+        shakeField('url');
+        return null;
+      }
     }
     return input;
   }
@@ -139,7 +178,9 @@
     <div class="grid grid-cols-2 gap-2">
       <label class="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Name')}
-        <Input bind:value={name} placeholder="my-server" class="h-8 text-sm" />
+        <FieldCheck state={nameState} shake={shake === 'name'}>
+          <Input bind:value={name} placeholder="my-server" class="h-8 text-sm" />
+        </FieldCheck>
       </label>
       <label class="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Scope')}
@@ -170,7 +211,9 @@
     {#if transport === 'stdio'}
       <label class="flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Command')}
-        <Input bind:value={command} placeholder="npx" class="h-8 font-code text-sm" />
+        <FieldCheck state={commandState} shake={shake === 'command'}>
+          <Input bind:value={command} placeholder="npx" class="h-8 font-code text-sm" />
+        </FieldCheck>
       </label>
       <label class="flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Arguments (one per line)')}
@@ -179,7 +222,9 @@
     {:else}
       <label class="flex flex-col gap-1 text-xs text-muted-foreground">
         {t('URL')}
-        <Input bind:value={url} placeholder="https://example.com/mcp" class="h-8 font-code text-sm" />
+        <FieldCheck state={urlState} shake={shake === 'url'}>
+          <Input bind:value={url} placeholder="https://example.com/mcp" class="h-8 font-code text-sm" />
+        </FieldCheck>
       </label>
     {/if}
 

@@ -7,17 +7,20 @@
   import X from '@lucide/svelte/icons/x';
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
+  import { Skeleton } from '@/lib/components/ui/skeleton';
   import { folderName } from '../project';
   import type { SessionRecord } from '../sessions.svelte';
 
   let {
     sessions,
+    loading = false,
     current,
     onopen,
     onrename,
     ondelete,
   }: {
     sessions: SessionRecord[];
+    loading?: boolean;
     current: string | null;
     onopen: (id: string) => void;
     onrename: (id: string, title: string) => void;
@@ -84,7 +87,17 @@
   </DropdownMenu.Trigger>
 
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="max-h-80 w-72 text-xs">
-    {#if sessions.length === 0}
+    {#if loading && sessions.length === 0}
+      <div class="flex flex-col gap-2 p-2" role="status">
+        <span class="sr-only">{t('Loading…')}</span>
+        {#each Array(3) as _, i (i)}
+          <div class="flex flex-col gap-1">
+            <Skeleton class="skeleton h-3 w-2/3 animate-none" />
+            <Skeleton class="skeleton h-2.5 w-1/3 animate-none" />
+          </div>
+        {/each}
+      </div>
+    {:else if sessions.length === 0}
       <p class="px-2 py-1.5 text-muted-foreground">{t('No chats yet.')}</p>
     {/if}
     {#each groups as group (group.label)}

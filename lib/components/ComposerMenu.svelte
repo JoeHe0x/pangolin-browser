@@ -10,9 +10,26 @@
   let {
     items,
     active,
+    query = '',
     onselect,
     onhover,
-  }: { items: MenuItem[]; active: number; onselect: (index: number) => void; onhover: (index: number) => void } = $props();
+  }: { items: MenuItem[]; active: number; query?: string; onselect: (index: number) => void; onhover: (index: number) => void } = $props();
+
+  /** Split text around the typed query so the matching run can be marked. */
+  function highlight(text: string, needle: string) {
+    const q = needle.trim().toLowerCase();
+    if (!q) return [{ text, hit: false }];
+    const parts: { text: string; hit: boolean }[] = [];
+    const lower = text.toLowerCase();
+    let from = 0;
+    for (let at = lower.indexOf(q); at !== -1; at = lower.indexOf(q, from)) {
+      if (at > from) parts.push({ text: text.slice(from, at), hit: false });
+      parts.push({ text: text.slice(at, at + q.length), hit: true });
+      from = at + q.length;
+    }
+    if (from < text.length) parts.push({ text: text.slice(from), hit: false });
+    return parts;
+  }
 
   let list = $state<HTMLUListElement | null>(null);
   let broken = $state<string[]>([]);
@@ -58,9 +75,13 @@
       {:else}
         <Globe class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
       {/if}
-      <span class="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+      <span class="min-w-0 flex-1 truncate font-medium"
+        >{#each highlight(item.label, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+      >
       {#if item.hint}
-        <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground">{item.hint}</span>
+        <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground"
+          >{#each highlight(item.hint, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+        >
       {/if}
     </li>
   {/each}

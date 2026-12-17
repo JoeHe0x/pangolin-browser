@@ -3,14 +3,16 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Plus from '@lucide/svelte/icons/plus';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Search from '@lucide/svelte/icons/search';
+  import CheckpointFlag from './CheckpointFlag.svelte';
+  import RatchetGear from './RatchetGear.svelte';
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
   import * as Collapsible from '@/lib/components/ui/collapsible';
   import * as Dialog from '@/lib/components/ui/dialog';
   import * as Empty from '@/lib/components/ui/empty';
   import * as InputGroup from '@/lib/components/ui/input-group';
+  import { Skeleton } from '@/lib/components/ui/skeleton';
   import { Spinner } from '@/lib/components/ui/spinner';
   import type { HostConnection } from '../host.svelte';
   import { folderName } from '../project';
@@ -55,6 +57,9 @@
   let previewOpen = $state(false);
   let previewError = $state<string | null>(null);
   let toggleReset = $state(0);
+  let justSaved = $state(false);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(savedTimer));
 
   function messageOf(err: unknown) {
     return err instanceof Error ? err.message : String(err);
@@ -161,6 +166,9 @@
       formError = null;
       error = null;
       loaded = true;
+      justSaved = true;
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => (justSaved = false), 2400);
       void probe();
     } catch (err) {
       previewError = messageOf(err);
@@ -284,6 +292,11 @@
         {t('Project: {name}', { name: host.project ? folderName(host.project) : t('Home') })}
       </p>
     </div>
+    {#if justSaved}
+      <span class="flex shrink-0 items-center gap-1 text-xs text-success" role="status">
+        <CheckpointFlag state="saved" class="size-4" />{t('Saved')}
+      </span>
+    {/if}
     <Button
       variant="ghost"
       size="icon"
@@ -293,7 +306,7 @@
       disabled={loading || probing || host.status !== 'ready'}
       onclick={load}
     >
-      <RefreshCw class={loading || probing ? 'animate-spin' : ''} />
+      <RatchetGear spinning={loading || probing} class="size-4" />
     </Button>
   </header>
 
@@ -331,7 +344,21 @@
         {#if host.status === 'connecting'}<Spinner /> {t('Connecting to the local host…')}{:else}{t('The local host is not connected.')}{/if}
       </p>
     {:else if loading && !snapshot}
-      <p class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"><Spinner /> {t('Loading configuration…')}</p>
+      <div class="flex flex-col gap-3" role="status">
+        <span class="sr-only">{t('Loading configuration…')}</span>
+        {#each Array(3) as _, i (i)}
+          <div class="rounded-xl border border-border bg-card p-3">
+            <div class="flex items-start gap-2">
+              <Skeleton class="skeleton mt-1 size-2 shrink-0 animate-none rounded-full" />
+              <div class="flex min-w-0 flex-1 flex-col gap-2">
+                <Skeleton class="skeleton h-3.5 w-1/3 animate-none" />
+                <Skeleton class="skeleton h-3 w-2/3 animate-none" />
+              </div>
+              <Skeleton class="skeleton h-4 w-8 shrink-0 animate-none rounded-full" />
+            </div>
+          </div>
+        {/each}
+      </div>
     {:else if error && !snapshot}
       <div class="rounded-xl border border-destructive/30 bg-card p-4 text-sm">
         <p class="text-destructive" role="alert">{error}</p>
@@ -553,7 +580,14 @@
           {/if}
         </div>
         {#if previewError}<p class="text-xs text-destructive" role="alert">{previewError}</p>{/if}
-        <div class="flex justify-end gap-2">
+        <div class="flex items-center justify-end gap-2">
+          <span class="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            <CheckpointFlag
+              state={busy ? 'saving' : pending.preview.files.length === 0 ? 'saved' : 'dirty'}
+              class="size-4"
+            />
+            {busy ? t('Applying…') : pending.preview.files.length === 0 ? t('No changes.') : t('Unsaved changes')}
+          </span>
           <Button variant="ghost" size="sm" disabled={busy} onclick={cancelPreview}>{t('Cancel')}</Button>
           <Button size="sm" disabled={busy || pending.preview.files.length === 0} onclick={applyPending}>
             {busy ? t('Applying…') : t('Apply changes')}

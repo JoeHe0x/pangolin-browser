@@ -4,6 +4,7 @@
   import { buttonVariants } from '@/lib/components/ui/button/button.svelte';
   import * as Tooltip from '@/lib/components/ui/tooltip';
   import { cn } from '@/lib/utils.js';
+  import Odometer from './Odometer.svelte';
 
   let { usage }: { usage: ContextUsage | null } = $props();
   const uid = $props.id();
@@ -69,7 +70,7 @@
         <span class="text-sm font-medium">{t('Context')}</span>
         {#if usage}
           <span class="whitespace-nowrap font-code text-xs tabular-nums text-muted-foreground">
-            {used}/{limit} ({displayPercent}%)
+            <Odometer value={used} />/<Odometer value={limit} /> (<Odometer value={String(displayPercent)} />%)
           </span>
         {:else}
           <span class="text-xs text-muted-foreground">—</span>

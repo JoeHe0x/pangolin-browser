@@ -2,11 +2,11 @@
   import { t } from '../../lib/i18n.svelte';
   import Blocks from '@lucide/svelte/icons/blocks';
   import Plus from '@lucide/svelte/icons/plus';
-  import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import { Button } from '@/lib/components/ui/button';
   import { onMount } from 'svelte';
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
   import Diagnostics from '../../lib/components/Diagnostics.svelte';
+  import BackToTop from '../../lib/components/BackToTop.svelte';
   import Composer from '../../lib/components/Composer.svelte';
   import ConfigPage from '../../lib/components/ConfigPage.svelte';
   import ErrorNotice from '../../lib/components/ErrorNotice.svelte';
@@ -21,7 +21,8 @@
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
   import ProjectPicker from '../../lib/components/ProjectPicker.svelte';
   import SessionList from '../../lib/components/SessionList.svelte';
-  import { Spinner } from '@/lib/components/ui/spinner';
+  import { Skeleton } from '@/lib/components/ui/skeleton';
+  import WarningIcon from '../../lib/components/WarningIcon.svelte';
   import Welcome from '../../lib/components/Welcome.svelte';
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
@@ -124,6 +125,7 @@
     />
     <SessionList
       sessions={host.sessions}
+      loading={!host.sessionsLoaded}
       current={host.currentSessionId}
       onopen={(id) => host.openSession(id)}
       onrename={(id, title) => host.renameSession(id, title)}
@@ -160,7 +162,20 @@
       <MessageScroller.Viewport>
         <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4">
           {#if host.loadingSession}
-            <p class="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Spinner /> {t('Loading chat…')}</p>
+            <div class="flex flex-col gap-4 py-2" role="status">
+              <span class="sr-only">{t('Loading chat…')}</span>
+              <div class="flex justify-end"><Skeleton class="skeleton h-9 w-3/5 animate-none rounded-2xl" /></div>
+              <div class="flex flex-col gap-2">
+                <Skeleton class="skeleton h-3 w-11/12 animate-none" />
+                <Skeleton class="skeleton h-3 w-4/5 animate-none" />
+                <Skeleton class="skeleton h-3 w-2/3 animate-none" />
+              </div>
+              <div class="flex justify-end"><Skeleton class="skeleton h-9 w-2/5 animate-none rounded-2xl" /></div>
+              <div class="flex flex-col gap-2">
+                <Skeleton class="skeleton h-3 w-10/12 animate-none" />
+                <Skeleton class="skeleton h-3 w-3/5 animate-none" />
+              </div>
+            </div>
           {:else if landing}
             <Welcome />
           {/if}
@@ -191,6 +206,7 @@
         <FindBar root={transcript} version={contentVersion} onclose={() => (finding = false)} />
       {/if}
       <NewMessagesPill version={contentVersion} />
+      <BackToTop hidden={finding} />
       <MessageScroller.Button />
     </MessageScroller.Root>
   </MessageScroller.Provider>
@@ -199,7 +215,7 @@
     {#if fullAccessNotice}
       <div class="pointer-events-none absolute inset-x-2.5 bottom-full z-30 mb-2 flex justify-center">
         <div role="alert" class="pill-in flex max-w-sm items-start gap-2 rounded-xl border border-warning/40 bg-popover px-3 py-2 text-xs text-warning shadow-composer">
-          <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
+          <WarningIcon class="mt-0.5 size-4 shrink-0" />
           <p>{t('Full access is on in your Claude Code settings: Claude can run commands, change files and act on pages without asking.')}</p>
         </div>
       </div>
@@ -233,6 +249,7 @@
       {#snippet tools()}
         <ModelPicker
           models={host.models}
+          loading={ready && !host.modelsLoaded}
           error={host.modelsError}
           model={host.model}
           effort={host.effort}

@@ -3,7 +3,7 @@
   import { t } from '../i18n.svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
   import { Button } from '@/lib/components/ui/button';
-  import { Spinner } from '@/lib/components/ui/spinner';
+  import { Skeleton } from '@/lib/components/ui/skeleton';
   import type { HostConnection } from '../host.svelte';
   import type { SkillDetail, SkillScope } from '../protocol';
 
@@ -24,7 +24,12 @@
 {#if error}
   <p class="text-xs text-destructive" role="alert">{error}</p>
 {:else if !detail}
-  <p class="flex items-center gap-2 text-xs text-muted-foreground"><Spinner /> {t('Loading…')}</p>
+  <div class="flex flex-col gap-2" role="status">
+    <span class="sr-only">{t('Loading…')}</span>
+    <Skeleton class="skeleton h-3 w-11/12 animate-none" />
+    <Skeleton class="skeleton h-3 w-4/5 animate-none" />
+    <Skeleton class="skeleton h-3 w-2/3 animate-none" />
+  </div>
 {:else}
   <div class="flex flex-col gap-2">
     {#if detail.truncated}
