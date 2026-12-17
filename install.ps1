@@ -13,7 +13,8 @@ try {
 
   $systemNode = Get-Command node -ErrorAction SilentlyContinue
   $major = 0
-  if ($systemNode) { try { $major = [int](& $systemNode.Source -p 'process.versions.node.split(".")[0]' 2>$null) } catch { $major = 0 } }
+  # Windows PowerShell 5.1 drops double quotes when passing them to a native program, so print the whole version and split here.
+  if ($systemNode) { try { $v = & $systemNode.Source -p 'process.versions.node' 2>$null; $major = [int](($v -split '\.')[0]) } catch { $major = 0 } }
   if ($major -ge 24) {
     & $systemNode.Source (Join-Path $tmp 'package\host\install.mjs') --setup
   } else {
