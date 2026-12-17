@@ -21,5 +21,9 @@ Chrome warns that the extension can read all sites: it needs that to read pages 
 
 To remove: run `uninstall.cmd` (Windows) or `uninstall.command` (macOS), then remove the extension in `chrome://extensions`.
 
+macOS shortcut: instead of this package you can run
+`curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash` in Terminal; it downloads
+the latest release and runs the same installer.
+
 Problems: if the panel says the host is not installed or stopped, run the installer again. Managed (company)
 Chrome can block native messaging hosts by policy; ask your administrator.

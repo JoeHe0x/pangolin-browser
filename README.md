@@ -56,7 +56,7 @@ install time.
 
 Requires Node.js 24 (source installs only), Chrome, and a signed-in Claude Code (`claude`) on this machine. The host uses that
 `claude` (version 2.1.326 or newer); without one it falls back to the copy bundled with the Agent SDK (~300 MB). Source installs work on
-Windows and macOS; the release package below is Windows-only.
+Windows and macOS.
 
 ```bash
 npm install
@@ -73,31 +73,38 @@ The extension ID is fixed by the public key in `extension-key.json`, so the host
 
 ## Install
 
-With Chrome and a signed-in Claude Code. Node.js 24+ is used if already installed; otherwise the installer downloads
-Node 24 into Pangolin's folder, so nothing has to be installed first.
+Requirements: Chrome on Windows or macOS, and Claude Code signed in on the same machine. Node.js 24+ is used if
+already installed; otherwise the installer downloads Node 24 into Pangolin's folder.
 
-**macOS**, in Terminal:
+**macOS**
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash
-```
+1. In Terminal, run:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash
+   ```
+   It downloads the latest release, copies Pangolin to `~/Library/Application Support/PangolinBrowser`, installs
+   dependencies, and registers the native host.
+2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select
+   `~/Library/Application Support/PangolinBrowser/extension`.
+3. Click the Pangolin toolbar icon; the dot in the panel header turns green once the host is connected.
 
-**Windows**: download the release zip, unzip it and double-click `install.cmd`. (Not a PowerShell one-liner: Defender's
-ClickFix heuristic flags `irm ... | iex` command lines.)
+**Windows**
 
-It downloads the latest release (`pangolin-browser.zip`) and runs its installer. Then load the `extension` folder it prints
-in `chrome://extensions`. To publish a release: `npm run package`, copy `release/pangolin-browser-<version>.zip` to
-`release/pangolin-browser.zip`, then `gh release create v<version> release/pangolin-browser.zip`.
+1. Download [`pangolin-browser.zip`](https://github.com/JoeHe0x/pangolin-browser/releases/latest/download/pangolin-browser.zip),
+   unzip it, and double-click `install.cmd`. It copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser`, installs
+   dependencies, and registers the native host. (No PowerShell one-liner: Defender's ClickFix heuristic flags
+   `irm ... | iex` command lines.)
+2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select
+   `%LOCALAPPDATA%\PangolinBrowser\extension`.
+3. Click the Pangolin toolbar icon; the dot in the panel header turns green once the host is connected.
 
-## Install from a release package (Windows, macOS)
+To publish a release: `npm run package`, copy `release/pangolin-browser-<version>.zip` to `release/pangolin-browser.zip`,
+then `gh release create v<version> release/pangolin-browser.zip` (or `gh release upload`).
 
-`npm run package` builds the extension and writes `release/pangolin-browser-<version>.zip`. On the target machine (Chrome, Claude Code signed in; Node.js 24+ is used if present, otherwise downloaded into Pangolin's folder),
-unzip it and double-click `install.cmd` (Windows) or `install.command` (macOS; the first time, right-click → Open, because the package is not signed). The
-installer copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser` or `~/Library/Application Support/PangolinBrowser`,
-runs `npm install --omit=dev` there (the Claude Agent SDK is a few hundred MB, so it needs network), and registers
-the native host. Then load the `extension` folder it prints as an unpacked extension (see `INSTALL.md` in the
-package). `uninstall.cmd` / `uninstall.command` removes the registration and the folder. Set `PANGOLIN_DIR` to
-install somewhere else.
+## Build a release package
+
+`npm run package` builds the extension and writes `release/pangolin-browser-<version>.zip` (see `INSTALL.md` inside the
+package for the manual install steps). Set `PANGOLIN_DIR` to install somewhere else.
 
 ## Layout
 
