@@ -15,7 +15,7 @@ try {
   $major = 0
   if ($systemNode) { try { $major = [int](& $systemNode.Source -p 'process.versions.node.split(".")[0]' 2>$null) } catch { $major = 0 } }
   if ($major -ge 24) {
-    $node = $systemNode.Source
+    & $systemNode.Source (Join-Path $tmp 'package\host\install.mjs') --setup
   } else {
     Write-Host 'Node.js 24 or newer not found; downloading Node.js 24 for the host...'
     if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $arch = 'arm64' } else { $arch = 'x64' }
@@ -28,8 +28,6 @@ try {
     $nodeDir = Join-Path $tmp ('node\' + [IO.Path]::GetFileNameWithoutExtension($file))
     $node = Join-Path $nodeDir 'node.exe'
     & $node (Join-Path $tmp 'package\host\install.mjs') --setup --node $nodeDir
-  } else {
-    & $node (Join-Path $tmp 'package\host\install.mjs') --setup
   }
   if ($LASTEXITCODE -ne 0) { throw "Installer failed with exit code $LASTEXITCODE." }
 } finally {
