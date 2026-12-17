@@ -679,7 +679,7 @@ export class HostConnection {
     return [
       `Extension: ${chrome.runtime.getManifest().version}`,
       `Host: ${this.status}${this.hostVersion ? ` (v${this.hostVersion})` : ''}`,
-      `Claude Code: ${i?.claudeCodeVersion ?? 'unknown'} (Agent SDK ${i?.sdkVersion ?? 'unknown'})`,
+      `Claude Code: ${i?.claudeCodeVersion ?? 'unknown'}${i?.claudeCodeSource ? ` ${i.claudeCodeSource}` : ''} (Agent SDK ${i?.sdkVersion ?? 'unknown'})`,
       `Sign-in: ${i?.account ? (i.account.signedIn ? `signed in (${i.account.provider ?? 'unknown'}${i.account.plan ? `, ${i.account.plan}` : ''})` : 'not signed in') : 'unknown'}`,
       `Node: ${i?.node ?? 'unknown'}`,
       `Platform: ${i?.platform ?? 'unknown'}`,

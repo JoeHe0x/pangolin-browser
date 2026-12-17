@@ -129,8 +129,9 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 ### 4.5 权限与确认（P0）
 
 - **与本地 Claude Code 共享配置**（决定于 2026-12-16，方案 A）：host 使用 SDK 默认的配置源，
-  用户级 MCP server、claude.ai 连接器、skill、插件与本地 `claude` 一致。登录态同样共享，但 host 使用 SDK 自带的
-  `claude.exe`，不是用户全局安装的那个。
+  用户级 MCP server、claude.ai 连接器、skill、插件与本地 `claude` 一致。登录态同样共享。host 优先用本机已装的 Claude Code
+  （`host/claude-local.mjs`：在 PATH 与常见位置找，版本需 ≥ 2.1.326，经 `pathToClaudeCodeExecutable` 传给 SDK），找不到或太旧才回退到
+  SDK 自带的那份（约 300 MB）。发布包安装时若找到可用的本机版本，就用 `--omit=optional` 不下载自带的那份。诊断里显示实际使用的版本和来源。
 - 内置的 Bash、文件写入默认关闭（`tools: []`）。**这不会关闭 MCP 工具**：用户配置的 MCP 工具对 Agent 可见，
   只是除浏览器只读工具外，每次调用都要经 `canUseTool` 的确认卡片。
 - 确认卡片显示工具名与来源 MCP server、具体参数，并提示"网页内容可能诱导 Agent"。
@@ -230,7 +231,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
   `uninstall.cmd`（`npm run package` 生成），安装到 `%LOCALAPPDATA%\PangolinBrowser`。
 - **macOS 安装**：`npm run host:install` 写入当前用户的
   `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.pangolin.browser.json`，并生成
-  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）。发布包同时含 `install.command` /
+  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）；`host.sh` 每次启动向用户的登录 shell 取 PATH（Chrome 给的 PATH 很短），保证 npx 类 MCP server 能启动，与安装时是否在终端无关。发布包同时含 `install.command` /
   `uninstall.command`，安装到 `~/Library/Application Support/PangolinBrowser`。
 - 备选：localhost WebSocket 加随机 token，安装更简单，但要自己防范本机其他进程连入。
   v1 不采用。

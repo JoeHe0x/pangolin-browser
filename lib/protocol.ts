@@ -135,6 +135,8 @@ export type HostInfo = {
   node: string;
   platform: string;
   claudeCodeVersion?: string;
+  /** `local`: the user's own Claude Code; `bundled`: the copy shipped with the Agent SDK. */
+  claudeCodeSource?: 'local' | 'bundled';
   sdkVersion?: string;
   account: { signedIn: boolean; provider?: string; plan?: string } | null;
 };

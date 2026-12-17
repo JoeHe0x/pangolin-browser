@@ -10,6 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFi
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findLocalClaude } from './claude-local.mjs';
 
 const HOST_NAME = 'com.pangolin.browser';
 const MIN_NODE = 24;
@@ -49,8 +50,9 @@ function register(root) {
     const nodePath = cellar ? `${cellar[1]}/bin/node` : process.execPath;
     writeFileSync(
       launcherPath,
-      // Chrome gives the host a minimal PATH; keep the installing shell's, so Claude can start MCP servers that use npx, uvx, ...
-      `#!/bin/sh\n${process.env.PATH ? `export PATH=${shQuote(process.env.PATH)}\n` : ''}exec ${shQuote(nodePath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
+      // Chrome gives the host a minimal PATH. Ask the user's login shell for theirs (Homebrew, nvm, ...) on every start, so
+      // MCP servers that use npx, uvx, ... work however the installer was launched. stdin is closed: it carries the protocol.
+      `#!/bin/sh\nP=$("\${SHELL:-/bin/zsh}" -ilc 'printenv PATH' </dev/null 2>/dev/null | tail -n 1)\n[ -n "$P" ] && export PATH="$P"\nexec ${shQuote(nodePath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
     );
     chmodSync(launcherPath, 0o755);
     mkdirSync(macManifestDir, { recursive: true });
@@ -105,8 +107,14 @@ function setup() {
     }
   }
 
-  console.log('Installing dependencies (the Claude Agent SDK is a few hundred MB; this can take a minute)...');
-  execSync('npm install --omit=dev --no-audit --no-fund', { cwd: installDir, stdio: 'inherit' });
+  // The Agent SDK ships its own Claude Code (~300 MB as an optional dependency); skip it when the user's own one will do.
+  const local = findLocalClaude();
+  console.log(
+    local
+      ? `Found Claude Code ${local.version}; the host will use it instead of the bundled copy.\nInstalling dependencies...`
+      : 'Installing dependencies (no Claude Code found, so the bundled one is included: a few hundred MB; this can take a minute)...',
+  );
+  execSync(`npm install --omit=dev ${local ? '--omit=optional ' : ''}--no-audit --no-fund`, { cwd: installDir, stdio: 'inherit' });
 
   register(installDir);
   console.log(`

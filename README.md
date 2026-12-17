@@ -54,7 +54,8 @@ install time.
 
 ## Run it
 
-Requires Node.js 24, Chrome, and a signed-in Claude Code (`claude`) on this machine. Source installs work on
+Requires Node.js 24, Chrome, and a signed-in Claude Code (`claude`) on this machine. The host uses that
+`claude` (version 2.1.326 or newer); without one it falls back to the copy bundled with the Agent SDK (~300 MB). Source installs work on
 Windows and macOS; the release package below is Windows-only.
 
 ```bash
@@ -72,9 +73,8 @@ The extension ID is fixed by the public key in `extension-key.json`, so the host
 
 ## Install from a release package (Windows, macOS)
 
-`npm run package` builds the extension and writes `release/pangolin-browser-<version>.zip` (run it on macOS
-to get executable `.command` files). On the target machine (Chrome, Node.js 24+, Claude Code signed in),
-unzip it and run `install.cmd` (Windows, double-click) or `bash install.command` (macOS, from Terminal). The
+`npm run package` builds the extension and writes `release/pangolin-browser-<version>.zip`. On the target machine (Chrome, Node.js 24+, Claude Code signed in),
+unzip it and double-click `install.cmd` (Windows) or `install.command` (macOS; the first time, right-click → Open, because the package is not signed). The
 installer copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser` or `~/Library/Application Support/PangolinBrowser`,
 runs `npm install --omit=dev` there (the Claude Agent SDK is a few hundred MB, so it needs network), and registers
 the native host. Then load the `extension` folder it prints as an unpacked extension (see `INSTALL.md` in the

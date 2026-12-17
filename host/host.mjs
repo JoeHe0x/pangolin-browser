@@ -8,10 +8,12 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { findLocalClaude } from './claude-local.mjs';
 import { applyConfig, previewConfig, readConfig, readSkillDetail, serverConfigForTest } from './config.mjs';
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
+const IDLE_MS = 15_000; // a run that produces nothing for this long is treated as stalled
 const runs = new Map(); // request id -> AbortController
 const waiting = new Map(); // callId / requestId -> resolve(reply from the Side Panel)
 
@@ -42,10 +44,17 @@ function resolveCwd(value) {
 }
 
 const modelCache = new Map(); // cwd -> Promise<{ models, commands }>; slash commands include the project's skills
+/** Prefer the user's own Claude Code; without one the SDK falls back to its bundled copy. */
+const claudeOptions = () => {
+  const local = findLocalClaude();
+  return local ? { pathToClaudeCodeExecutable: local.path } : {};
+};
+
 let account = null; // filled while the model list loads; never holds the email or organization
 
 /** Versions and sign-in state for the Side Panel's diagnostics. No paths, no account identity, no secrets. */
 function diagnostics() {
+  const local = findLocalClaude();
   let claudeCodeVersion;
   let sdkVersion;
   try {
@@ -62,7 +71,8 @@ function diagnostics() {
     type: 'info',
     node: process.version,
     platform: `${process.platform} ${arch()}`,
-    claudeCodeVersion,
+    claudeCodeVersion: local?.version ?? claudeCodeVersion,
+    claudeCodeSource: local ? 'local' : 'bundled',
     sdkVersion,
     account,
   };
@@ -78,7 +88,7 @@ function loadModels(cwd) {
         await new Promise((resolve) => (release = resolve));
       })();
       const abort = new AbortController();
-      const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [] } });
+      const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [], ...claudeOptions() } });
       try {
         const commands = await q.supportedCommands().then(
           (list) => list.map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
@@ -128,7 +138,7 @@ async function probeMcp(cwd, options = {}) {
     await new Promise((resolve) => (release = resolve));
   })();
   const abort = new AbortController();
-  const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [], ...options } });
+  const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [], ...claudeOptions(), ...options } });
   try {
     const deadline = Date.now() + MCP_PROBE_MS;
     let list = await q.mcpServerStatus();
@@ -467,6 +477,19 @@ async function runPrompt(req, attempt = 1) {
   let full = '';
   const browserCalls = new Set(); // tool_use ids of the browser tools, whose results the panel already has
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
+  // A dropped connection can leave the SDK waiting forever without an error. Abort when nothing arrives for IDLE_MS;
+  // while the panel is being asked (permission, browser tool) silence is expected, so the check is postponed.
+  let stalled = false;
+  let idleTimer;
+  const armIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (waiting.size) return armIdle();
+      stalled = true;
+      abort.abort();
+    }, IDLE_MS);
+  };
+  const stalledError = () => new Error('No response from the model for 5 minutes, the connection may have dropped. Send the message again.');
   try {
     const cwd = resolveCwd(cwdValue);
     const context = [...blocks, ...(files?.length ? storeFiles(id, files) : [])];
@@ -474,6 +497,7 @@ async function runPrompt(req, attempt = 1) {
       prompt: promptInput(text, context, images),
       options: {
         abortController: abort,
+        ...claudeOptions(),
         cwd,
         resume: sessionId,
         ...(typeof model === 'string' && model ? { model } : {}), // absent: follow the local Claude Code setting
@@ -510,7 +534,9 @@ async function runPrompt(req, attempt = 1) {
         },
       },
     });
+    armIdle();
     for await (const m of stream) {
+      armIdle();
       if ((m.type === 'assistant' || m.type === 'user') && m.uuid && !m.parent_tool_use_id) lastUuid = m.uuid;
       if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
         // Tools the agent runs itself (MCP servers, built-ins). The browser tools already reach the panel as tool_request.
@@ -544,6 +570,7 @@ async function runPrompt(req, attempt = 1) {
         return;
       }
     }
+    if (stalled) throw stalledError();
     send({ type: 'done', id, text: full, lastUuid });
   } catch (err) {
     console.error(err);
@@ -552,9 +579,11 @@ async function runPrompt(req, attempt = 1) {
       await new Promise((r) => setTimeout(r, 500 * attempt));
       return await runPrompt(req, attempt + 1); // await keeps the abort handle registered until the retry ends
     }
-    if (abort.signal.aborted) send({ type: 'done', id, text: full, lastUuid });
+    if (stalled) send({ type: 'error', id, message: stalledError().message });
+    else if (abort.signal.aborted) send({ type: 'done', id, text: full, lastUuid });
     else send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
   } finally {
+    clearTimeout(idleTimer);
     runs.delete(id);
   }
 }
@@ -630,6 +659,7 @@ async function suggestPrompts({ id, page, avoid, history, language, model, cwd: 
       }),
       options: {
         abortController: abort,
+        ...claudeOptions(),
         cwd: resolveCwd(cwdValue),
         systemPrompt: SUGGEST_PROMPT(typeof language === 'string' && language ? language.slice(0, 40) : 'English'),
         ...(typeof model === 'string' && model ? { model } : {}),
