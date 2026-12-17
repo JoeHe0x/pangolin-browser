@@ -25,11 +25,11 @@
 
 <Item.Root variant="outline" class="border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>
   <Item.Media variant="icon" class="rounded-full bg-warning/15 text-warning"><ShieldAlert /></Item.Media>
-  <Item.Content>
-    <Item.Title>
-      {t('Allow')} <code class="font-code">{source.tool}</code>{#if source.server}{' ' + t('from') + ' '}<code class="font-code">{source.server}</code>{/if}{t('?')}
+  <Item.Content class="min-w-0">
+    <Item.Title class="block w-full line-clamp-none break-words">
+      {t('Allow')} <code class="font-code break-all">{source.tool}</code>{#if source.server}{' ' + t('from') + ' '}<code class="font-code break-all">{source.server}</code>{/if}{t('?')}
     </Item.Title>
-    <Item.Description>
+    <Item.Description class="line-clamp-none break-words">
       {t('Web page content can steer the agent. Allow this only if it matches what you asked for.')}
     </Item.Description>
   </Item.Content>
