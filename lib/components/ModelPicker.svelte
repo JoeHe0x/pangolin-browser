@@ -1,10 +1,13 @@
 <script lang="ts">
+  import Check from '@lucide/svelte/icons/check';
+  import Search from '@lucide/svelte/icons/search';
   import { t } from '../i18n.svelte';
   import ModelIcon from './ModelIcon.svelte';
-  import { shortModelName } from '../model-brand';
+  import { modelProvider, shortModelName } from '../model-brand';
   import { buttonVariants } from '@/lib/components/ui/button/button.svelte';
   import { cn } from '@/lib/utils.js';
-  import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
+  import * as Popover from '@/lib/components/ui/popover';
+  import { Input } from '@/lib/components/ui/input';
   import type { Effort, ModelOption } from '../protocol';
 
   let {
@@ -25,71 +28,135 @@
     oneffort: (value: Effort | null) => void;
   } = $props();
 
-  const FOLLOW = '__follow__'; // radio values must be strings; this stands for "no choice"
   const effortNames: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }; // translated where shown
+  const OTHER = 'other';
 
+  let query = $state('');
+  let chosenProvider = $state<string | null>(null);
+
+  const providerOf = (m: ModelOption) => modelProvider(m.resolved, m.name, m.value)?.id ?? OTHER;
   const active = $derived(models.find((m) => m.resolved === activeModelId));
-  const followed = $derived(active ?? models.find((m) => m.value === 'default'));
+  const defaultEntry = $derived(models.find((m) => m.value === 'default'));
+  const followed = $derived(active ?? defaultEntry);
   /** The model whose effort levels apply: the chosen one, or what "Default" resolved to (last run, else the SDK default entry). */
-  const effective = $derived(model ? models.find((m) => m.value === model) : (active ?? models.find((m) => m.value === 'default')));
+  const effective = $derived(model ? models.find((m) => m.value === model) : followed);
   const label = $derived(effective ? shortModelName(effective) : (model ?? t('Default')));
+
+  // The SDK's own "default" entry is the Default row, not a provider entry.
+  const choices = $derived(models.filter((m) => m.value !== 'default'));
+  /** One rail entry per provider, in list order; a representative model supplies the logo. */
+  const providers = $derived.by(() => {
+    const seen = new Map<string, ModelOption>();
+    for (const m of choices) if (!seen.has(providerOf(m))) seen.set(providerOf(m), m);
+    return [...seen];
+  });
+  const provider = $derived(chosenProvider ?? (effective ? providerOf(effective) : providers[0]?.[0]));
+
+  const needle = $derived(query.trim().toLowerCase());
+  const visible = $derived(
+    needle
+      ? choices.filter((m) => `${m.name} ${m.value} ${m.description}`.toLowerCase().includes(needle)) // search spans all providers
+      : choices.filter((m) => providers.length < 2 || providerOf(m) === provider),
+  );
+
+  /** Effort stops: the model's own default, then each level it offers. */
+  const stops = $derived<(Effort | null)[]>([null, ...(effective?.efforts ?? [])]);
+  const stopName = (level: Effort | null) => (level ? t(effortNames[level]) : t('Default'));
+  const stopIndex = $derived(Math.max(0, stops.indexOf(effort)));
+
+  function reset(open: boolean) {
+    if (open) return;
+    query = '';
+    chosenProvider = null;
+  }
 </script>
 
-<DropdownMenu.Root>
-  <DropdownMenu.Trigger
+<Popover.Root onOpenChange={reset}>
+  <Popover.Trigger
     class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-xs text-muted-foreground')}
     aria-label={t('Model')}
   >
     <ModelIcon ids={[effective?.resolved, effective?.name, model]} class="size-3.5" />
     <span class="truncate">{label}</span>
-  </DropdownMenu.Trigger>
+    {#if effort}<span class="shrink-0 text-muted-foreground/70">{t(effortNames[effort])}</span>{/if}
+  </Popover.Trigger>
 
-  <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="max-h-80 w-64 text-xs">
+  <Popover.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="w-80 gap-0 p-0 text-xs">
+    <div class="flex items-center gap-2 border-b border-border px-3">
+      <Search class="size-3.5 shrink-0 text-muted-foreground" />
+      <Input bind:value={query} placeholder={t('Search all models')} class="h-9 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0" />
+    </div>
+
     {#if error}
-      <p class="px-2 py-1.5 text-destructive">{t('Could not load the model list. Using your Claude Code default.')}</p>
+      <p class="px-3 py-2 text-destructive">{t('Could not load the model list. Using your Claude Code default.')}</p>
     {/if}
 
-    <DropdownMenu.RadioGroup value={model ?? FOLLOW} onValueChange={(v) => onmodel(v === FOLLOW ? null : v)}>
-      <DropdownMenu.RadioItem value={FOLLOW} class="py-1.5">
-        <ModelIcon ids={[followed?.resolved, followed?.name]} />
-        <span class="min-w-0 flex-1">
-          <span class="block">{t('Default')}</span>
-          <span class="block truncate text-muted-foreground">
-            {followed ? t('Follows Claude Code: {name}', { name: shortModelName(followed) }) : t('Follows your Claude Code setting')}
-          </span>
-        </span>
-      </DropdownMenu.RadioItem>
-      <!-- The SDK's own "default" entry is the Default row above. -->
-      {#each models.filter((m) => m.value !== 'default') as m (m.value)}
-        <DropdownMenu.RadioItem value={m.value} class="py-1.5">
-          <ModelIcon ids={[m.resolved, m.name, m.value]} />
-          <span class="min-w-0 flex-1">
-            <span class="block">{m.name}</span>
-            <span class="block truncate text-muted-foreground">{m.description}</span>
-          </span>
-        </DropdownMenu.RadioItem>
-      {/each}
-    </DropdownMenu.RadioGroup>
-  </DropdownMenu.Content>
-</DropdownMenu.Root>
+    <div class="flex max-h-64 min-h-0">
+      {#if providers.length > 1 && !needle}
+        <div class="flex shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-1.5">
+          {#each providers as [id, m] (id)}
+            <button
+              type="button"
+              class={cn('flex size-7 items-center justify-center rounded-md hover:bg-accent', id === provider && 'bg-accent')}
+              aria-label={id}
+              aria-pressed={id === provider}
+              onclick={() => (chosenProvider = id)}
+            >
+              <ModelIcon ids={[m.resolved, m.name, m.value]} />
+            </button>
+          {/each}
+        </div>
+      {/if}
 
-{#if effective && effective.efforts.length > 0}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger
-      class={cn(buttonVariants({ variant: 'secondary', size: 'xs' }), 'shrink-0 rounded-full px-2 text-xs', effort ? 'text-foreground' : 'text-muted-foreground')}
-      aria-label={t('Effort')}
-    >
-      {effort ? t(effortNames[effort]) : t('Effort')}
-    </DropdownMenu.Trigger>
-
-    <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="w-40 text-xs">
-      <DropdownMenu.RadioGroup value={effort ?? FOLLOW} onValueChange={(v) => oneffort(v === FOLLOW ? null : (v as Effort))}>
-        {#each [FOLLOW, ...effective.efforts] as level (level)}
-          <DropdownMenu.RadioItem value={level} class="py-1.5">
-            {level === FOLLOW ? t('Default') : t(effortNames[level as Effort])}
-          </DropdownMenu.RadioItem>
+      <div class="min-w-0 flex-1 overflow-y-auto p-1.5">
+        {#if !needle}
+          <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(null)}>
+            <span class="min-w-0 flex-1">
+              <span class="block">{t('Default')}</span>
+              <span class="block truncate text-muted-foreground">
+                {followed ? t('Follows Claude Code: {name}', { name: shortModelName(followed) }) : t('Follows your Claude Code setting')}
+              </span>
+            </span>
+            {#if !model}<Check class="size-3.5 shrink-0" />{/if}
+          </button>
+        {/if}
+        {#each visible as m (m.value)}
+          <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(m.value)}>
+            <ModelIcon ids={[m.resolved, m.name, m.value]} />
+            <span class="min-w-0 flex-1">
+              <span class="block">{m.name}</span>
+              <span class="block truncate text-muted-foreground">{m.description}</span>
+            </span>
+            {#if model === m.value}<Check class="size-3.5 shrink-0" />{/if}
+          </button>
         {/each}
-      </DropdownMenu.RadioGroup>
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{/if}
+      </div>
+    </div>
+
+    {#if stops.length > 1}
+      <div class="flex items-center gap-3 border-t border-border px-3 py-2.5">
+        <span class="w-16 shrink-0 truncate text-sm font-medium">{stopName(effort)}</span>
+        <div role="radiogroup" aria-label={t('Effort')} class="flex h-8 min-w-0 flex-1 rounded-full bg-muted p-1">
+          {#each stops as level, i (level ?? 'default')}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={i === stopIndex}
+              aria-label={stopName(level)}
+              title={stopName(level)}
+              class="group flex flex-1 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onclick={() => oneffort(level)}
+            >
+              <span
+                class={cn(
+                  'rounded-full transition-all',
+                  i === stopIndex ? 'size-6 bg-primary shadow-sm' : 'size-1.5 bg-muted-foreground/50 group-hover:size-2.5 group-hover:bg-muted-foreground',
+                )}
+              ></span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </Popover.Content>
+</Popover.Root>

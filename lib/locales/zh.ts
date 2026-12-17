@@ -163,6 +163,7 @@ const zh: Record<string, string> = {
   Default: '默认',
   Model: '模型',
   Effort: '强度',
+  'Search all models': '搜索所有模型',
   Low: '低',
   Medium: '中',
   High: '高',
