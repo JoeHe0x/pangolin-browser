@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { findLocalClaude } from './claude-local.mjs';
-import { applyConfig, previewConfig, readConfig, readSkillDetail, serverConfigForTest } from './config.mjs';
+import { applyConfig, effectivePermissionMode, previewConfig, readConfig, readSkillDetail, serverConfigForTest, setPermissionMode } from './config.mjs';
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
@@ -186,9 +186,21 @@ async function testMcpServer(server, original, cwd) {
   return { ...result, name: server.name };
 }
 
+/** Permission mode from Claude Code's settings; unreadable settings fall back to the safe default. */
+function permissionModeFor(cwd) {
+  try {
+    return effectivePermissionMode(cwd);
+  } catch (err) {
+    console.error(err);
+    return 'default';
+  }
+}
+
 async function sendModels(cwdValue) {
   try {
-    const { models, commands } = await loadModels(resolveCwd(cwdValue));
+    const cwd = resolveCwd(cwdValue);
+    send({ type: 'permission_mode', mode: permissionModeFor(cwd) });
+    const { models, commands } = await loadModels(cwd);
     send({ type: 'models', models });
     send({ type: 'commands', commands });
     send(diagnostics());
@@ -492,6 +504,9 @@ async function runPrompt(req, attempt = 1) {
   const stalledError = () => new Error('No response from the model for 5 minutes, the connection may have dropped. Send the message again.');
   try {
     const cwd = resolveCwd(cwdValue);
+    // Claude Code's "full access" mode (permissions.defaultMode: "bypassPermissions"): Claude Code runs its default
+    // built-in tools too, and skips permission checks except deny rules. Other modes keep the restricted tool list.
+    const fullAccess = permissionModeFor(cwd) === 'bypassPermissions';
     const context = [...blocks, ...(files?.length ? storeFiles(id, files) : [])];
     const stream = query({
       prompt: promptInput(text, context, images),
@@ -505,7 +520,10 @@ async function runPrompt(req, attempt = 1) {
         includePartialMessages: true,
         thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
         // No built-in tools (Bash, file access), except Read/Grep once a file was stored, limited to those files below.
-        tools: [...(filesDir ? FILE_TOOLS : []), 'AskUserQuestion'], // the agent asks the user through a form in the panel
+        // In full access, leave `tools` unset so Claude Code's default built-in tools (Bash, Edit, ...) are available.
+        ...(fullAccess
+          ? { allowDangerouslySkipPermissions: true }
+          : { tools: [...(filesDir ? FILE_TOOLS : []), 'AskUserQuestion'] }), // AskUserQuestion asks through a form in the panel
         hooks: {
           // The panel shows AskUserQuestion as a form, which beats a chat reply that asks the user to type values back.
           UserPromptSubmit: [
@@ -521,24 +539,29 @@ async function runPrompt(req, attempt = 1) {
               ],
             },
           ],
-          PreToolUse: [
-            {
-              matcher: [...FILE_TOOLS].join('|'),
-              hooks: [
-                async (hook) => ({
-                  hookSpecificOutput: {
-                    hookEventName: 'PreToolUse',
-                    permissionDecision: inFilesDir(hook.tool_input) ? 'allow' : 'deny',
-                    permissionDecisionReason: 'Only the attached files can be read.',
+          ...(fullAccess
+            ? {}
+            : {
+                PreToolUse: [
+                  {
+                    matcher: [...FILE_TOOLS].join('|'),
+                    hooks: [
+                      async (hook) => ({
+                        hookSpecificOutput: {
+                          hookEventName: 'PreToolUse',
+                          permissionDecision: inFilesDir(hook.tool_input) ? 'allow' : 'deny',
+                          permissionDecisionReason: 'Only the attached files can be read.',
+                        },
+                      }),
+                    ],
                   },
-                }),
-              ],
-            },
-          ],
+                ],
+              }),
         },
         mcpServers: { browser: browserServer(id, abort.signal) },
-        // Anything but the read-only browser tools is confirmed by the user in the Side Panel.
-        canUseTool: async (toolName, input, { signal }) => {
+        // Anything but the read-only browser tools is confirmed by the user in the Side Panel, unless Claude's own
+        // permission rules or mode decide it first.
+        canUseTool: async (toolName, input, { signal, matchedAskRule, decisionReasonType }) => {
           if (toolName === 'AskUserQuestion') {
             const requestId = randomUUID();
             const reply = await ask({ type: 'question_request', id, requestId, questions: input.questions }, requestId, signal);
@@ -546,9 +569,13 @@ async function runPrompt(req, attempt = 1) {
               ? { behavior: 'allow', updatedInput: { ...input, answers: reply.answers } }
               : { behavior: 'deny', message: 'The user dismissed the question without answering.' };
           }
-          if (PRE_APPROVED.has(toolName) || (FILE_TOOLS.has(toolName) && inFilesDir(input))) return { behavior: 'allow', updatedInput: input };
+          // An explicit ask rule in Claude's settings is the user asking to be prompted: never pre-approve past it.
+          const forcedAsk = Boolean(matchedAskRule) || decisionReasonType === 'rule';
+          if (!forcedAsk && (PRE_APPROVED.has(toolName) || (FILE_TOOLS.has(toolName) && inFilesDir(input)))) {
+            return { behavior: 'allow', updatedInput: input };
+          }
           const requestId = randomUUID();
-          const reply = await ask({ type: 'permission_request', id, requestId, tool: toolName, input }, requestId, signal);
+          const reply = await ask({ type: 'permission_request', id, requestId, tool: toolName, input, ...(forcedAsk ? { askRule: true } : {}) }, requestId, signal);
           return reply.allow
             ? { behavior: 'allow', updatedInput: input }
             : { behavior: 'deny', message: 'The user denied this action.' };
@@ -571,7 +598,7 @@ async function runPrompt(req, attempt = 1) {
         }
       }
       if (m.type === 'system' && m.subtype === 'init') {
-        send({ type: 'session', id, sessionId: m.session_id, model: m.model });
+        send({ type: 'session', id, sessionId: m.session_id, model: m.model, permissionMode: m.permissionMode });
       } else if (m.type === 'stream_event') {
         const e = m.event;
         if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
@@ -722,6 +749,16 @@ function handle(msg) {
   } else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId, msg.cwd);
   else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
   else if (msg.type === 'permission_reply' || msg.type === 'question_reply') waiting.get(msg.requestId)?.(msg);
+  else if (msg.type === 'set_permission_mode') {
+    let cwd;
+    try {
+      cwd = resolveCwd(msg.cwd);
+      send({ type: 'permission_mode', mode: setPermissionMode(msg.mode, cwd) });
+    } catch (err) {
+      console.error(err);
+      send({ type: 'permission_mode', mode: cwd ? permissionModeFor(cwd) : 'default', error: reasonOf(err, 'Could not update the permission mode.') });
+    }
+  }
   else if (msg.type === 'config_read') {
     try {
       send({ type: 'config', id: msg.id, snapshot: readConfig(resolveCwd(msg.cwd)) });

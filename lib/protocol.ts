@@ -2,6 +2,7 @@
 export const HOST_NAME = 'com.pangolin.browser';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type PermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'dontAsk' | 'auto';
 /** One selectable model; `efforts` is empty when the model has no effort levels. */
 export type ModelOption = { value: string; resolved: string; name: string; description: string; efforts: Effort[] };
 
@@ -167,6 +168,8 @@ export type ClientMessage =
   | { type: 'permission_reply'; requestId: string; allow: boolean }
   /** The user's answers keyed by question text; absent when the form was dismissed. */
   | { type: 'question_reply'; requestId: string; answers?: Record<string, string> }
+  /** Change `permissions.defaultMode` in the user's Claude settings. */
+  | { type: 'set_permission_mode'; mode: PermissionMode; cwd?: string }
   | { type: 'config_read'; id: string; cwd?: string }
   /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
   | { type: 'config_status'; id: string; cwd?: string }
@@ -178,7 +181,8 @@ export type ClientMessage =
 
 export type HostMessage =
   | { type: 'ready'; version: string }
-  | { type: 'session'; id: string; sessionId: string; model: string }
+  | { type: 'session'; id: string; sessionId: string; model: string; permissionMode?: PermissionMode }
+  | { type: 'permission_mode'; mode: PermissionMode; error?: string }
   | { type: 'models'; models: ModelOption[]; error?: string }
   | { type: 'commands'; commands: CommandInfo[] }
   | ({ type: 'info' } & HostInfo)
@@ -189,7 +193,7 @@ export type HostMessage =
   | { type: 'tool_use'; id: string; callId: string; name: string; input?: string }
   | { type: 'tool_end'; id: string; callId: string; ok: boolean; content: string }
   | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
-  | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
+  | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown>; askRule?: boolean }
   | { type: 'question_request'; id: string; requestId: string; questions: AgentQuestion[] }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }

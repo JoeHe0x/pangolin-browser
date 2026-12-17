@@ -134,6 +134,7 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
   SDK 自带的那份（约 300 MB）。发布包安装时若找到可用的本机版本，就用 `--omit=optional` 不下载自带的那份。诊断里显示实际使用的版本和来源。
 - 内置的 Bash、文件写入默认关闭（`tools: []`）。**这不会关闭 MCP 工具**：用户配置的 MCP 工具对 Agent 可见，
   只是除浏览器只读工具外，每次调用都要经 `canUseTool` 的确认卡片。
+- 权限模式与规则沿用 Claude Code 设置：`permissions.allow` / `ask` / `deny` 由 Claude Code 原生执行；显式的 `ask` 规则会优先于 host 的只读预放行。`permissions.defaultMode` 由 Claude Code 读取（本地 > 项目 > 用户，但项目/本地设置里的 `bypassPermissions`、`auto` 按 Claude 规则忽略，`disableBypassPermissionsMode: "disable"` 会关闭完全访问）。在 `~/.claude/settings.json` 设置 `defaultMode: "bypassPermissions"`（完全访问）时，宿主按 Claude Code 默认工具集开放内置工具（含 Bash 等），除 `deny` 规则外不经 `canUseTool` 确认，侧边栏显示完全访问风险提示；其他模式仍保持上述内置工具白名单与确认卡片。输入框下方的权限模式下拉框直接读写用户设置里的 `permissions.defaultMode`，不另存扩展自己的权限配置。
 - 确认卡片显示工具名与来源 MCP server、具体参数，并提示"网页内容可能诱导 Agent"。
 - 只读浏览器工具（`get_page`、`screenshot`）在 host 的 `canUseTool` 里预先放行（列入白名单，而不是 `allowedTools`，
   以便仍能看到每次调用）；其余一切工具由 SDK 的 `canUseTool` 回调转成侧边栏确认卡片。提供"拒绝"、"允许一次"和"本会话允许"。后者按工具名记住（如 `mcp__browser__click`），只在面板内存里保存，新建聊天或关闭面板即失效；它不按参数区分，所以对 `click`/`type` 这类能操作页面的工具要慎用。

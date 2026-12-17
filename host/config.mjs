@@ -187,6 +187,67 @@ function effectiveSkillOverrides() {
   return merged;
 }
 
+const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk', 'auto']);
+/** Modes that project and local settings cannot select on their own; Claude Code ignores them there. */
+const USER_ONLY_MODES = new Set(['bypassPermissions', 'auto']);
+
+/**
+ * The permission mode Claude Code will start a session with for this folder, following its own settings rules:
+ * local > project > user for `permissions.defaultMode`, but only user settings may select bypassPermissions or auto,
+ * and `disableBypassPermissionsMode` in any settings file turns bypass mode off. Used to decide whether the session
+ * runs with Claude Code's default built-in tools (full access) or the restricted browser-only tool list.
+ */
+export function effectivePermissionMode(cwd) {
+  return inProject(cwd, () => {
+    const userPath = resolve(userSettingsPath());
+    const files = [
+      { scope: 'local', path: localSettingsPath() },
+      // When the folder is the home folder, the project settings path is the user settings file itself.
+      ...(resolve(join(projectDir(), '.claude', 'settings.json')) === userPath ? [] : [{ scope: 'project', path: join(projectDir(), '.claude', 'settings.json') }]),
+      { scope: 'user', path: userSettingsPath() },
+    ];
+    const seen = new Set();
+    const settings = [];
+    for (const file of files) {
+      const key = resolve(file.path);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      settings.push({ scope: file.scope, data: existsSync(file.path) ? jsonOnDisk(file.path) : {} });
+    }
+    const bypassDisabled = settings.some(({ data }) => data.permissions?.disableBypassPermissionsMode === 'disable');
+    for (const { scope, data } of settings) {
+      let mode = data.permissions?.defaultMode;
+      if (mode === 'manual') mode = 'default';
+      if (!PERMISSION_MODES.has(mode)) continue;
+      if (USER_ONLY_MODES.has(mode) && scope !== 'user') continue;
+      if (mode === 'bypassPermissions' && bypassDisabled) continue;
+      return mode;
+    }
+    return 'default';
+  });
+}
+
+/** Change `permissions.defaultMode` in the user's Claude settings, keeping everything else in that file. */
+export function setPermissionMode(mode, cwd) {
+  if (!PERMISSION_MODES.has(mode)) throw new Error('Unknown permission mode.');
+  inProject(cwd, () => {
+    const path = userSettingsPath();
+    const beforeText = readText(path);
+    const data = parseJsonText(path, beforeText, {});
+    if (!isPlainObject(data)) throw new Error(`${label(path)} must contain a JSON object.`);
+    const permissions = isPlainObject(data.permissions) ? data.permissions : {};
+    if (mode === 'default') delete permissions.defaultMode;
+    else permissions.defaultMode = mode;
+    if (Object.keys(permissions).length === 0) delete data.permissions;
+    else data.permissions = permissions;
+    const eol = beforeText === null ? '\n' : beforeText.endsWith('\n') ? '\n' : '';
+    const indent = beforeText?.match(/^[ \t]+/m)?.[0]?.includes('\t') ? '\t' : '  ';
+    const afterText = JSON.stringify(data, null, indent) + eol;
+    if (afterText !== beforeText) writeAtomic(path, afterText, 0o600);
+  });
+  return effectivePermissionMode(cwd);
+}
+
 /** `mcp__…` permission rules from the user, project and local settings, grouped by what they do. Other rules are not sent. */
 function readToolRules() {
   const rules = { allow: [], ask: [], deny: [] };

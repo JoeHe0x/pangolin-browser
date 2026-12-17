@@ -180,6 +180,13 @@ const zh: Record<string, string> = {
   'Allow for this chat': '本对话允许',
   'Allow once': '允许一次',
   'Skip this confirmation for {tool} until you start a new chat': '在开始新对话之前，不再确认 {tool}',
+  'Full access is on in your Claude Code settings: Claude can run commands, change files and act on pages without asking.':
+    'Claude Code 设置已开启完全访问：Claude 可以不经确认运行命令、修改文件并操作页面。',
+  'Permission mode': '权限模式',
+  'Full access': '完全访问',
+  Plan: '计划',
+  "Don't ask": '不询问',
+  'Accept edits': '接受编辑',
   // agent questions
   'The agent needs your input': 'Agent 需要你补充信息',
   'Or type your own answer': '或输入你自己的答案',

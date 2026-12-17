@@ -2,6 +2,7 @@
   import { t } from '../../lib/i18n.svelte';
   import Blocks from '@lucide/svelte/icons/blocks';
   import Plus from '@lucide/svelte/icons/plus';
+  import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import { Button } from '@/lib/components/ui/button';
   import { onMount } from 'svelte';
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
@@ -14,6 +15,7 @@
   import NewMessagesPill from '../../lib/components/NewMessagesPill.svelte';
   import PageSuggestions from '../../lib/components/PageSuggestions.svelte';
   import PermissionCard from '../../lib/components/PermissionCard.svelte';
+  import PermissionModePicker from '../../lib/components/PermissionModePicker.svelte';
   import QuestionCard from '../../lib/components/QuestionCard.svelte';
   import Turn from '../../lib/components/Turn.svelte';
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
@@ -116,6 +118,12 @@
     </Button>
     <Diagnostics {host} />
   </header>
+  {#if host.permissionMode === 'bypassPermissions'}
+    <div role="alert" class="flex items-start gap-2 border-b border-warning/40 bg-warning/10 px-3.5 py-2 text-xs text-warning">
+      <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
+      <p>{t('Full access is on in your Claude Code settings: Claude can run commands, change files and act on pages without asking.')}</p>
+    </div>
+  {/if}
 
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
@@ -180,6 +188,9 @@
       onstopsharing={() => (host.sharing = false)}
       onshare={() => (host.sharing = true)}
     >
+      {#snippet leftTools()}
+        <PermissionModePicker mode={host.permissionMode} disabled={!ready} onchange={(mode) => host.setPermissionMode(mode)} />
+      {/snippet}
       {#snippet tools()}
         <ModelPicker
           models={host.models}

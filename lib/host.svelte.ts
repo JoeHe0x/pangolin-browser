@@ -4,7 +4,7 @@ import { cancelPick, describePicked, pickElement, type PickedElement } from './e
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -34,6 +34,8 @@ export type PermissionPrompt = {
   input: Record<string, unknown>;
   /** What the call acts on, looked up now: the element for click/type/select, the tab for close_tab, the bookmark for removing one. `null` when it is gone. */
   target?: { tag: string; text: string } | null;
+  /** An explicit ask rule in Claude's settings forces this prompt; it cannot be remembered for the chat. */
+  askRule?: boolean;
 };
 
 /** Connects the Side Panel directly to the native host (a service worker would be suspended mid-stream). */
@@ -55,6 +57,8 @@ export class HostConnection {
   commands = $state<CommandInfo[]>([]);
   hostVersion = $state<string | null>(null);
   info = $state<HostInfo | null>(null);
+  /** Claude Code's permission mode for the current folder; `bypassPermissions` is full access. */
+  permissionMode = $state<PermissionMode>('default');
   modelsError = $state<string | null>(null);
   /** `null` follows the local Claude Code setting. */
   model = $state<string | null>(null);
@@ -109,7 +113,8 @@ export class HostConnection {
         this.status = 'ready';
         this.hostVersion = msg.version;
         void this.#projectLoaded.then(() => {
-          port.postMessage({ type: 'list_models', cwd: this.project ?? undefined } satisfies ClientMessage);
+          if (this.#port !== port) return;
+          this.#post({ type: 'list_models', cwd: this.project ?? undefined } satisfies ClientMessage);
           return this.#restoreLatest();
         });
         return;
@@ -121,6 +126,11 @@ export class HostConnection {
       }
       if (msg.type === 'commands') {
         this.commands = msg.commands;
+        return;
+      }
+      if (msg.type === 'permission_mode') {
+        if (msg.error) this.error = msg.error;
+        else this.permissionMode = msg.mode;
         return;
       }
       if (msg.type === 'history') {
@@ -170,6 +180,7 @@ export class HostConnection {
           this.currentSessionId = msg.sessionId;
           this.#remember(msg.sessionId);
           this.activeModelId = msg.model;
+          if (msg.permissionMode) this.permissionMode = msg.permissionMode;
           break;
         case 'delta': {
           this.#endThinking();
@@ -201,7 +212,7 @@ export class HostConnection {
           void this.#runTool(msg.id, msg.callId, msg.name, msg.args);
           break;
         case 'permission_request':
-          void this.#askPermission(msg.requestId, msg.tool, msg.input);
+          void this.#askPermission(msg.requestId, msg.tool, msg.input, msg.askRule);
           break;
         case 'question_request':
           this.#endThinking();
@@ -220,6 +231,7 @@ export class HostConnection {
     });
 
     port.onDisconnect.addListener(() => {
+      if (this.#port === port) this.#port = null;
       this.status = 'disconnected';
       this.#finish('failed');
       const reason = new Error(chrome.runtime.lastError?.message ?? t('Host disconnected'));
@@ -240,8 +252,24 @@ export class HostConnection {
 
     return () => {
       stopWatching();
-      port.disconnect();
+      if (this.#port === port) this.#port = null;
+      try {
+        port.disconnect();
+      } catch {
+        // already disconnected
+      }
     };
+  }
+
+  /** Send to the host if the port is still open; a lost connection is reported by onDisconnect. */
+  #post(message: ClientMessage): boolean {
+    if (!this.#port) return false;
+    try {
+      this.#port.postMessage(message);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Follow the active tab; switching tabs shares the new one again. */
@@ -350,7 +378,7 @@ export class HostConnection {
       return;
     }
     this.#pendingEdit = { text, elements: user.elements, attachments: user.attachments, index, parentUuid: user.parentUuid };
-    this.#port?.postMessage({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid, cwd: this.project ?? undefined } satisfies ClientMessage);
+    this.#post({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid, cwd: this.project ?? undefined } satisfies ClientMessage);
   }
 
   #applyFork(from: string, sessionId: string, error?: string) {
@@ -372,7 +400,7 @@ export class HostConnection {
   }
 
   async #dispatch(text: string, elements?: PickedElement[], attachments: Attachment[] = []) {
-    if (!this.#port || this.#activeId) return;
+    if (this.status !== 'ready' || !this.#port || this.#activeId) return;
     const id = crypto.randomUUID();
     this.#cancelled = false;
     this.#activeId = id; // claim the slot before awaiting so a second send cannot interleave
@@ -403,7 +431,10 @@ export class HostConnection {
       effort: this.effort ?? undefined,
       cwd: this.project ?? undefined,
     };
-    this.#port.postMessage(msg);
+    if (!this.#post(msg)) {
+      this.#finish('failed');
+      this.error = t('Host disconnected');
+    }
   }
 
   /** Model-written prompt ideas for a page. `avoid` (shown or dismissed ones) asks for fresh ideas and skips the cache. */
@@ -415,6 +446,7 @@ export class HostConnection {
     if (cached) return cached;
     const site = siteOf(tab.url);
     const [text, history] = await Promise.all([readExcerpt(tab.id), site ? recallQuestions(site) : []]);
+    if (this.status !== 'ready' || !this.#port) return [];
     const id = crypto.randomUUID();
     const items = await new Promise<string[]>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -422,7 +454,7 @@ export class HostConnection {
         reject(new Error(t('The host did not respond.')));
       }, 45_000);
       this.#suggestPending.set(id, { resolve, reject, timer });
-      this.#port?.postMessage({
+      const sent = this.#post({
         type: 'suggest',
         id,
         page: { title: tab.title, url: tab.url, text },
@@ -432,6 +464,11 @@ export class HostConnection {
         model: this.model ?? undefined,
         cwd: this.project ?? undefined,
       } satisfies ClientMessage);
+      if (!sent) {
+        clearTimeout(timer);
+        this.#suggestPending.delete(id);
+        reject(new Error(t('The local host is not connected.')));
+      }
     });
     if (items.length) {
       if (this.#suggestCache.size >= 50) this.#suggestCache.delete(this.#suggestCache.keys().next().value!);
@@ -510,14 +547,18 @@ export class HostConnection {
         reject(new Error(t('The host did not respond.')));
       }, timeoutMs);
       this.#configPending.set(id, { resolve, reject, timer });
-      this.#port?.postMessage({ ...message, id, cwd: this.project ?? undefined } as ClientMessage);
+      if (!this.#post({ ...message, id, cwd: this.project ?? undefined } as ClientMessage)) {
+        clearTimeout(timer);
+        this.#configPending.delete(id);
+        reject(new Error(t('The local host is not connected.')));
+      }
     });
   }
 
   cancel() {
     const id = this.#activeId;
     if (id) this.#cancelled = true;
-    if (id) this.#port?.postMessage({ type: 'cancel', id } satisfies ClientMessage);
+    if (id) this.#post({ type: 'cancel', id } satisfies ClientMessage);
   }
 
   setModel(value: string | null) {
@@ -531,6 +572,13 @@ export class HostConnection {
   setEffort(value: Effort | null) {
     this.effort = value;
     void this.#savePreference();
+  }
+
+  setPermissionMode(mode: PermissionMode) {
+    if (this.status !== 'ready') return;
+    if (!this.#post({ type: 'set_permission_mode', mode, cwd: this.project ?? undefined } satisfies ClientMessage)) {
+      this.error = t('Host disconnected');
+    }
   }
 
   async #loadPreference() {
@@ -555,7 +603,7 @@ export class HostConnection {
     this.project = cwd;
     if (cwd) this.recentProjects = [cwd, ...this.recentProjects.filter((p) => p !== cwd)].slice(0, MAX_RECENT_PROJECTS);
     void chrome.storage.local.set({ [PROJECT_KEY]: { current: this.project, recent: $state.snapshot(this.recentProjects) } });
-    this.#port?.postMessage({ type: 'list_models', cwd: cwd ?? undefined } satisfies ClientMessage); // slash commands include the folder's skills
+    this.#post({ type: 'list_models', cwd: cwd ?? undefined } satisfies ClientMessage); // slash commands include the folder's skills
   }
 
   /** Work in another folder: a chat belongs to one folder, so this starts a new chat there. */
@@ -571,7 +619,10 @@ export class HostConnection {
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       this.#folderPending.set(id, { resolve, reject });
-      this.#port?.postMessage({ type: 'pick_folder', id } satisfies ClientMessage);
+      if (!this.#post({ type: 'pick_folder', id } satisfies ClientMessage)) {
+        this.#folderPending.delete(id);
+        reject(new Error(t('The local host is not connected.')));
+      }
     });
   }
 
@@ -595,8 +646,8 @@ export class HostConnection {
     if (!prompt) return;
     this.permission = null;
     this.messages.push({ role: 'decision', tool: prompt.tool, allow, forChat });
-    if (allow && forChat && prompt.tool !== ALWAYS_ASK) this.#allowedTools.add(prompt.tool);
-    this.#port?.postMessage({ type: 'permission_reply', requestId: prompt.requestId, allow } satisfies ClientMessage);
+    if (allow && forChat && prompt.tool !== ALWAYS_ASK && !prompt.askRule) this.#allowedTools.add(prompt.tool);
+    this.#post({ type: 'permission_reply', requestId: prompt.requestId, allow } satisfies ClientMessage);
   }
 
   /** `answers` maps each question's text to the chosen labels (comma-joined) or the typed text; `null` dismisses the form. */
@@ -604,12 +655,12 @@ export class HostConnection {
     const prompt = this.question;
     if (!prompt) return;
     this.question = null;
-    this.#port?.postMessage({ type: 'question_reply', requestId: prompt.requestId, ...(answers ? { answers } : {}) } satisfies ClientMessage);
+    this.#post({ type: 'question_reply', requestId: prompt.requestId, ...(answers ? { answers } : {}) } satisfies ClientMessage);
   }
 
-  async #askPermission(requestId: string, tool: string, input: Record<string, unknown>) {
-    if (this.#allowedTools.has(tool) && tool !== ALWAYS_ASK) {
-      this.#port?.postMessage({ type: 'permission_reply', requestId, allow: true } satisfies ClientMessage);
+  async #askPermission(requestId: string, tool: string, input: Record<string, unknown>, askRule = false) {
+    if (!askRule && this.#allowedTools.has(tool) && tool !== ALWAYS_ASK) {
+      this.#post({ type: 'permission_reply', requestId, allow: true } satisfies ClientMessage);
       return;
     }
     let target: PermissionPrompt['target'];
@@ -621,7 +672,8 @@ export class HostConnection {
     } else if (tool === 'mcp__browser__manage_bookmarks' && input.action === 'remove' && typeof input.id === 'string') {
       target = await describeBookmark(input.id);
     }
-    this.permission = { requestId, tool, input, target };
+    if (this.status !== 'ready') return;
+    this.permission = { requestId, tool, input, target, ...(askRule ? { askRule: true } : {}) };
   }
 
   async #runTool(runId: string, callId: string, name: ToolName, args?: ToolArgs) {
@@ -645,7 +697,7 @@ export class HostConnection {
       }
       reply = { type: 'tool_result', callId, ok: false, error };
     }
-    if (this.#activeId === runId) this.#port?.postMessage(reply); // the run may have ended meanwhile
+    if (this.#activeId === runId) this.#post(reply); // the run may have ended meanwhile
   }
 
   /** Record a chat the first time the host reports it, and bump it on later runs. */
@@ -660,6 +712,7 @@ export class HostConnection {
   /** On first connect, pick up where the last chat left off. */
   async #restoreLatest() {
     this.sessions = await loadSessionRecords();
+    if (this.status !== 'ready') return;
     const latest = this.sessions[0];
     if (latest && this.messages.length === 0 && !this.#sessionId) this.openSession(latest.id);
   }
@@ -672,7 +725,7 @@ export class HostConnection {
     this.loadingSession = true;
     const cwd = this.sessions.find((r) => r.id === sessionId)?.cwd;
     this.#useProject(cwd ?? null); // the chat runs where it started, so the page and commands follow it
-    this.#port?.postMessage({ type: 'load_session', sessionId, cwd } satisfies ClientMessage);
+    this.#post({ type: 'load_session', sessionId, cwd } satisfies ClientMessage);
   }
 
   #applyHistory(sessionId: string, items: HistoryItem[], lastUuid: string | undefined, error?: string) {
@@ -716,7 +769,7 @@ export class HostConnection {
     if (!record || !title.trim()) return;
     record.title = title.trim();
     // Keep Claude Code's own session list in step, so the chat has one name everywhere.
-    this.#port?.postMessage({ type: 'rename_session', sessionId, title: record.title, cwd: record.cwd } satisfies ClientMessage);
+    this.#post({ type: 'rename_session', sessionId, title: record.title, cwd: record.cwd } satisfies ClientMessage);
     void saveSessionRecords(this.sessions);
   }
 

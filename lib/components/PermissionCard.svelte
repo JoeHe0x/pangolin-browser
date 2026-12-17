@@ -19,8 +19,8 @@
     const { command, expression } = prompt.input;
     return typeof command === 'string' ? command : typeof expression === 'string' ? expression : JSON.stringify(prompt.input, null, 2);
   });
-  /** `evaluate` runs code in the page, so the confirmation is never remembered for the chat. */
-  const askEveryTime = $derived(source.server === 'browser' && source.tool === 'evaluate');
+  /** `evaluate` runs code in the page, and tools named by an explicit ask rule in Claude's settings, are asked every time. */
+  const askEveryTime = $derived((source.server === 'browser' && source.tool === 'evaluate') || Boolean(prompt.askRule));
 </script>
 
 <Item.Root variant="outline" class="border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>

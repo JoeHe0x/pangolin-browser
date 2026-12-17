@@ -32,6 +32,12 @@ Status: locally usable on Windows and macOS.
   "debugging this browser" bar. Every other tool, including those of the MCP servers Claude Code already has, asks for confirmation in the
   panel (unless your own Claude settings allow it) and shows up in the chat as a trace row. Skills are
   available too.
+- **Permissions:** permission rules and mode come from your Claude Code settings (`~/.claude/settings.json` and the
+  project's `.claude/settings*.json`). Read-only browser tools run without asking; every other tool asks in the panel
+  unless Claude's `permissions.allow` rules allow it. Setting `"permissions": { "defaultMode": "bypassPermissions" }`
+  in your user settings turns on full access: Claude Code's default built-in tools (including Bash) become available
+  and actions skip the confirmation card (except explicit deny rules); the panel shows a warning while it is on.
+  The permission-mode dropdown in the composer changes that Claude Code `permissions.defaultMode` setting for you.
 - **Project folder:** the picker at the left of the header chooses the folder Claude Code runs in (default: your home
   folder). The host opens the system folder dialog, since a browser extension cannot see absolute paths. Each chat
   remembers its folder; the Skills & MCP page, project skills and slash commands follow it. Claude Code loads that

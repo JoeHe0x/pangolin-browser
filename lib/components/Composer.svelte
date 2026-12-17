@@ -37,6 +37,7 @@
     onstopsharing,
     onshare,
     tools,
+    leftTools,
   }: {
     busy: boolean;
     disabled: boolean;
@@ -55,6 +56,8 @@
     onshare: () => void;
     /** Controls on the left of the send button (model picker, later the element picker). */
     tools?: Snippet;
+    /** Controls in the bottom-left row after the attach and pick buttons (permission mode). */
+    leftTools?: Snippet;
   } = $props();
 
   let draft = $state('');
@@ -388,7 +391,7 @@
     onclick={syncCaret}
   />
   <InputGroup.Addon align="block-end" class="justify-between p-0 pt-1.5">
-    <div class="flex items-center gap-0.5">
+    <div class="flex min-w-0 items-center">
       <ComposerPlus
         {sharing}
         {commands}
@@ -429,6 +432,7 @@
           <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
         </InputGroup.Button>
       {/if}
+      {@render leftTools?.()}
     </div>
     <div class="flex min-w-0 items-center gap-1">
       {@render tools?.()}
