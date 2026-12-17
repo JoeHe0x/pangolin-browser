@@ -118,7 +118,7 @@
         {:else}
           <DropdownMenu.Item class="group/session gap-1 py-1.5 {s.id === current ? 'bg-accent' : ''}" onSelect={() => onopen(s.id)}>
             <span class="min-w-0 flex-1">
-              <span class="block truncate">{s.title}</span>
+              <span class="block truncate" title={s.title}>{s.title}</span>
               <span class="block truncate text-muted-foreground">
                 {ago(s.updatedAt)}{s.cwd ? ` · ${folderName(s.cwd)}` : ''}
               </span>

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, w
 import { arch, homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, forkSession, getSessionInfo, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { findLocalClaude } from './claude-local.mjs';
 import { applyConfig, effectivePermissionMode, previewConfig, readConfig, readSkillDetail, serverConfigForTest, setPermissionMode } from './config.mjs';
@@ -427,6 +427,28 @@ async function loadSession(sessionId, cwdValue) {
   }
 }
 
+/** Fetch Claude Code's own titles (custom, generated summary, or first prompt) for history records. */
+async function syncSessionTitles(sessions, retries = 0) {
+  if (!Array.isArray(sessions)) return;
+  const titles = [];
+  await Promise.all(
+    sessions.slice(0, 200).map(async (session) => {
+      const sessionId = session?.sessionId;
+      if (typeof sessionId !== 'string' || !sessionId) return;
+      try {
+        const info = await getSessionInfo(sessionId, { dir: resolveCwd(session.cwd) });
+        const title = info?.summary?.replace(/\s+/g, ' ').trim();
+        if (title) titles.push({ sessionId, title: title.slice(0, 120) });
+        // A new chat's AI title can land a moment after the first result; check again briefly.
+        if (retries > 0 && (!info || !info.customTitle)) setTimeout(() => void syncSessionTitles([session], retries - 1), 1500).unref?.();
+      } catch {
+        // Missing or moved session files keep whatever title the panel already has.
+      }
+    }),
+  );
+  if (titles.length) send({ type: 'session_titles', titles });
+}
+
 async function fork(sessionId, upToMessageId, cwdValue) {
   try {
     const { sessionId: forked } = await forkSession(sessionId, { dir: resolveCwd(cwdValue), upToMessageId });
@@ -502,7 +524,8 @@ async function readContextUsage(stream) {
       limit,
       percent: Number.isFinite(usage.percentage) ? Math.max(0, usage.percentage) : (tokens / limit) * 100,
     };
-  } catch {
+  } catch (err) {
+    console.error('Context usage unavailable:', err);
     return undefined;
   } finally {
     clearTimeout(timer);
@@ -517,6 +540,7 @@ async function runPrompt(req, attempt = 1) {
   let full = '';
   const browserCalls = new Set(); // tool_use ids of the browser tools, whose results the panel already has
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
+  let activeSessionId = sessionId;
   // A dropped connection can leave the SDK waiting forever without an error. Abort when nothing arrives for IDLE_MS;
   // while the panel is being asked (permission, browser tool) silence is expected, so the check is postponed.
   let stalled = false;
@@ -636,6 +660,7 @@ async function runPrompt(req, attempt = 1) {
         }
       }
       if (m.type === 'system' && m.subtype === 'init') {
+        activeSessionId = m.session_id;
         send({ type: 'session', id, sessionId: m.session_id, model: m.model, permissionMode: m.permissionMode });
       } else if (m.type === 'stream_event') {
         const e = m.event;
@@ -673,6 +698,7 @@ async function runPrompt(req, attempt = 1) {
     releaseInput?.();
     clearTimeout(idleTimer);
     runs.delete(id);
+    if (activeSessionId) void syncSessionTitles([{ sessionId: activeSessionId, cwd: cwdValue }], 2);
   }
 }
 
@@ -780,6 +806,7 @@ function handle(msg) {
   else if (msg.type === 'pick_folder') pickFolder(msg.id);
   else if (msg.type === 'suggest') void suggestPrompts(msg);
   else if (msg.type === 'load_session') void loadSession(msg.sessionId, msg.cwd);
+  else if (msg.type === 'sync_session_titles') void syncSessionTitles(msg.sessions);
   else if (msg.type === 'rename_session') {
     try {
       void renameSession(msg.sessionId, msg.title, { dir: resolveCwd(msg.cwd) }).catch((err) => console.error(err));

@@ -162,6 +162,8 @@ export type ClientMessage =
   /** Three prompt ideas for the page, written in `language` (its name, e.g. "English"). `avoid` lists ones already shown. Answered by `suggestions`. */
   | { type: 'suggest'; id: string; page: { title: string; url: string; text: string }; avoid: string[]; /** What the user asked before on this site, newest first. */ history: string[]; language: string; model?: string; cwd?: string }
   | { type: 'load_session'; sessionId: string; cwd?: string }
+  /** Refresh the history titles from Claude Code's own session metadata. */
+  | { type: 'sync_session_titles'; sessions: { sessionId: string; cwd?: string }[] }
   | { type: 'rename_session'; sessionId: string; title: string; cwd?: string }
   | { type: 'fork_session'; sessionId: string; upToMessageId: string; cwd?: string }
   | { type: 'cancel'; id: string }
@@ -189,6 +191,7 @@ export type HostMessage =
   | { type: 'commands'; commands: CommandInfo[] }
   | ({ type: 'info' } & HostInfo)
   | { type: 'history'; sessionId: string; items: HistoryItem[]; lastUuid?: string; error?: string }
+  | { type: 'session_titles'; titles: { sessionId: string; title: string }[] }
   | { type: 'forked'; from: string; sessionId: string; error?: string }
   | { type: 'delta'; id: string; text: string }
   | { type: 'thinking'; id: string; text: string }

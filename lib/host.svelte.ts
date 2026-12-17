@@ -3,7 +3,7 @@ import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attac
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
-import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
+import { cleanTitle, loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type ContextUsage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
@@ -137,6 +137,10 @@ export class HostConnection {
       }
       if (msg.type === 'history') {
         this.#applyHistory(msg.sessionId, msg.items, msg.lastUuid, msg.error);
+        return;
+      }
+      if (msg.type === 'session_titles') {
+        this.#applySessionTitles(msg.titles);
         return;
       }
       if (msg.type === 'forked') {
@@ -719,6 +723,12 @@ export class HostConnection {
   async #restoreLatest() {
     this.sessions = await loadSessionRecords();
     if (this.status !== 'ready') return;
+    if (this.sessions.length) {
+      this.#post({
+        type: 'sync_session_titles',
+        sessions: this.sessions.map((record) => ({ sessionId: record.id, cwd: record.cwd })),
+      } satisfies ClientMessage);
+    }
     const latest = this.sessions[0];
     if (latest && this.messages.length === 0 && !this.#sessionId) this.openSession(latest.id);
   }
@@ -774,9 +784,22 @@ export class HostConnection {
     const record = this.sessions.find((r) => r.id === sessionId);
     if (!record || !title.trim()) return;
     record.title = title.trim();
+    record.renamed = true;
     // Keep Claude Code's own session list in step, so the chat has one name everywhere.
     this.#post({ type: 'rename_session', sessionId, title: record.title, cwd: record.cwd } satisfies ClientMessage);
     void saveSessionRecords(this.sessions);
+  }
+
+  #applySessionTitles(titles: { sessionId: string; title: string }[]) {
+    let changed = false;
+    for (const item of titles) {
+      const record = this.sessions.find((r) => r.id === item.sessionId);
+      const title = cleanTitle(item.title);
+      if (!record || record.renamed || !title || record.title === title) continue;
+      record.title = title;
+      changed = true;
+    }
+    if (changed) void saveSessionRecords(this.sessions);
   }
 
   /** Removes only the extension's record; Claude's own session file stays. */
