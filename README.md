@@ -71,6 +71,18 @@ once the host connects.
 The extension ID is fixed by the public key in `extension-key.json`, so the host manifest's
 `allowed_origins` matches without extra steps. Remove the registration with `npm run host:uninstall`.
 
+## Install on macOS (one line)
+
+With Chrome, Node.js 24+ and a signed-in Claude Code, paste this into Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash
+```
+
+It downloads the latest release (`pangolin-browser.zip`) and runs its installer. Then load the `extension` folder it prints
+in `chrome://extensions`. To publish a release: `npm run package`, copy `release/pangolin-browser-<version>.zip` to
+`release/pangolin-browser.zip`, then `gh release create v<version> release/pangolin-browser.zip`.
+
 ## Install from a release package (Windows, macOS)
 
 `npm run package` builds the extension and writes `release/pangolin-browser-<version>.zip`. On the target machine (Chrome, Node.js 24+, Claude Code signed in),
