@@ -6,6 +6,7 @@
   import { appearance, setLanguage, setTheme, type Theme } from '../appearance.svelte';
   import type { HostConnection } from '../host.svelte';
   import { language, t, type Language } from '../i18n.svelte';
+  import { getUiMode, setUiMode, type UiMode } from '../ui-mode';
 
   let { host }: { host: HostConnection } = $props();
 
@@ -16,6 +17,9 @@
     disconnected: t('Not connected. Install the local host, then reload the extension.'),
   });
   const themes: [Theme, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
+  const modes: [UiMode, string][] = [['sidepanel', 'Side panel'], ['floating', 'Floating']];
+  let uiMode = $state<UiMode>('sidepanel');
+  void getUiMode().then((m) => (uiMode = m));
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
 
   /** `Key: value` lines of the diagnostics text, as rows; the copy button still copies the plain text. */
@@ -70,6 +74,19 @@
             aria-pressed={appearance.theme === value}
             class="rounded-md px-2 py-1 transition-colors {appearance.theme === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
             onclick={() => setTheme(value)}
+          >{t(label)}</button>
+        {/each}
+      </div>
+    </div>
+    <div class="flex items-center justify-between gap-3 px-2 py-1.5">
+      <span class="text-muted-foreground">{t('Window')}</span>
+      <div class="flex gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label={t('Window')}>
+        {#each modes as [value, label] (value)}
+          <button
+            type="button"
+            aria-pressed={uiMode === value}
+            class="rounded-md px-2 py-1 transition-colors {uiMode === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => { uiMode = value; void setUiMode(value); }}
           >{t(label)}</button>
         {/each}
       </div>
