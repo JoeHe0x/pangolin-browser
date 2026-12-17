@@ -79,6 +79,14 @@ async function getPage(tab: chrome.tabs.Tab): Promise<ToolContent[]> {
   return [{ type: 'text', text: clipped ? `${text.slice(0, MAX_TEXT)}\n\n[Truncated: ${text.length - MAX_TEXT} more characters]` : text }];
 }
 
+/** The start of the page's visible text, enough to suggest prompts without the cost of a full read. */
+export async function readExcerpt(tabId: number, limit = 1500): Promise<string> {
+  const [r] = await chrome.scripting
+    .executeScript({ target: { tabId }, func: (max: number) => (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, max), args: [limit] })
+    .catch(() => []);
+  return (r?.result as string | undefined) ?? '';
+}
+
 async function screenshot(tab: chrome.tabs.Tab): Promise<ToolContent[]> {
   if (!tab.active) throw new Error('The working tab is in the background. Ask the user to switch to it, then retry.');
   const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 70 });

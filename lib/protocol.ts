@@ -111,6 +111,8 @@ export type ClientMessage =
   | { type: 'list_models'; cwd?: string }
   /** Ask the host to open the system folder dialog; the browser cannot return absolute paths. Answered by `folder`. */
   | { type: 'pick_folder'; id: string }
+  /** Three prompt ideas for the page, written in `language` (its name, e.g. "English"). `avoid` lists ones already shown. Answered by `suggestions`. */
+  | { type: 'suggest'; id: string; page: { title: string; url: string; text: string }; avoid: string[]; language: string; model?: string; cwd?: string }
   | { type: 'load_session'; sessionId: string; cwd?: string }
   | { type: 'rename_session'; sessionId: string; title: string; cwd?: string }
   | { type: 'fork_session'; sessionId: string; upToMessageId: string; cwd?: string }
@@ -143,5 +145,6 @@ export type HostMessage =
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }
+  | { type: 'suggestions'; id: string; items: string[] }
   | { type: 'folder'; id: string; path?: string; cancelled?: boolean; error?: string }
   | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; skill?: SkillDetail; applied?: boolean; error?: string };

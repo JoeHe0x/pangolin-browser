@@ -3,14 +3,14 @@ export type PickedRect = { x: number; y: number; width: number; height: number; 
 export type PickedElement = { selector: string; tag: string; text: string; preview?: string };
 type RawPicked = { selector: string; tag: string; text: string; rect: PickedRect | null };
 
-type PickerControl = { confirm: () => boolean; cancel: () => void };
+type PickerControl = { cancel: () => void };
 type PickerWindow = Window & { __pangolinPicker?: PickerControl };
 
 /**
- * Injected into the page (so it must be self-contained). Highlights the hovered element; each click toggles a numbered
- * selection. Resolves with descriptions of the selected ones on confirm, or `[]` on Esc / cancel / timeout. Clicks are swallowed so the page does not react.
+ * Injected into the page (so it must be self-contained). Highlights the hovered element; the first click picks it and ends
+ * the picking. Resolves with its description, or `null` on Esc / cancel / timeout. Clicks are swallowed so the page does not react.
  */
-function pickerScript(timeoutMs: number): Promise<RawPicked[]> {
+function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
   const w = window as PickerWindow;
   w.__pangolinPicker?.cancel(); // replace a picker left over from an earlier request
 
@@ -48,55 +48,23 @@ function pickerScript(timeoutMs: number): Promise<RawPicked[]> {
     document.documentElement.append(cursorStyle, box);
     let target: Element | null = null;
     let finished = false;
-    const selected: { el: Element; mark: HTMLDivElement }[] = [];
-
-    /** Selected elements keep a numbered outline; the numbers match the order sent to the agent. */
-    const layout = () => {
-      selected.forEach(({ el, mark }, i) => {
-        const r = el.getBoundingClientRect();
-        Object.assign(mark.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-        mark.firstElementChild!.textContent = String(i + 1);
-      });
-    };
-    const toggle = (el: Element) => {
-      const at = selected.findIndex((s) => s.el === el);
-      if (at >= 0) {
-        selected[at]!.mark.remove();
-        selected.splice(at, 1);
-      } else {
-        const mark = document.createElement('div');
-        mark.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #3b82f6;border-radius:8px;background:rgba(59,130,246,.12)';
-        const num = document.createElement('span');
-        num.style.cssText =
-          'position:absolute;left:-2px;top:-2px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px 0 8px 0;background:#3b82f6;color:#fff;font:600 11px/18px system-ui,sans-serif;text-align:center';
-        mark.append(num);
-        document.documentElement.append(mark);
-        selected.push({ el, mark });
-      }
-      layout();
-    };
-
-    const finish = (accept: boolean) => {
+    const finish = (el: Element | null) => {
       if (finished) return;
       finished = true;
       for (const [type, fn] of Object.entries(handlers)) document.removeEventListener(type, fn, true);
-      window.removeEventListener('scroll', layout, true);
-      window.removeEventListener('resize', layout);
       clearTimeout(timer);
       cursorStyle.remove();
       box.remove();
-      const els = selected.filter((s) => s.el.isConnected).map((s) => s.el);
-      for (const { mark } of selected) mark.remove();
       delete w.__pangolinPicker;
       resolve(
-        accept
-          ? els.map((el) => ({
+        el
+          ? {
               selector: selectorOf(el),
               tag: el.localName,
               text: ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),
               rect: rectOf(el),
-            }))
-          : [],
+            }
+          : null,
       );
     };
 
@@ -114,7 +82,7 @@ function pickerScript(timeoutMs: number): Promise<RawPicked[]> {
       click(e: MouseEvent) {
         swallow(e);
         const el = target ?? (e.target instanceof Element ? e.target : null);
-        if (el) toggle(el);
+        if (el) finish(el);
       },
       mousedown: swallow,
       mouseup: swallow,
@@ -123,22 +91,12 @@ function pickerScript(timeoutMs: number): Promise<RawPicked[]> {
       keydown(e: KeyboardEvent) {
         if (e.key !== 'Escape') return;
         swallow(e);
-        finish(false);
+        finish(null);
       },
     };
     for (const [type, fn] of Object.entries(handlers)) document.addEventListener(type, fn, true);
-    window.addEventListener('scroll', layout, true);
-    window.addEventListener('resize', layout);
-    const timer = setTimeout(() => finish(false), timeoutMs);
-    w.__pangolinPicker = {
-      confirm: () => {
-        if (!selected.length && target?.isConnected) toggle(target); // nothing clicked yet: take the hovered one
-        if (!selected.length) return false;
-        finish(true);
-        return true;
-      },
-      cancel: () => finish(false),
-    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    w.__pangolinPicker = { cancel: () => finish(null) };
   });
 }
 
@@ -168,28 +126,14 @@ async function capturePreview(tabId: number, rect: PickedRect): Promise<string |
   }
 }
 
-/** Let the user click one or more elements on the tab. An empty list means cancelled. */
-export async function pickElements(tabId: number): Promise<PickedElement[]> {
+/** Let the user click one element on the tab; picking ends right after. `null` means cancelled. */
+export async function pickElement(tabId: number): Promise<PickedElement | null> {
   const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: pickerScript, args: [PICK_TIMEOUT_MS] });
-  const raws = (injection?.result as RawPicked[] | undefined) ?? [];
-  const out: PickedElement[] = [];
-  for (const { selector, tag, text, rect } of raws) {
-    const preview = rect ? await capturePreview(tabId, rect) : undefined;
-    out.push(preview ? { selector, tag, text, preview } : { selector, tag, text });
-  }
-  return out;
-}
-
-export async function confirmPick(tabId: number): Promise<boolean> {
-  try {
-    const [injection] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => (window as PickerWindow).__pangolinPicker?.confirm() ?? false,
-    });
-    return injection?.result === true;
-  } catch {
-    return false; // the page may have navigated or closed
-  }
+  const raw = injection?.result as RawPicked | null | undefined;
+  if (!raw) return null;
+  const { selector, tag, text, rect } = raw;
+  const preview = rect ? await capturePreview(tabId, rect) : undefined;
+  return preview ? { selector, tag, text, preview } : { selector, tag, text };
 }
 
 export async function cancelPick(tabId: number): Promise<void> {

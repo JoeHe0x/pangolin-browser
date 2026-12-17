@@ -28,7 +28,7 @@
     picked,
     picking,
     onpick,
-    onconfirmpick,
+    oncancelpick,
     onclearpicked,
     commands,
     onsend,
@@ -45,7 +45,7 @@
     picked: PickedElement[];
     picking: boolean;
     onpick: () => void;
-    onconfirmpick: () => void;
+    oncancelpick: () => void;
     onclearpicked: (index: number) => void;
     commands: CommandInfo[];
     onsend: (text: string, attachments: Attachment[]) => void;
@@ -422,9 +422,9 @@
           variant="ghost"
           class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
           aria-pressed={picking}
-          aria-label={picking ? t('Confirm selection') : t('Select an element on the page')}
-          title={picking ? t('Press Enter to confirm or Esc to cancel') : t('Select an element on the page')}
-          onclick={picking ? onconfirmpick : onpick}
+          aria-label={picking ? t('Cancel selection') : t('Select an element on the page')}
+          title={picking ? t('Click an element on the page, or press Esc to cancel') : t('Select an element on the page')}
+          onclick={picking ? oncancelpick : onpick}
         >
           <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
         </InputGroup.Button>

@@ -43,16 +43,12 @@
 
   $effect(() => {
     if (!host.picking) return;
-    // While picking, Enter confirms the hovered element and Esc cancels, even from the composer.
+    // While picking, Esc cancels, even from the composer.
     const onkeydown = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      const confirm = e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
-      const cancel = e.key === 'Escape';
-      if (!confirm && !cancel) return;
+      if (e.isComposing || e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (confirm) void host.confirmPick();
-      else void host.cancelPick();
+      void host.cancelPick();
     };
     window.addEventListener('keydown', onkeydown, true);
     return () => window.removeEventListener('keydown', onkeydown, true);
@@ -169,7 +165,7 @@
       picked={host.picked}
       picking={host.picking}
       onpick={() => host.startPick()}
-      onconfirmpick={() => host.confirmPick()}
+      oncancelpick={() => host.cancelPick()}
       onclearpicked={(i) => (host.picked = host.picked.filter((_, j) => j !== i))}
       commands={host.commands}
       onsend={send}

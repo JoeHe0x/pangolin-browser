@@ -1,7 +1,7 @@
 import { t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
-import { cancelPick, confirmPick as confirmPickInPage, describePicked, pickElements, type PickedElement } from './element-picker';
-import { describeTarget, isErrorPageTab, isReadableUrl, runBrowserTool } from './page-tools';
+import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
+import { describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
@@ -75,6 +75,9 @@ export class HostConnection {
     { resolve: (message: Extract<HostMessage, { type: 'config' }>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
   #folderPending = new Map<string, { resolve: (path: string | null) => void; reject: (error: Error) => void }>();
+  #suggestPending = new Map<string, { resolve: (items: string[]) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  /** Suggestions per language and URL, so switching tabs back does not ask the model again. */
+  #suggestCache = new Map<string, string[]>();
   #projectLoaded: Promise<void> = Promise.resolve();
   #sessionId: string | undefined;
   #activeId: string | null = null;
@@ -134,6 +137,15 @@ export class HostConnection {
         this.#folderPending.delete(msg.id);
         if (msg.error) pending?.reject(new Error(msg.error));
         else pending?.resolve(msg.path ?? null);
+        return;
+      }
+      if (msg.type === 'suggestions') {
+        const pending = this.#suggestPending.get(msg.id);
+        this.#suggestPending.delete(msg.id);
+        if (pending) {
+          clearTimeout(pending.timer);
+          pending.resolve(msg.items);
+        }
         return;
       }
       if (msg.type === 'config') {
@@ -208,6 +220,11 @@ export class HostConnection {
       this.#configPending.clear();
       for (const pending of this.#folderPending.values()) pending.reject(reason);
       this.#folderPending.clear();
+      for (const pending of this.#suggestPending.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(reason);
+      }
+      this.#suggestPending.clear();
       this.error = reason.message;
     });
 
@@ -269,8 +286,8 @@ export class HostConnection {
     this.picking = true;
     this.#pickTabId = tabId;
     try {
-      const els = await pickElements(tabId);
-      if (els.length && this.#pickTabId === tabId) this.picked = els;
+      const el = await pickElement(tabId);
+      if (el && this.#pickTabId === tabId && !this.picked.some((p) => p.selector === el.selector)) this.picked = [...this.picked, el];
     } catch {
       // The page navigated or closed while picking; nothing to attach.
     } finally {
@@ -279,12 +296,6 @@ export class HostConnection {
         this.#pickTabId = null;
       }
     }
-  }
-
-  async confirmPick() {
-    const tabId = this.#pickTabId;
-    if (tabId === null) return;
-    await confirmPickInPage(tabId);
   }
 
   async cancelPick() {
