@@ -8,6 +8,7 @@
   import McpCall from './McpCall.svelte';
   import Thinking from './Thinking.svelte';
   import ToolCall from './ToolCall.svelte';
+  import TypingDots from './TypingDots.svelte';
 
   /** A stretch of thinking and tool steps between two replies. */
   let { items, live }: { items: ChatMessage[]; live: boolean } = $props();
@@ -38,18 +39,22 @@
       aria-expanded={open}
       onclick={() => (open = !open)}
     >
-      <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-hover/run:text-foreground {open ? 'rotate-90' : ''}" />
+      <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-300 ease-spring group-hover/run:text-foreground {open ? 'rotate-90' : ''}" />
       {#if Icon}<Icon class="size-3.5 shrink-0 {live ? 'animate-pulse text-warning' : 'text-muted-foreground/80'}" />{/if}
       <span class="min-w-0 break-words {live ? 'shimmer' : 'text-muted-foreground group-hover/run:text-foreground'}">
         {summary || t('Working…')}
       </span>
+      {#if live}<TypingDots />{/if}
       {#if failed > 0}<span class="shrink-0 rounded-full bg-destructive/10 px-1.5 tabular-nums text-destructive">{t('{n} failed', { n: failed })}</span>{/if}
     </button>
     {#if current}<p class="truncate pl-10 font-code text-meta text-muted-foreground/60">{current}</p>{/if}
-    {#if open}
-      <div class="mt-1 mb-0.5 ml-1.5 flex flex-col gap-0.5 border-l border-border pl-2.5">
-        {#each items as m (m)}{@render row(m)}{/each}
+    <!-- Kept mounted so opening and closing both spring; inert while closed keeps it out of the tab order. -->
+    <div class="step-body" data-open={open || undefined}>
+      <div class="min-h-0 overflow-hidden" inert={!open}>
+        <div class="mt-1 mb-0.5 ml-1.5 flex flex-col gap-0.5 border-l border-border pl-2.5">
+          {#each items as m (m)}{@render row(m)}{/each}
+        </div>
       </div>
-    {/if}
+    </div>
   </div>
 {/if}

@@ -128,7 +128,7 @@
 }
 /* New transcript rows settle in instead of popping. */
 @utility message-in {
-  animation: message-in var(--motion-base) var(--ease-emphasized) both;
+  animation: message-in var(--motion-settle) var(--ease-spring) both;
 }
 @keyframes message-in {
   from {
@@ -142,7 +142,7 @@
 }
 /* Landing prompt chips rise in with a short stagger. */
 @utility suggestion-in {
-  animation: suggestion-in 280ms var(--ease-standard) calc(var(--i, 0) * 60ms) both;
+  animation: suggestion-in var(--motion-settle) var(--ease-spring) calc(var(--i, 0) * 45ms) both;
 }
 @keyframes suggestion-in {
   from {
@@ -152,7 +152,7 @@
 }
 /* Typing menus settle in above the composer. */
 @utility popover-in {
-  animation: popover-in var(--motion-base) var(--ease-emphasized);
+  animation: popover-in var(--motion-settle) var(--ease-spring);
 }
 @keyframes popover-in {
   from {
@@ -164,11 +164,131 @@
     transform: translateY(0) scale(1);
   }
 }
+/* Spring timing for controls that already transition transform (DawnUI's tactile feel). */
+@utility ease-spring {
+  transition-timing-function: var(--ease-spring);
+}
+/* Three dots while the agent is thinking (DawnUI's typing bubble). */
+@utility typing-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  & i {
+    width: 3px;
+    height: 3px;
+    border-radius: var(--radius-pill);
+    background: currentColor;
+    animation: typing-dot 1.15s var(--ease-standard) infinite;
+  }
+  & i:nth-child(2) {
+    animation-delay: 140ms;
+  }
+  & i:nth-child(3) {
+    animation-delay: 280ms;
+  }
+}
+@keyframes typing-dot {
+  0%,
+  70%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+/* The new-messages pill springs up from the transcript edge. */
+@utility pill-in {
+  animation: pill-in var(--motion-settle) var(--ease-spring) both;
+}
+@keyframes pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@utility arrow-bob {
+  animation: arrow-bob 2.2s var(--ease-standard) infinite;
+}
+@keyframes arrow-bob {
+  50% {
+    transform: translateY(2px);
+  }
+}
+/* Tool runs unfold with a spring instead of popping open. */
+@utility step-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-slow) var(--ease-spring);
+  &[data-open] {
+    grid-template-rows: 1fr;
+  }
+}
+/* Context ring and usage bar follow value changes instead of snapping. */
+@utility fill-spring {
+  transition:
+    stroke-dashoffset var(--motion-slow) var(--ease-spring),
+    width var(--motion-slow) var(--ease-spring);
+}
+/* Context ring's tide: two wave layers drift under a circle clip. */
+@utility tide-level {
+  transition: transform var(--motion-slow) var(--ease-spring);
+}
+@utility tide-wave {
+  animation: tide-x 2.2s linear infinite;
+}
+@utility tide-wave-back {
+  opacity: 0.45;
+  animation: tide-x 3.6s linear infinite reverse;
+}
+@keyframes tide-x {
+  to {
+    transform: translateX(-24px);
+  }
+}
+/* Composer drop zone: the dashed frame marches, faster once the file is over the composer. */
+@utility drop-ants {
+  animation: drop-ants 1.4s linear infinite;
+}
+@utility drop-ants-fast {
+  animation: drop-ants 0.45s linear infinite;
+}
+@utility drop-ants-done {
+  animation: none;
+  stroke-dasharray: none;
+}
+@keyframes drop-ants {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+@utility drop-done {
+  animation: drop-done 420ms var(--ease-spring);
+}
+@keyframes drop-done {
+  from {
+    transform: scale(1.015);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .shimmer,
   .suggestion-in,
   .pixel-in,
-  .popover-in {
+  .popover-in,
+  .pill-in,
+  .typing-dots i,
+  .arrow-bob,
+  .tide-wave,
+  .drop-ants,
+  .drop-ants-fast,
+  .drop-done {
     animation: none;
   }
   .shimmer {

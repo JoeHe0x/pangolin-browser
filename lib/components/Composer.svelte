@@ -5,6 +5,8 @@
   import Square from '@lucide/svelte/icons/square';
   import FileText from '@lucide/svelte/icons/file-text';
   import Paperclip from '@lucide/svelte/icons/paperclip';
+  import Upload from '@lucide/svelte/icons/upload';
+  import Check from '@lucide/svelte/icons/check';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
   import type { PickedElement } from '../element-picker';
@@ -71,6 +73,10 @@
   let fileInput = $state<HTMLInputElement | null>(null);
   let dragDepth = 0;
   let draggingFiles = $state(false);
+  let draggingOver = $state(false);
+  let dropped = $state(false);
+  let overDepth = 0;
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
   const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
   const sharedTabs = $derived.by((): SharedTab[] => {
     const rows: SharedTab[] = [];
@@ -241,6 +247,10 @@
     e.preventDefault();
     dragDepth += 1;
     draggingFiles = true;
+    if (dropped) {
+      dropped = false;
+      clearTimeout(doneTimer);
+    }
   }
 
   function ondragover(e: DragEvent) {
@@ -249,10 +259,14 @@
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   }
 
-  function ondragleave(e: DragEvent) {
-    if (!hasFiles(e)) return;
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) draggingFiles = false;
+  function ondragleave() {
+    if (dragDepth === 0) return;
+    dragDepth -= 1;
+    if (dragDepth === 0) {
+      draggingFiles = false;
+      draggingOver = false;
+      overDepth = 0;
+    }
   }
 
   function ondrop(e: DragEvent) {
@@ -260,8 +274,31 @@
     e.preventDefault();
     dragDepth = 0;
     draggingFiles = false;
+    draggingOver = false;
+    overDepth = 0;
     const files = [...(e.dataTransfer?.files ?? [])];
-    if (files.length) addFiles(files);
+    if (!files.length) return;
+    addFiles(files);
+    // Hold the drop zone in its settled state while the attachments are added.
+    dropped = true;
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(() => (dropped = false), 900);
+  }
+
+  function onframeenter(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    overDepth += 1;
+    draggingOver = true;
+  }
+
+  function onframeleave() {
+    overDepth = Math.max(0, overDepth - 1);
+    if (overDepth === 0) draggingOver = false;
+  }
+
+  function onframedrop() {
+    overDepth = 0;
+    draggingOver = false;
   }
 
   function onpaste(e: ClipboardEvent) {
@@ -312,7 +349,13 @@
 <svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
 
 <!-- The group would draw a dark 3px ring while typing; keep the quiet border instead. -->
-<div class="composer-frame relative rounded-3xl p-px" role="presentation">
+<div
+  class="composer-frame relative rounded-3xl p-px"
+  role="presentation"
+  ondragenter={onframeenter}
+  ondragleave={onframeleave}
+  ondrop={onframedrop}
+>
 {#if options.length > 0}
   <ComposerMenu items={options} {active} onselect={(i) => void choose(i)} onhover={(i) => (active = i)} />
 {/if}
@@ -449,16 +492,49 @@
       <InputGroup.Button
         size="icon-sm"
         variant="default"
-        class="size-7.5 rounded-full p-0 hover:-translate-y-px active:translate-y-0 active:scale-96 aria-disabled:pointer-events-none aria-disabled:bg-send-standby aria-disabled:text-send-standby-mark"
+        class="group/send size-7.5 rounded-full p-0 duration-300 ease-spring hover:-translate-y-px active:translate-y-0 active:scale-90 active:duration-75 aria-disabled:pointer-events-none aria-disabled:bg-send-standby aria-disabled:text-send-standby-mark"
         aria-label={busy ? t('Queue') : t('Send')}
         title={busy ? t('Queue for after this run') : t('Send')}
         aria-disabled={!canSend}
         onclick={submit}
       >
-        <ArrowUp class="size-4.5" strokeWidth={1.8} />
+        <ArrowUp class="size-4.5 transition-transform duration-300 ease-spring group-active/send:-translate-y-1 group-active/send:scale-110" strokeWidth={1.8} />
       </InputGroup.Button>
     {/if}
     </div>
   </InputGroup.Addon>
 </InputGroup.Root>
+{#if draggingFiles || dropped}
+  <!-- Drop zone: the dashed frame marches slowly while a file is in the window, faster over the composer. -->
+  <div
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-3xl bg-background/80 backdrop-blur-sm {dropped
+      ? 'drop-done text-success'
+      : draggingOver
+        ? 'text-foreground'
+        : 'text-muted-foreground'}"
+  >
+    <svg class="absolute inset-0 size-full" aria-hidden="true">
+      <rect
+        x="0.75"
+        y="0.75"
+        width="calc(100% - 1.5px)"
+        height="calc(100% - 1.5px)"
+        rx="27.25"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-dasharray="7 6"
+        class={dropped ? 'drop-ants-done' : draggingOver ? 'drop-ants-fast' : 'drop-ants'}
+      />
+    </svg>
+    {#if dropped}
+      <Check class="size-4.5" strokeWidth={2.2} />
+      <span class="text-xs font-medium">{t('Files added')}</span>
+    {:else}
+      <Upload class="size-4.5" strokeWidth={1.8} />
+      <span class="text-xs font-medium">{draggingOver ? t('Release to attach') : t('Drop files to attach')}</span>
+    {/if}
+  </div>
+{/if}
 </div>

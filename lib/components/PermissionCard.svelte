@@ -23,7 +23,7 @@
   const askEveryTime = $derived((source.server === 'browser' && source.tool === 'evaluate') || Boolean(prompt.askRule));
 </script>
 
-<Item.Root variant="outline" class="border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>
+<Item.Root variant="outline" class="message-in border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>
   <Item.Media variant="icon" class="rounded-full bg-warning/15 text-warning"><ShieldAlert /></Item.Media>
   <Item.Content class="min-w-0">
     <Item.Title class="block w-full line-clamp-none break-words">

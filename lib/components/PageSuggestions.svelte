@@ -43,8 +43,8 @@
 
 {#if items.length > 0}
   <ul class="flex flex-col px-3 pb-2.5" aria-label={t('Suggestions')}>
-    {#each items as text (text)}
-      <li class="group/suggestion flex items-center border-t border-border first:border-t-0">
+    {#each items as text, i (text)}
+      <li class="suggestion-in group/suggestion flex items-center border-t border-border first:border-t-0" style="--i: {i}">
         <button
           type="button"
           class="flex min-w-0 flex-1 items-baseline gap-2.5 rounded-md py-2 text-left text-sm text-secondary-foreground transition-colors hover:text-foreground"

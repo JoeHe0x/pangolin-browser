@@ -64,10 +64,25 @@
   const stopName = (level: Effort | null) => (level ? t(effortNames[level]) : t('Default'));
   const stopIndex = $derived(Math.max(0, stops.indexOf(effort)));
 
+  // The selected stop is a worm: its leading edge races ahead while the trailing edge follows on a spring.
+  let wormDir = $state<'left' | 'right' | 'none'>('none');
+  const wormTransition = $derived(
+    wormDir === 'right'
+      ? 'right 280ms var(--ease-standard), left var(--motion-settle) var(--ease-spring) 60ms'
+      : wormDir === 'left'
+        ? 'left 280ms var(--ease-standard), right var(--motion-settle) var(--ease-spring) 60ms'
+        : 'left var(--motion-settle) var(--ease-spring), right var(--motion-settle) var(--ease-spring)',
+  );
+  function chooseEffort(level: Effort | null, i: number) {
+    if (i !== stopIndex) wormDir = i > stopIndex ? 'right' : 'left';
+    oneffort(level);
+  }
+
   function reset(open: boolean) {
     if (open) return;
     query = '';
     chosenProvider = null;
+    wormDir = 'none';
   }
 </script>
 
@@ -136,7 +151,7 @@
     {#if stops.length > 1}
       <div class="flex items-center gap-3 border-t border-border px-3 py-2.5">
         <span class="w-16 shrink-0 truncate text-sm font-medium">{stopName(effort)}</span>
-        <div role="radiogroup" aria-label={t('Effort')} class="flex h-8 min-w-0 flex-1 rounded-full bg-muted p-1">
+        <div role="radiogroup" aria-label={t('Effort')} class="relative flex h-8 min-w-0 flex-1 rounded-full bg-muted p-1">
           {#each stops as level, i (level ?? 'default')}
             <button
               type="button"
@@ -145,16 +160,17 @@
               aria-label={stopName(level)}
               title={stopName(level)}
               class="group flex flex-1 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onclick={() => oneffort(level)}
+              onclick={() => chooseEffort(level, i)}
             >
-              <span
-                class={cn(
-                  'rounded-full transition-all',
-                  i === stopIndex ? 'size-6 bg-primary shadow-sm' : 'size-1.5 bg-muted-foreground/50 group-hover:size-2.5 group-hover:bg-muted-foreground',
-                )}
-              ></span>
+              <span class="size-1.5 rounded-full bg-muted-foreground/50 transition-all group-hover:size-2.5 group-hover:bg-muted-foreground"></span>
             </button>
           {/each}
+          <!-- One 24px capsule follows the stop centers; left/right animate separately, so it stretches like a worm. -->
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute top-1 bottom-1 z-10 rounded-full bg-primary shadow-sm"
+            style="left: calc(4px + (100% - 8px) * {(stopIndex + 0.5) / stops.length} - 12px); right: calc(4px + (100% - 8px) * {(stops.length - stopIndex - 0.5) / stops.length} - 12px); transition: {wormTransition}"
+          ></span>
         </div>
       </div>
     {/if}

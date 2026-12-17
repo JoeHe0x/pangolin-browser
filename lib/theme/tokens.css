@@ -186,9 +186,15 @@
 
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  /* A small overshoot (6%) for tactile controls; quiet enough for a side panel. */
+  --ease-spring: linear(
+    0, 0.006, 0.024 2.4%, 0.093 5.1%, 0.253 10.6%, 0.478 16.5%, 0.699 22.7%, 0.871 29.3%,
+    0.984 36.5%, 1.046 44.5%, 1.06 50.4%, 1.048 58%, 1.013 72%, 1.001 88%, 1
+  );
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  --motion-settle: 320ms;
   --transition: var(--motion-fast) var(--ease-standard);
   --transition-fast: var(--motion-fast) var(--ease-standard);
   --transition-surface: background-color var(--transition), border-color var(--transition), color var(--transition), opacity var(--transition), transform var(--transition);

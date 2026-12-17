@@ -21,18 +21,22 @@ export default defineContentScript({
     root.innerHTML = `
       <style>
         * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-        .bar { display: flex; align-items: center; transition: transform .2s; }
+        .bar { display: flex; align-items: center; transition: transform .38s var(--spring); }
         :host(:not(.shown)) .bar { transform: translateX(var(--hide, 0px)); }
         .ask { width: 0; height: 48px; padding: 0; margin-right: 0; border: 1px solid var(--line); border-radius: 24px; outline: 0; background: var(--bg); color: var(--fg); font-size: 15px; opacity: 0; transition: width .15s, padding .15s, margin .15s, opacity .15s; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
         .ask::placeholder { color: var(--muted); }
-        :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .2s; } /* wait for the logo to finish sliding out */
-        .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 40px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+        :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .38s; } /* wait for the logo to finish sliding out */
+        .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 40px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); transition: transform .3s var(--spring), box-shadow .2s ease; }
+        .fab:hover { transform: scale(1.06); }
+        .fab:active { transform: scale(.92); transition-duration: .12s; }
         /* The window grows up and to the left from the anchor corner; place() keeps it fully inside the viewport. */
-        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - 24px)); height: min(var(--h, 640px), calc(100vh - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); }
-        :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); }
+        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - 24px)); height: min(var(--h, 640px), calc(100vh - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); transform-origin: 100% 100%; }
+        :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); --spring: linear(0, 0.006, 0.024 2.4%, 0.093 5.1%, 0.253 10.6%, 0.478 16.5%, 0.699 22.7%, 0.871 29.3%, 0.984 36.5%, 1.046 44.5%, 1.06 50.4%, 1.048 58%, 1.013 72%, 1.001 88%, 1); }
         :host(.dark) { --bg: #1b1a17; --fg: #ece6d8; --muted: #9d978a; --line: rgba(236, 230, 216, 0.11); }
-        :host(.open) .win { display: flex; }
+        :host(.open) .win { display: flex; animation: win-in .34s var(--spring); }
         :host(.open) .bar { display: none; }
+        /* Opens from the docked corner, like the logo unfolding into the chat. */
+        @keyframes win-in { from { opacity: 0; transform: translate(10px, 14px) scale(.96); } }
         .handle { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); border-radius: 20px 20px 0 0; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 500; cursor: grab; user-select: none; touch-action: none; }
         .handle:active { cursor: grabbing; }
         .dots { width: 10px; height: 14px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 5px 5px; opacity: .7; }
@@ -51,6 +55,10 @@ export default defineContentScript({
         .e-tl, .e-tr, .e-bl, .e-br { width: 20px; height: 20px; }
         .e-tl { top: -4px; left: -4px; cursor: nwse-resize; } .e-br { bottom: -4px; right: -4px; cursor: nwse-resize; }
         .e-tr { top: -4px; right: -4px; cursor: nesw-resize; } .e-bl { bottom: -4px; left: -4px; cursor: nesw-resize; }
+        @media (prefers-reduced-motion: reduce) {
+          .bar, .ask, .tool, .fab { transition: none; }
+          :host(.open) .win { animation: none; }
+        }
       </style>
       <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
       <div class="win">

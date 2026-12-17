@@ -6,12 +6,13 @@
   import Markdown from './Markdown.svelte';
   import { THINKING_ICON } from '../tool-display';
   import TraceMarker from './TraceMarker.svelte';
+  import TypingDots from './TypingDots.svelte';
 
   let { item }: { item: ThinkingItem } = $props();
 
   const running = $derived(item.endedAt === undefined);
   const title = $derived.by(() => {
-    if (item.endedAt === undefined) return t('Thinking…');
+    if (item.endedAt === undefined) return t('Thinking');
     const span = spanLabel(item.startedAt, item.endedAt);
     return span ? t('Thought for {span}', { span }) : t('Thought');
   });
@@ -26,6 +27,7 @@
       >
         <TraceMarker status={running ? 'running' : 'done'} icon={THINKING_ICON} />
         <Trace.Title>{title}</Trace.Title>
+        {#if running}<TypingDots />{/if}
       </Trace.Line>
     </Trace.CollapsibleTrigger>
     <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 border-l-0 pr-0 pl-0">

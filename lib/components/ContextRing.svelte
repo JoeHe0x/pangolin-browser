@@ -6,6 +6,9 @@
   import { cn } from '@/lib/utils.js';
 
   let { usage }: { usage: ContextUsage | null } = $props();
+  const uid = $props.id();
+  // One 24-unit wave tile, drawn twice so a -24px shift loops seamlessly.
+  const TIDE_WAVE = 'M0 0 Q6 -2 12 0 T24 0 T36 0 T48 0 V24 H0 Z';
 
   function formatTokens(value: number) {
     if (!Number.isFinite(value) || value <= 0) return '0';
@@ -39,24 +42,19 @@
       aria-label={label}
     >
       <svg viewBox="0 0 24 24" class="size-5.5" aria-hidden="true">
-        <g transform="rotate(-90 12 12)">
-          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" class="text-muted-foreground/35" />
-          {#if usage && filled > 0}
-            <circle
-              cx="12"
-              cy="12"
-              r="9"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.5"
-              stroke-linecap="round"
-              pathLength="100"
-              stroke-dasharray="100"
-              stroke-dashoffset={100 - filled}
-              class={tone}
-            />
-          {/if}
-        </g>
+        <defs>
+          <clipPath id="{uid}-tide"><circle cx="12" cy="12" r="7.8" /></clipPath>
+        </defs>
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" class="text-muted-foreground/35" />
+        {#if usage && filled > 0}
+          <!-- The level is a tide: two wave layers drift under a circle clip; usage sets the waterline. -->
+          <g clip-path="url(#{uid}-tide)" class={tone}>
+            <g class="tide-level" style="transform: translateY({20 - filled * 0.16}px)">
+              <path class="tide-wave tide-wave-back" d={TIDE_WAVE} fill="currentColor" />
+              <path class="tide-wave" d={TIDE_WAVE} fill="currentColor" />
+            </g>
+          </g>
+        {/if}
       </svg>
     </Tooltip.Trigger>
     <Tooltip.Content
@@ -87,7 +85,7 @@
           aria-valuenow={Math.round(filled)}
           aria-valuetext={`${used}/${limit} (${displayPercent}%)`}
         >
-          <div class="h-full rounded-full {barTone}" style="width: {filled}%"></div>
+          <div class="fill-spring h-full rounded-full {barTone}" style="width: {filled}%"></div>
         </div>
       {:else}
         <div class="mt-3 h-1.5 rounded-full bg-muted-foreground/20" aria-hidden="true"></div>
