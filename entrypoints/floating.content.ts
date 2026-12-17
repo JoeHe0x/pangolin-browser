@@ -245,6 +245,8 @@ export default defineContentScript({
     root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
+      // Picking a page element happens outside the window by design; keep the window open until the pick ends.
+      if (document.documentElement.hasAttribute('data-pangolin-picking')) return;
       if (e.composedPath().includes(host) || (pinned && isOpen())) return;
       setOpen(false);
     }, true);

@@ -335,8 +335,21 @@ export class HostConnection {
     this.picking = true;
     this.#pickTabId = tabId;
     try {
-      const el = await pickElement(tabId);
-      if (el && this.#pickTabId === tabId && !this.picked.some((p) => p.selector === el.selector)) this.picked = [...this.picked, el];
+      const els = await pickElement(tabId, {
+        pick: t('Click an element to select · Esc to cancel'),
+        parent: t('Parent'),
+        child: t('Child'),
+        prev: t('Previous'),
+        next: t('Next'),
+        add: t('Add'),
+        confirm: t('Confirm'),
+        cancel: t('Cancel'),
+      });
+      if (els && this.#pickTabId === tabId) {
+        const seen = new Set(this.picked.map((p) => p.selector));
+        const added = els.filter((el) => !seen.has(el.selector) && (seen.add(el.selector), true));
+        if (added.length) this.picked = [...this.picked, ...added];
+      }
     } catch {
       // The page navigated or closed while picking; nothing to attach.
     } finally {

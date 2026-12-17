@@ -472,7 +472,7 @@
           class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
           aria-pressed={picking}
           aria-label={picking ? t('Cancel selection') : t('Select an element on the page')}
-          title={picking ? t('Click an element on the page, or press Esc to cancel') : t('Select an element on the page')}
+          title={picking ? t('Click one or more elements, adjust with the toolbar, confirm to add, or Esc to cancel') : t('Select an element on the page')}
           onclick={picking ? oncancelpick : onpick}
         >
           <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
