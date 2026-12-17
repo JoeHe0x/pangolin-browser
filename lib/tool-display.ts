@@ -1,20 +1,33 @@
 import type { Component } from 'svelte';
 import Brain from '@lucide/svelte/icons/brain';
+import AppWindow from '@lucide/svelte/icons/app-window';
+import Bookmark from '@lucide/svelte/icons/bookmark';
 import Camera from '@lucide/svelte/icons/camera';
+import Clock from '@lucide/svelte/icons/clock';
+import Code from '@lucide/svelte/icons/code';
 import FilePen from '@lucide/svelte/icons/file-pen';
 import FileSearch from '@lucide/svelte/icons/file-search';
 import FileText from '@lucide/svelte/icons/file-text';
 import FolderSearch from '@lucide/svelte/icons/folder-search';
 import Globe from '@lucide/svelte/icons/globe';
+import Hourglass from '@lucide/svelte/icons/hourglass';
 import Keyboard from '@lucide/svelte/icons/keyboard';
 import ListChecks from '@lucide/svelte/icons/list-checks';
+import ListTree from '@lucide/svelte/icons/list-tree';
 import Bot from '@lucide/svelte/icons/bot';
 import MousePointerClick from '@lucide/svelte/icons/mouse-pointer-click';
+import MoveVertical from '@lucide/svelte/icons/move-vertical';
+import Network from '@lucide/svelte/icons/network';
 import Navigation from '@lucide/svelte/icons/navigation';
 import PanelTop from '@lucide/svelte/icons/panel-top';
+import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 import Plug from '@lucide/svelte/icons/plug';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
+import Search from '@lucide/svelte/icons/search';
 import Terminal from '@lucide/svelte/icons/terminal';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
+import Timer from '@lucide/svelte/icons/timer';
+import X from '@lucide/svelte/icons/x';
 import Wrench from '@lucide/svelte/icons/wrench';
 import { t } from './i18n.svelte';
 import type { ChatMessage } from './host.svelte';
@@ -30,6 +43,19 @@ export const PAGE_TOOL_ICONS: Record<ToolName, Icon> = {
   type: Keyboard,
   select: TextCursorInput,
   navigate: Navigation,
+  find_elements: Search,
+  get_ax_tree: ListTree,
+  scroll_page: MoveVertical,
+  wait: Timer,
+  wait_for_element: Hourglass,
+  list_tabs: PanelsTopLeft,
+  open_tab: AppWindow,
+  close_tab: X,
+  read_console_messages: ScrollText,
+  network_recent: Network,
+  manage_bookmarks: Bookmark,
+  browse_history: Clock,
+  evaluate: Code,
 };
 
 /** Claude Code's own tools, by name; an MCP tool falls back to the plug icon. */
@@ -87,6 +113,19 @@ export const PAGE_TOOL_LABELS: Record<ToolName, string> = {
   type: 'Type text',
   select: 'Choose option',
   navigate: 'Open page',
+  find_elements: 'Find elements',
+  get_ax_tree: 'Read accessibility tree',
+  scroll_page: 'Scroll page',
+  wait: 'Wait',
+  wait_for_element: 'Wait for element',
+  list_tabs: 'List tabs',
+  open_tab: 'Open new tab',
+  close_tab: 'Close tab',
+  read_console_messages: 'Read console',
+  network_recent: 'Read network requests',
+  manage_bookmarks: 'Bookmarks',
+  browse_history: 'Search history',
+  evaluate: 'Run script',
 };
 
 type Kind = 'command' | 'search' | 'file' | 'edit' | 'page' | 'tool';
@@ -183,7 +222,7 @@ export function inputDetail(name: string, input: string | undefined): string | u
 export function currentCall(items: readonly ChatMessage[]): string | undefined {
   const last = items.findLast((m) => m.role === 'tool' || m.role === 'mcp');
   if (!last) return undefined;
-  if (last.role === 'tool') return [t(PAGE_TOOL_LABELS[last.name]), last.args?.selector ?? last.args?.url ?? last.args?.text].filter(Boolean).join(' ');
+  if (last.role === 'tool') return [t(PAGE_TOOL_LABELS[last.name]), last.args?.selector ?? last.args?.url ?? last.args?.text ?? last.args?.query ?? last.args?.expression].filter(Boolean).join(' ');
   const source = /^mcp__.+?__(.+)$/.exec(last.name);
   return [source ? source[1] : last.name, inputSummary(last.input)].filter(Boolean).join(' ');
 }

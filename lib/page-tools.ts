@@ -165,32 +165,326 @@ async function select(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent
   return [{ type: 'text', text: `Selected "${args.value}" in "${args.selector}".` }];
 }
 
-async function navigate(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
-  const url = args.url ?? '';
-  if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened.');
-  await chrome.tabs.update(tab.id!, { url });
-  // Wait for the load so the next get_page reads the new page, but do not hang on slow sites.
-  const loaded = await new Promise<boolean>((resolve) => {
+/** Resolves true once the tab finishes loading, false after `ms` so a slow site does not hang the agent. */
+function waitForLoad(tabId: number, ms = 15_000): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
     const done = (ok: boolean) => {
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(onUpdated);
       resolve(ok);
     };
     const onUpdated = (id: number, info: { status?: string }) => {
-      if (id === tab.id && info.status === 'complete') done(true);
+      if (id === tabId && info.status === 'complete') done(true);
     };
-    const timer = setTimeout(() => done(false), 15_000);
+    const timer = setTimeout(() => done(false), ms);
     chrome.tabs.onUpdated.addListener(onUpdated);
   });
+}
+
+function httpUrl(url: string): string {
+  if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened.');
+  return url;
+}
+
+async function navigate(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const url = httpUrl(args.url ?? '');
+  await chrome.tabs.update(tab.id!, { url });
+  // Wait for the load so the next get_page reads the new page, but do not hang on slow sites.
+  const loaded = await waitForLoad(tab.id!);
   const now = await chrome.tabs.get(tab.id!);
   return [{ type: 'text', text: `${loaded ? 'Opened' : 'Still loading'}: ${now.url ?? url}` }];
 }
 
-export async function runBrowserTool(name: ToolName, tabId: number | null, args: ToolArgs = {}): Promise<ToolContent[]> {
+const text = (value: string): ToolContent[] => [{ type: 'text', text: value }];
+/** Page-derived text, marked as data and cut to what fits in a tool result. */
+function untrusted(body: string): ToolContent[] {
+  const all = `${UNTRUSTED}\n${body}`;
+  return text(all.length > MAX_TEXT ? `${all.slice(0, MAX_TEXT)}\n\n[Truncated: ${all.length - MAX_TEXT} more characters]` : all);
+}
+
+type FoundElement = { selector: string; tag: string; text: string };
+
+/** Injected into the page (so it must be self-contained): visible elements matching a selector and/or containing some text. */
+function findInPage(selector: string, needle: string, limit: number): { error?: string; total: number; items: FoundElement[] } {
+  let candidates: Element[];
+  try {
+    candidates = [...document.querySelectorAll(selector || '*')];
+  } catch {
+    return { error: `Invalid selector "${selector}".`, total: 0, items: [] };
+  }
+  const labelOf = (el: Element) =>
+    [(el as HTMLElement).innerText, el.getAttribute('aria-label'), (el as HTMLInputElement).value, el.getAttribute('placeholder'), el.getAttribute('title'), el.getAttribute('alt')]
+      .filter((part): part is string => typeof part === 'string' && part !== '')
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const lower = needle.toLowerCase();
+  let hits = candidates.filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (!lower || labelOf(el).toLowerCase().includes(lower));
+  });
+  if (lower) {
+    // A text match also matches every ancestor; keep the innermost elements.
+    const ancestors = new Set<Element>();
+    for (const el of hits) for (let a = el.parentElement; a; a = a.parentElement) ancestors.add(a);
+    hits = hits.filter((el) => !ancestors.has(el));
+  }
+  const selectorOf = (el: Element) => {
+    const parts: string[] = [];
+    for (let n: Element | null = el; n && parts.length < 6; n = n.parentElement) {
+      if (n.id && document.querySelectorAll('#' + CSS.escape(n.id)).length === 1) {
+        parts.unshift('#' + CSS.escape(n.id));
+        break;
+      }
+      let part = n.localName;
+      const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.localName === n.localName) : [];
+      if (same.length > 1) part += `:nth-of-type(${same.indexOf(n) + 1})`;
+      parts.unshift(part);
+      if (n === document.body) break;
+    }
+    return parts.join(' > ');
+  };
+  return { total: hits.length, items: hits.slice(0, limit).map((el) => ({ selector: selectorOf(el), tag: el.localName, text: labelOf(el).slice(0, 100) })) };
+}
+
+async function findElements(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const selector = args.selector ?? '';
+  const needle = args.text ?? '';
+  if (!selector && !needle) throw new Error('Give a CSS selector, some text, or both.');
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: findInPage, args: [selector, needle, args.limit ?? 20] }).catch((err) => { throw asPageError(err); });
+  const found = r?.result as ReturnType<typeof findInPage> | undefined;
+  if (!found) throw new Error('Could not search the page.');
+  if (found.error) throw new Error(found.error);
+  if (!found.total) return text('No visible element matches.');
+  const lines = found.items.map((el, i) => `${i + 1}. ${el.selector}  <${el.tag}>${el.text ? ` "${el.text}"` : ''}`);
+  return untrusted(`${found.total} visible match${found.total === 1 ? '' : 'es'}${found.total > found.items.length ? `, showing ${found.items.length}` : ''}:\n${lines.join('\n')}`);
+}
+
+/** Injected into the page: scroll by one screen or to an end, and report where the page is now. */
+function scrollInPage(direction: 'up' | 'down' | 'top' | 'bottom'): string {
+  const viewport = window.innerHeight;
+  const max = Math.max(0, document.documentElement.scrollHeight - viewport);
+  const top = direction === 'top' ? 0 : direction === 'bottom' ? max : window.scrollY + (direction === 'down' ? 1 : -1) * viewport * 0.9;
+  window.scrollTo({ top: Math.max(0, Math.min(max, top)), behavior: 'instant' });
+  return `Scrolled to ${Math.round(window.scrollY)} of ${Math.round(max)}px (viewport ${viewport}px).`;
+}
+
+async function scrollPage(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: scrollInPage, args: [args.direction ?? 'down'] }).catch((err) => { throw asPageError(err); });
+  return text((r?.result as string | undefined) ?? 'Could not scroll the page.');
+}
+
+/** Injected into the page: resolves true once an element matches, false after `ms`. */
+function waitInPage(selector: string, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const found = () => document.querySelector(selector) !== null;
+    if (found()) return resolve(true);
+    const finish = (ok: boolean) => {
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const observer = new MutationObserver(() => found() && finish(true));
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    const timer = setTimeout(() => finish(false), ms);
+  });
+}
+
+async function waitForElement(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const selector = args.selector ?? '';
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: waitInPage, args: [selector, (args.seconds ?? 5) * 1000] }).catch((err) => { throw asPageError(err); });
+  return text(r?.result ? `"${selector}" is on the page.` : `"${selector}" did not appear in time.`);
+}
+
+/** Injected into the page: what the Performance API recorded about the page's requests. No headers or bodies. */
+function networkInPage(limit: number): string[] {
+  return performance
+    .getEntriesByType('resource')
+    .slice(-limit)
+    .map((e) => {
+      const r = e as PerformanceResourceTiming & { responseStatus?: number };
+      return `${r.initiatorType} ${r.responseStatus || '?'} ${Math.round(r.duration)}ms ${r.name}`;
+    });
+}
+
+async function networkRecent(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: networkInPage, args: [args.limit ?? 50] }).catch((err) => { throw asPageError(err); });
+  const lines = (r?.result as string[] | undefined) ?? [];
+  if (!lines.length) return text('No requests recorded.');
+  return untrusted(`Requests since the page loaded (initiator, status or ? when the browser hides it, duration, URL):\n${lines.join('\n')}`);
+}
+
+type DebuggerEvent = { method: string; params: Record<string, any> };
+type Send = (method: string, params?: object) => Promise<Record<string, any>>;
+
+/** Attach Chrome's debugger to the tab only while `fn` runs; it always detaches, so the "debugging this browser" bar goes away. */
+async function withDebugger<T>(tabId: number, fn: (send: Send, events: DebuggerEvent[]) => Promise<T>): Promise<T> {
+  const target = { tabId };
+  try {
+    await chrome.debugger.attach(target, '1.3');
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(`Could not attach the browser debugger (${reason}). If DevTools is open on this tab, close it and retry.`);
+  }
+  const events: DebuggerEvent[] = [];
+  const onEvent = (source: chrome.debugger.Debuggee, method: string, params?: object) => {
+    if (source.tabId === tabId) events.push({ method, params: (params ?? {}) as Record<string, any> });
+  };
+  chrome.debugger.onEvent.addListener(onEvent);
+  try {
+    return await fn(async (method, params) => ((await chrome.debugger.sendCommand(target, method, params)) ?? {}) as Record<string, any>, events);
+  } finally {
+    chrome.debugger.onEvent.removeListener(onEvent);
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const clipText = (value: string, max: number) => (value.length > max ? `${value.slice(0, max)}…` : value);
+
+async function readConsole(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const lines = await withDebugger(tab.id!, async (send, events) => {
+    // Enabling these domains replays the messages the page has already logged.
+    await send('Runtime.enable');
+    await send('Log.enable');
+    await sleep(300);
+    return events.flatMap(({ method, params }) => {
+      if (method === 'Runtime.consoleAPICalled') {
+        const parts = (params.args as { value?: unknown; description?: string; type: string }[]).map((a) =>
+          typeof a.value === 'string' ? a.value : a.value !== undefined ? JSON.stringify(a.value) : (a.description ?? a.type),
+        );
+        return [`[${params.type}] ${parts.join(' ')}`];
+      }
+      if (method === 'Runtime.exceptionThrown') {
+        const d = params.exceptionDetails;
+        return [`[exception] ${d.exception?.description ?? d.text}`];
+      }
+      if (method === 'Log.entryAdded') return [`[${params.entry.level}] ${params.entry.text}${params.entry.url ? ` (${params.entry.url})` : ''}`];
+      return [];
+    });
+  });
+  if (!lines.length) return text('No console messages.');
+  return untrusted(lines.slice(-(args.limit ?? 50)).map((line) => clipText(line, 500)).join('\n'));
+}
+
+type AxNode = { nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; childIds?: string[] };
+/** Roles that only group other nodes: their children are listed without an extra level. */
+const AX_SKIP = new Set(['none', 'generic', 'InlineTextBox']);
+
+async function axTree(tab: chrome.tabs.Tab): Promise<ToolContent[]> {
+  const nodes = await withDebugger(tab.id!, async (send) => ((await send('Accessibility.getFullAXTree')).nodes ?? []) as AxNode[]);
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const lines: string[] = [];
+  let size = 0;
+  const walk = (node: AxNode, depth: number) => {
+    if (size > MAX_TEXT) return;
+    const role = node.role?.value ?? '';
+    const shown = !node.ignored && !AX_SKIP.has(role);
+    if (shown) {
+      const name = node.name?.value ? ` "${clipText(String(node.name.value).replace(/\s+/g, ' '), 200)}"` : '';
+      const value = node.value?.value !== undefined && node.value.value !== '' ? ` = ${clipText(String(node.value.value), 100)}` : '';
+      const line = `${'  '.repeat(depth)}${role}${name}${value}`;
+      lines.push(line);
+      size += line.length + 1;
+    }
+    for (const id of node.childIds ?? []) {
+      const child = byId.get(id);
+      if (child) walk(child, shown ? depth + 1 : depth);
+    }
+  };
+  if (nodes[0]) walk(nodes[0], 0);
+  return untrusted(lines.join('\n') || 'The accessibility tree is empty.');
+}
+
+/** Runs JavaScript in the page through the debugger, so the page's own CSP cannot block it. */
+async function evaluate(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const result = await withDebugger(tab.id!, async (send) => {
+    const evaluation = send('Runtime.evaluate', { expression: args.expression ?? '', returnByValue: true, awaitPromise: true, timeout: 10_000 });
+    const timeout = sleep(15_000).then(() => { throw new Error('The expression did not finish in 15 seconds.'); });
+    return Promise.race([evaluation, timeout]);
+  });
+  if (result.exceptionDetails) throw new Error(String(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text));
+  const value = result.result as { type: string; value?: unknown; description?: string };
+  return untrusted(clipText(value.type === 'undefined' ? 'undefined' : 'value' in value ? (JSON.stringify(value.value) ?? 'undefined') : (value.description ?? value.type), 10_000));
+}
+
+async function listTabs(workingTabId: number | null): Promise<ToolContent[]> {
+  const tabs = await chrome.tabs.query({});
+  const lines = tabs.map((tab) => `${tab.id} | ${tab.id === workingTabId ? 'working tab, ' : ''}${tab.active ? 'active' : 'background'} | ${tab.title ?? ''} | ${tab.url ?? ''}`);
+  return untrusted(`Tabs (id | state | title | URL):\n${lines.join('\n')}`);
+}
+
+async function openTab(args: ToolArgs, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
+  const tab = await chrome.tabs.create({ url: httpUrl(args.url ?? ''), active: true });
+  const loaded = await waitForLoad(tab.id!);
+  setWorkingTab?.(tab.id!);
+  const now = await chrome.tabs.get(tab.id!);
+  return text(`${loaded ? 'Opened' : 'Still loading'} in new tab ${tab.id} (now the working tab): ${now.url ?? args.url}`);
+}
+
+async function closeTab(args: ToolArgs): Promise<ToolContent[]> {
+  const tabId = args.tabId ?? -1;
+  if (!(await chrome.tabs.get(tabId).catch(() => null))) throw new Error(`No tab with id ${tabId}. Use list_tabs for the open tabs.`);
+  await chrome.tabs.remove(tabId);
+  return text(`Closed tab ${tabId}.`);
+}
+
+async function manageBookmarks(args: ToolArgs): Promise<ToolContent[]> {
+  if (args.action === 'add') {
+    const bookmark = await chrome.bookmarks.create({ url: httpUrl(args.url ?? ''), title: args.title || args.url });
+    return text(`Added bookmark ${bookmark.id}: ${bookmark.title}`);
+  }
+  if (args.action === 'remove') {
+    const [bookmark] = await chrome.bookmarks.get(args.id ?? '').catch(() => []);
+    if (!bookmark?.url) throw new Error(`No bookmark with id "${args.id}".`);
+    await chrome.bookmarks.remove(bookmark.id);
+    return text(`Removed bookmark ${bookmark.id}: ${bookmark.title}`);
+  }
+  const limit = args.limit ?? 20;
+  const found = args.query ? (await chrome.bookmarks.search(args.query)).filter((b) => b.url).slice(0, limit) : await chrome.bookmarks.getRecent(limit);
+  if (!found.length) return text('No bookmarks found.');
+  return untrusted(found.map((b) => `${b.id} | ${b.title} | ${b.url}`).join('\n'));
+}
+
+async function browseHistory(args: ToolArgs): Promise<ToolContent[]> {
+  const items = await chrome.history.search({ text: args.query ?? '', maxResults: args.limit ?? 30, startTime: Date.now() - (args.days ?? 7) * 86_400_000 });
+  if (!items.length) return text('No matching history.');
+  return untrusted(items.map((h) => `${new Date(h.lastVisitTime ?? 0).toISOString()} | ${h.title ?? ''} | ${h.url}`).join('\n'));
+}
+
+/** Describe a tab for the confirmation card of `close_tab`. */
+export async function describeTab(tabId: number): Promise<{ tag: string; text: string } | null> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  return tab ? { tag: 'tab', text: `${tab.title ?? ''} (${tab.url ?? ''})`.slice(0, 100) } : null;
+}
+
+/** Describe a bookmark for the confirmation card of `manage_bookmarks` with `remove`. */
+export async function describeBookmark(id: string): Promise<{ tag: string; text: string } | null> {
+  const [bookmark] = await chrome.bookmarks.get(id).catch(() => []);
+  return bookmark ? { tag: 'bookmark', text: `${bookmark.title} (${bookmark.url ?? ''})`.slice(0, 100) } : null;
+}
+
+/** `setWorkingTab` lets a tool that opens a tab hand it over as the tab the next tools act on. */
+export async function runBrowserTool(name: ToolName, tabId: number | null, args: ToolArgs = {}, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
+  // These need no working tab: they work across tabs or on browser data.
+  if (name === 'wait') return sleep((args.seconds ?? 1) * 1000).then(() => text(`Waited ${args.seconds ?? 1} seconds.`));
+  if (name === 'list_tabs') return listTabs(tabId);
+  if (name === 'open_tab') return openTab(args, setWorkingTab);
+  if (name === 'close_tab') return closeTab(args);
+  if (name === 'manage_bookmarks') return manageBookmarks(args);
+  if (name === 'browse_history') return browseHistory(args);
+
   const tab = await workingTab(tabId);
   if (name === 'get_page') return getPage(tab);
   if (name === 'screenshot') return screenshot(tab);
   if (name === 'select') return select(tab, args);
   if (name === 'navigate') return navigate(tab, args);
+  if (name === 'find_elements') return findElements(tab, args);
+  if (name === 'scroll_page') return scrollPage(tab, args);
+  if (name === 'wait_for_element') return waitForElement(tab, args);
+  if (name === 'network_recent') return networkRecent(tab, args);
+  if (name === 'read_console_messages') return readConsole(tab, args);
+  if (name === 'get_ax_tree') return axTree(tab);
+  if (name === 'evaluate') return evaluate(tab, args);
   return act(tab, name, args);
 }

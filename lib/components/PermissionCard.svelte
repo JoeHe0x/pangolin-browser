@@ -15,7 +15,12 @@
   });
   const hasInput = $derived(Object.keys(prompt.input).length > 0);
   /** A shell command reads better as itself than as JSON. */
-  const preview = $derived(typeof prompt.input.command === 'string' ? prompt.input.command : JSON.stringify(prompt.input, null, 2));
+  const preview = $derived.by(() => {
+    const { command, expression } = prompt.input;
+    return typeof command === 'string' ? command : typeof expression === 'string' ? expression : JSON.stringify(prompt.input, null, 2);
+  });
+  /** `evaluate` runs code in the page, so the confirmation is never remembered for the chat. */
+  const askEveryTime = $derived(source.server === 'browser' && source.tool === 'evaluate');
 </script>
 
 <Item.Root variant="outline" class="border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>
@@ -48,9 +53,11 @@
   {/if}
   <Item.Actions class="w-full flex-wrap justify-end">
     <Button variant="outline" onclick={() => onanswer(false)}>{t('Deny')}</Button>
-    <Button variant="secondary" title={t('Skip this confirmation for {tool} until you start a new chat', { tool: source.tool })} onclick={() => onanswer(true, true)}>
-      {t('Allow for this chat')}
-    </Button>
+    {#if !askEveryTime}
+      <Button variant="secondary" title={t('Skip this confirmation for {tool} until you start a new chat', { tool: source.tool })} onclick={() => onanswer(true, true)}>
+        {t('Allow for this chat')}
+      </Button>
+    {/if}
     <Button onclick={() => onanswer(true)}>{t('Allow once')}</Button>
   </Item.Actions>
 </Item.Root>

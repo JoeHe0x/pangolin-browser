@@ -20,10 +20,14 @@ Status: locally usable on Windows and macOS.
   by default; the + menu, the tab chip or `@` adds other open tabs' text), `/` for the local Claude Code's
   commands and skills, an element picker, and a model and effort picker. Tabs showing a browser error page
   are flagged instead of being read.
-- **Browser tools:** `get_page`, `screenshot`, `click`, `type`, `select` and `navigate`. They act on the
-  working tab (the tab shared when a prompt is sent) and run in the Side Panel; the host registers them
-  with the Agent SDK as an in-process MCP server. Only the two read-only tools are pre-approved; every
-  other tool, including those of the MCP servers Claude Code already has, asks for confirmation in the
+- **Browser tools:** `get_page`, `screenshot`, `find_elements`, `get_ax_tree`, `scroll_page`, `wait` and
+  `wait_for_element` run without asking; `click`, `type`, `select`, `navigate`, `list_tabs`, `open_tab`,
+  `close_tab`, `read_console_messages`, `network_recent`, `manage_bookmarks`, `browse_history` and `evaluate`
+  (JavaScript in the page, confirmed every time, never "allow for this chat") ask first. They act on the
+  working tab (the tab shared when a prompt is sent; `open_tab` makes the new tab the working tab) and run in the
+  Side Panel; the host registers them with the Agent SDK as an in-process MCP server. `get_ax_tree`,
+  `read_console_messages` and `evaluate` attach Chrome's debugger only for the call, so Chrome briefly shows its
+  "debugging this browser" bar. Every other tool, including those of the MCP servers Claude Code already has, asks for confirmation in the
   panel (unless your own Claude settings allow it) and shows up in the chat as a trace row. Skills are
   available too.
 - **Project folder:** the picker at the left of the header chooses the folder Claude Code runs in (default: your home

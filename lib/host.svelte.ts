@@ -1,7 +1,7 @@
 import { resolvedLanguage, t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
-import { describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
+import { describeBookmark, describeTab, describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
@@ -21,6 +21,8 @@ export type DecisionItem = { role: 'decision'; tool: string; allow: boolean; for
 export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | McpItem | DecisionItem;
 export type QueuedMessage = { text: string; elements?: PickedElement[]; attachments: Attachment[] };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
+/** Runs arbitrary JavaScript in the page, so it is confirmed every time: "allow for this chat" does not apply. */
+const ALWAYS_ASK = 'mcp__browser__evaluate';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 const PROJECT_KEY = 'pangolin.project';
 const MAX_RECENT_PROJECTS = 8;
@@ -30,7 +32,7 @@ export type PermissionPrompt = {
   requestId: string;
   tool: string;
   input: Record<string, unknown>;
-  /** For click/type: what the selector points at on the page right now. `null` when it matches nothing. */
+  /** What the call acts on, looked up now: the element for click/type/select, the tab for close_tab, the bookmark for removing one. `null` when it is gone. */
   target?: { tag: string; text: string } | null;
 };
 
@@ -580,12 +582,12 @@ export class HostConnection {
     if (!prompt) return;
     this.permission = null;
     this.messages.push({ role: 'decision', tool: prompt.tool, allow, forChat });
-    if (allow && forChat) this.#allowedTools.add(prompt.tool);
+    if (allow && forChat && prompt.tool !== ALWAYS_ASK) this.#allowedTools.add(prompt.tool);
     this.#port?.postMessage({ type: 'permission_reply', requestId: prompt.requestId, allow } satisfies ClientMessage);
   }
 
   async #askPermission(requestId: string, tool: string, input: Record<string, unknown>) {
-    if (this.#allowedTools.has(tool)) {
+    if (this.#allowedTools.has(tool) && tool !== ALWAYS_ASK) {
       this.#port?.postMessage({ type: 'permission_reply', requestId, allow: true } satisfies ClientMessage);
       return;
     }
@@ -593,6 +595,10 @@ export class HostConnection {
     const selector = input.selector;
     if (/^mcp__browser__(click|type|select)$/.test(tool) && typeof selector === 'string') {
       target = await describeTarget(this.#workingTabId, selector).catch(() => null);
+    } else if (tool === 'mcp__browser__close_tab' && typeof input.tabId === 'number') {
+      target = await describeTab(input.tabId);
+    } else if (tool === 'mcp__browser__manage_bookmarks' && input.action === 'remove' && typeof input.id === 'string') {
+      target = await describeBookmark(input.id);
     }
     this.permission = { requestId, tool, input, target };
   }
@@ -602,7 +608,7 @@ export class HostConnection {
     const entry = this.messages.at(-1)!;
     let reply: ClientMessage;
     try {
-      const content = await runBrowserTool(name, this.#workingTabId, args);
+      const content = await runBrowserTool(name, this.#workingTabId, args, (tabId) => (this.#workingTabId = tabId));
       if (entry.role === 'tool') {
         entry.status = 'done';
         entry.detail = content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');

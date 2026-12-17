@@ -5,9 +5,43 @@ export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** One selectable model; `efforts` is empty when the model has no effort levels. */
 export type ModelOption = { value: string; resolved: string; name: string; description: string; efforts: Effort[] };
 
-export type ToolName = 'get_page' | 'screenshot' | 'click' | 'type' | 'select' | 'navigate';
-/** Arguments of the tools that act on the page (`click`, `type`, `select`, `navigate`). */
-export type ToolArgs = { selector?: string; text?: string; value?: string; url?: string };
+export type ToolName =
+  | 'get_page'
+  | 'screenshot'
+  | 'click'
+  | 'type'
+  | 'select'
+  | 'navigate'
+  | 'find_elements'
+  | 'get_ax_tree'
+  | 'scroll_page'
+  | 'wait'
+  | 'wait_for_element'
+  | 'list_tabs'
+  | 'open_tab'
+  | 'close_tab'
+  | 'read_console_messages'
+  | 'network_recent'
+  | 'manage_bookmarks'
+  | 'browse_history'
+  | 'evaluate';
+/** Arguments of the browser tools; each tool reads only the fields its host schema declares (host/host.mjs). */
+export type ToolArgs = {
+  selector?: string;
+  text?: string;
+  value?: string;
+  url?: string;
+  direction?: 'up' | 'down' | 'top' | 'bottom';
+  seconds?: number;
+  limit?: number;
+  tabId?: number;
+  action?: 'search' | 'add' | 'remove';
+  query?: string;
+  title?: string;
+  id?: string;
+  days?: number;
+  expression?: string;
+};
 export type ToolContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string };

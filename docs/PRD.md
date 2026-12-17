@@ -104,6 +104,14 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 | `screenshot` | 截取可见区域 | 否 |
 | `click` / `type` / `select` | 按 CSS selector 点击元素 / 向输入框填入文本 / 选择 `<select>` 的选项（已实现） | **是** |
 | `navigate` | 让当前标签页打开一个 http(s) 网址，最多等 15 秒加载（已实现）；确认卡片显示完整网址 | **是** |
+| `find_elements` | 按 CSS selector 和/或文字列出可见元素，返回可直接给 `click` 等使用的 selector（最多 50 个） | 否 |
+| `get_ax_tree` | 读取无障碍树（角色、名称），仅调用期间附加 `chrome.debugger` | 否 |
+| `scroll_page` / `wait` / `wait_for_element` | 滚动一屏或到顶底 / 等待至多 10 秒 / 等待 selector 出现（至多 15 秒） | 否 |
+| `list_tabs` / `open_tab` / `close_tab` | 列出所有标签页 / 新标签页打开 http(s) 网址并设为工作标签页 / 按 id 关闭（卡片显示标题与网址） | **是** |
+| `read_console_messages` | 读取页面已产生的控制台消息：附加 `chrome.debugger`，启用 Runtime/Log 域后由浏览器重放历史 | **是** |
+| `network_recent` | 页面请求列表（类型、状态、耗时、URL），来自 Performance API，不含请求头与响应体；跨域且无 TAO 时状态显示 `?` | **是** |
+| `manage_bookmarks` / `browse_history` | 搜索 / 添加 / 删除书签（删除卡片显示书签标题与网址）；按关键词搜索最近 1–90 天的历史 | **是** |
+| `evaluate` | 经 `chrome.debugger` 的 `Runtime.evaluate` 在页面里执行 JS（可绕过页面 CSP）；卡片显示完整代码 | **是，每次都问，不提供"本对话允许"** |
 
 `click`/`type`/`select` 只作用于顶层框架；确认卡片会显示选择器当前指向的元素（标签加最多 100 字文本，来自页面，不可信），选择器匹配不到时明确提示。用户选取的元素不注册成工具，而是作为不可信上下文随下一条提示发送（见 §4.2）。
 

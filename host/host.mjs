@@ -249,18 +249,96 @@ function browserServer(runId, signal) {
         { url: z.url().max(2000) },
         forward('navigate'),
       ),
+      tool(
+        'find_elements',
+        "List elements on the user's current tab that match a CSS selector and/or contain some text, each with a selector you can pass to click, type or select. Use it to locate things before acting.",
+        { selector: z.string().max(1000).optional(), text: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).optional() },
+        forward('find_elements'),
+        readOnly,
+      ),
+      tool(
+        'get_ax_tree',
+        "Read the accessibility tree (roles and names) of the user's current tab. Fuller than get_page for understanding controls and structure; uses the browser debugger briefly.",
+        {},
+        forward('get_ax_tree'),
+        readOnly,
+      ),
+      tool(
+        'scroll_page',
+        "Scroll the user's current tab one screen up or down, or to its top or bottom. Returns the scroll position.",
+        { direction: z.enum(['up', 'down', 'top', 'bottom']) },
+        forward('scroll_page'),
+      ),
+      tool('wait', 'Pause for a number of seconds (at most 10), for example while a page finishes updating.', { seconds: z.number().min(0.1).max(10) }, forward('wait'), readOnly),
+      tool(
+        'wait_for_element',
+        "Wait until an element matching a CSS selector exists on the user's current tab (default 5 seconds, at most 15).",
+        { selector: z.string().min(1).max(1000), seconds: z.number().min(1).max(15).optional() },
+        forward('wait_for_element'),
+        readOnly,
+      ),
+      tool('list_tabs', "List the user's open tabs (id, title, URL). The user confirms each use.", {}, forward('list_tabs')),
+      tool(
+        'open_tab',
+        'Open an http(s) URL in a new tab and make it the tab the other browser tools act on. The user confirms each use and sees the URL first.',
+        { url: z.url().max(2000) },
+        forward('open_tab'),
+      ),
+      tool('close_tab', 'Close a tab by the id from list_tabs. The user confirms each use.', { tabId: z.number().int() }, forward('close_tab')),
+      tool(
+        'read_console_messages',
+        "Read the console messages (errors, warnings, logs) the user's current tab has produced, newest last. Uses the browser debugger briefly. The user confirms each use.",
+        { limit: z.number().int().min(1).max(200).optional() },
+        forward('read_console_messages'),
+      ),
+      tool(
+        'network_recent',
+        "List the network requests the user's current page has made (type, status, duration, URL; no headers or bodies), newest last. The user confirms each use.",
+        { limit: z.number().int().min(1).max(200).optional() },
+        forward('network_recent'),
+      ),
+      tool(
+        'manage_bookmarks',
+        "Search, add or remove the user's browser bookmarks. `search` takes an optional query; `add` takes url (http/https) and title; `remove` takes the bookmark id from a search. The user confirms each use.",
+        {
+          action: z.enum(['search', 'add', 'remove']),
+          query: z.string().max(200).optional(),
+          url: z.url().max(2000).optional(),
+          title: z.string().max(300).optional(),
+          id: z.string().max(100).optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+        },
+        forward('manage_bookmarks'),
+      ),
+      tool(
+        'browse_history',
+        "Search the user's browsing history, newest first (default: last 7 days). The user confirms each use.",
+        { query: z.string().max(200).optional(), days: z.number().int().min(1).max(90).optional(), limit: z.number().int().min(1).max(100).optional() },
+        forward('browse_history'),
+      ),
+      tool(
+        'evaluate',
+        "Run a JavaScript expression in the user's current tab (top frame, page context) and return its JSON result; promises are awaited. Prefer the other tools. The user confirms every use and sees the code first.",
+        { expression: z.string().min(1).max(10000) },
+        forward('evaluate'),
+      ),
     ],
   });
 }
 
-/** Read-only browser tools run without asking. Listed here, not in `allowedTools`, so `canUseTool` still sees every call. */
-const PRE_APPROVED = new Set(['mcp__browser__get_page', 'mcp__browser__screenshot']);
+/** Browser tools that only read the page (or scroll or wait) run without asking. Listed here, not in `allowedTools`, so `canUseTool` still sees every call. */
+const PRE_APPROVED = new Set(
+  ['get_page', 'screenshot', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element'].map((name) => `mcp__browser__${name}`),
+);
 const MAX_TOOL_TEXT = 4000; // a Native Messaging reply to Chrome is capped at 1 MB; a tool call is only shown, not replayed
 const clip = (text) => (text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}…` : text);
 const toolResultText = (content) =>
   typeof content === 'string' ? content : (content ?? []).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
 
-const BROWSER_TOOLS = new Set(['get_page', 'screenshot', 'click', 'type', 'select', 'navigate']);
+const BROWSER_TOOLS = new Set([
+  'get_page', 'screenshot', 'click', 'type', 'select', 'navigate', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element',
+  'list_tabs', 'open_tab', 'close_tab', 'read_console_messages', 'network_recent', 'manage_bookmarks', 'browse_history', 'evaluate',
+]);
 
 /** Flatten a Claude session transcript into the entries the Side Panel draws. */
 function toHistory(messages) {
