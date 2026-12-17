@@ -8,7 +8,7 @@ import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, t
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
-export type UserItem = { role: 'user'; text: string; elements?: PickedElement[]; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; attachments?: Attachment[]; /** Attachment blocks of a restored prompt. */ extras?: number; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
+export type UserItem = { role: 'user'; text: string; elements?: PickedElement[]; /** Last message before this turn: where a fork rewinds to. */ parentUuid?: string; attachments?: Attachment[]; /** The active tab that was being shared when this was sent. */ sharedTab?: { name: string; url: string }; /** Attachment blocks of a restored prompt. */ extras?: number; startedAt?: number; endedAt?: number; outcome?: TurnOutcome };
 export type AssistantItem = { role: 'assistant'; text: string };
 /** `endedAt` unset means still streaming; the span gives "Thought for 3s". */
 export type ThinkingItem = { role: 'thinking'; text: string; startedAt: number; endedAt?: number };
@@ -376,6 +376,8 @@ export class HostConnection {
     // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
     const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
     this.#workingTabId = tab?.id ?? null;
+    const user = this.messages.findLast((m) => m.role === 'user');
+    if (user && tab?.url && isReadableUrl(tab.url)) user.sharedTab = { name: tab.title || tab.url, url: tab.url };
     this.#rememberQuestion(tab?.url, text);
     if (this.#activeId !== id) return; // cancelled or disconnected while looking up the tab
     const msg: ClientMessage = {

@@ -37,8 +37,14 @@
 
 <Message.Root align="end">
   <Message.Content class="group/user items-end">
-    {#if item.elements?.length || item.attachments?.length}
+    {#if item.elements?.length || item.attachments?.length || item.sharedTab}
       <div class="flex max-w-full flex-wrap justify-end gap-1.5">
+        {#if item.sharedTab}
+          <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground" title={item.sharedTab.url}>
+            <Globe class="size-3.5 shrink-0" />
+            <span class="truncate">{item.sharedTab.name}</span>
+          </span>
+        {/if}
         {#each item.elements ?? [] as el, i (i)}
           {#if el.visual && el.preview}
             <img class="max-h-20 max-w-48 rounded-lg border bg-background object-contain" src={el.preview} alt={el.text} title={el.text || t('Selected element')} />
