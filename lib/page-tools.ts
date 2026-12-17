@@ -95,11 +95,13 @@ export async function readExcerpt(tabId: number, limit = 1500): Promise<string> 
 }
 
 async function screenshot(tab: chrome.tabs.Tab): Promise<ToolContent[]> {
-  if (!tab.active) throw new Error('The working tab is in the background. Ask the user to switch to it, then retry.');
-  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 70 });
+  // captureVisibleTab only sees the active tab; background tabs (such as the ones the agent opens) go through the debugger.
+  const data = tab.active
+    ? await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 70 }).then((url) => url.slice(url.indexOf(',') + 1))
+    : ((await withDebugger(tab.id!, (send) => send('Page.captureScreenshot', { format: 'jpeg', quality: 70 }))).data as string);
   return [
     { type: 'text', text: `${UNTRUSTED}\nScreenshot of the visible area of "${tab.title ?? ''}" (${tab.url}).` },
-    { type: 'image', data: dataUrl.slice(dataUrl.indexOf(',') + 1), mimeType: 'image/jpeg' },
+    { type: 'image', data, mimeType: 'image/jpeg' },
   ];
 }
 
@@ -193,8 +195,15 @@ function httpUrl(url: string): string {
   return url;
 }
 
-async function navigate(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+export async function isAgentTab(tab: chrome.tabs.Tab): Promise<boolean> {
+  if (tab.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE) return false;
+  return (await chrome.tabGroups.get(tab.groupId).catch(() => null))?.title === 'Pangolin';
+}
+
+async function navigate(tab: chrome.tabs.Tab, args: ToolArgs, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
   const url = httpUrl(args.url ?? '');
+  // Never replace a page the user is looking at: leave their tab alone and continue in a new agent tab.
+  if (!(await isAgentTab(tab))) return openTab(args, setWorkingTab);
   await chrome.tabs.update(tab.id!, { url });
   // Wait for the load so the next get_page reads the new page, but do not hang on slow sites.
   const loaded = await waitForLoad(tab.id!);
@@ -404,15 +413,31 @@ async function networkRecent(tab: chrome.tabs.Tab, args: ToolArgs): Promise<Tool
 type DebuggerEvent = { method: string; params: Record<string, any> };
 type Send = (method: string, params?: object) => Promise<Record<string, any>>;
 
-/** Attach Chrome's debugger to the tab only while `fn` runs; it always detaches, so the "debugging this browser" bar goes away. */
+/** After a call the debugger stays attached briefly, so a burst of calls shows Chrome's "debugging this browser" bar once instead of flashing it each time. */
+const DEBUGGER_LINGER_MS = 8000;
+const attached = new Map<number, ReturnType<typeof setTimeout> | undefined>();
+chrome.debugger.onDetach.addListener((source) => {
+  if (source.tabId !== undefined) attached.delete(source.tabId);
+});
+// A sidepanel that closes mid-linger would leave the debugger attached to the tab.
+globalThis.addEventListener('pagehide', () => {
+  for (const tabId of attached.keys()) chrome.debugger.detach({ tabId }).catch(() => {});
+});
+
+/** Attach Chrome's debugger to the tab for the duration of `fn`; it detaches shortly after the last call. */
 async function withDebugger<T>(tabId: number, fn: (send: Send, events: DebuggerEvent[]) => Promise<T>): Promise<T> {
   const target = { tabId };
-  try {
-    await chrome.debugger.attach(target, '1.3');
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Could not attach the browser debugger (${reason}). If DevTools is open on this tab, close it and retry.`);
+  if (attached.has(tabId)) {
+    clearTimeout(attached.get(tabId));
+  } else {
+    try {
+      await chrome.debugger.attach(target, '1.3');
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Could not attach the browser debugger (${reason}). If DevTools is open on this tab, close it and retry.`);
+    }
   }
+  attached.set(tabId, undefined);
   const events: DebuggerEvent[] = [];
   const onEvent = (source: chrome.debugger.Debuggee, method: string, params?: object) => {
     if (source.tabId === tabId) events.push({ method, params: (params ?? {}) as Record<string, any> });
@@ -422,7 +447,12 @@ async function withDebugger<T>(tabId: number, fn: (send: Send, events: DebuggerE
     return await fn(async (method, params) => ((await chrome.debugger.sendCommand(target, method, params)) ?? {}) as Record<string, any>, events);
   } finally {
     chrome.debugger.onEvent.removeListener(onEvent);
-    await chrome.debugger.detach(target).catch(() => {});
+    if (attached.has(tabId)) {
+      attached.set(tabId, setTimeout(() => {
+        attached.delete(tabId);
+        chrome.debugger.detach(target).catch(() => {});
+      }, DEBUGGER_LINGER_MS));
+    }
   }
 }
 
@@ -431,7 +461,9 @@ const clipText = (value: string, max: number) => (value.length > max ? `${value.
 
 async function readConsole(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
   const lines = await withDebugger(tab.id!, async (send, events) => {
-    // Enabling these domains replays the messages the page has already logged.
+    // Enabling these domains replays the messages the page has already logged; disable first in case the debugger is still attached from an earlier call.
+    await send('Runtime.disable');
+    await send('Log.disable');
     await send('Runtime.enable');
     await send('Log.enable');
     await sleep(300);
@@ -496,13 +528,19 @@ async function evaluate(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolConte
 }
 
 async function listTabs(workingTabId: number | null): Promise<ToolContent[]> {
-  const tabs = await chrome.tabs.query({});
+  // Only the agent's own group and the tab the user shared; the rest of the user's tabs stay private.
+  const all = await chrome.tabs.query({});
+  const tabs = (await Promise.all(all.map(async (tab) => (tab.id === workingTabId || (await isAgentTab(tab)) ? tab : null)))).filter((tab) => tab !== null);
   const lines = tabs.map((tab) => `${tab.id} | ${tab.id === workingTabId ? 'working tab, ' : ''}${tab.active ? 'active' : 'background'} | ${tab.title ?? ''} | ${tab.url ?? ''}`);
   return untrusted(`Tabs (id | state | title | URL):\n${lines.join('\n')}`);
 }
 
 async function openTab(args: ToolArgs, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
-  const tab = await chrome.tabs.create({ url: httpUrl(args.url ?? ''), active: true });
+  // Open in the background and in a "Pangolin" tab group, so the agent never steals the user's focus and its tabs are easy to spot.
+  const tab = await chrome.tabs.create({ url: httpUrl(args.url ?? ''), active: false });
+  const [existing] = await chrome.tabGroups.query({ title: 'Pangolin', windowId: tab.windowId });
+  const groupId = await chrome.tabs.group({ tabIds: tab.id!, groupId: existing?.id });
+  if (!existing) await chrome.tabGroups.update(groupId, { title: 'Pangolin', color: 'orange' });
   const loaded = await waitForLoad(tab.id!);
   setWorkingTab?.(tab.id!);
   const now = await chrome.tabs.get(tab.id!);
@@ -511,7 +549,9 @@ async function openTab(args: ToolArgs, setWorkingTab?: (tabId: number) => void):
 
 async function closeTab(args: ToolArgs): Promise<ToolContent[]> {
   const tabId = args.tabId ?? -1;
-  if (!(await chrome.tabs.get(tabId).catch(() => null))) throw new Error(`No tab with id ${tabId}. Use list_tabs for the open tabs.`);
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) throw new Error(`No tab with id ${tabId}. Use list_tabs for the open tabs.`);
+  if (!(await isAgentTab(tab))) throw new Error('Only tabs in the "Pangolin" group can be closed.');
   await chrome.tabs.remove(tabId);
   return text(`Closed tab ${tabId}.`);
 }
@@ -565,6 +605,9 @@ export async function runBrowserTool(name: ToolName, tabId: number | null, args:
   }
 }
 
+/** Tools that change or script the page: only allowed on tabs in the agent's own group. */
+const ACTS_ON_PAGE = new Set<ToolName>(['click', 'type', 'select', 'scroll_page', 'evaluate']);
+
 async function dispatch(name: ToolName, tabId: number | null, args: ToolArgs, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
   // These need no working tab: they work across tabs or on browser data.
   if (name === 'wait') return sleep((args.seconds ?? 1) * 1000).then(() => text(`Waited ${args.seconds ?? 1} seconds.`));
@@ -575,11 +618,14 @@ async function dispatch(name: ToolName, tabId: number | null, args: ToolArgs, se
   if (name === 'browse_history') return browseHistory(args);
 
   const tab = await workingTab(tabId);
+  if (ACTS_ON_PAGE.has(name) && !(await isAgentTab(tab))) {
+    throw new Error('This tab belongs to the user, so it can only be read. Use open_tab to open the page in your own tab, or ask the user to drag this tab into the "Pangolin" tab group.');
+  }
   if (name === 'get_page') return getPage(tab);
   if (name === 'screenshot') return screenshot(tab);
   if (name === 'snapshot') return snapshot(tab, args);
   if (name === 'select') return select(tab, args);
-  if (name === 'navigate') return navigate(tab, args);
+  if (name === 'navigate') return navigate(tab, args, setWorkingTab);
   if (name === 'find_elements') return findElements(tab, args);
   if (name === 'scroll_page') return scrollPage(tab, args);
   if (name === 'wait_for_element') return waitForElement(tab, args);

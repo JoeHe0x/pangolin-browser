@@ -1,7 +1,7 @@
 import { resolvedLanguage, t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
-import { describeBookmark, describeTab, describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
+import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
@@ -91,6 +91,7 @@ export class HostConnection {
   #lastUuid: string | undefined;
   #pendingEdit: { text: string; elements?: PickedElement[]; attachments?: Attachment[]; index: number; parentUuid: string } | null = null;
   #workingTabId: number | null = null;
+  #lastActiveTabId: number | null = null;
   #pickTabId: number | null = null;
   /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
   #allowedTools = new Set<string>();
@@ -380,7 +381,11 @@ export class HostConnection {
     if (!this.#sessionId) this.#firstPrompt = text;
     this.messages.push({ role: 'user', text, elements, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt: Date.now() });
     // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
-    const [tab] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
+    const [active] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
+    // Keep working in the agent's own tab while the user stays on the same tab; switching tabs shares the new one.
+    const kept = active && this.#workingTabId !== null && active.id === this.#lastActiveTabId ? await chrome.tabs.get(this.#workingTabId).catch(() => null) : null;
+    const tab = kept && (await isAgentTab(kept)) ? kept : active;
+    this.#lastActiveTabId = active?.id ?? null;
     this.#workingTabId = tab?.id ?? null;
     const user = this.messages.findLast((m) => m.role === 'user');
     if (user && tab?.url && isReadableUrl(tab.url)) user.sharedTab = { name: tab.title || tab.url, url: tab.url };

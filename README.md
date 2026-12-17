@@ -22,13 +22,13 @@ Status: locally usable on Windows and macOS.
   are flagged instead of being read.
 - **Browser tools:** `get_page`, `snapshot` (a text list of the page's interactive elements with `@eN` refs that
   `click`, `type` and `select` accept; the agent is steered to it and `get_page` before the token-heavy `screenshot`),
-  `screenshot`, `find_elements`, `get_ax_tree`, `scroll_page`, `wait` and
-  `wait_for_element` run without asking; `click`, `type`, `select`, `navigate`, `list_tabs`, `open_tab`,
+  `screenshot`, `find_elements`, `get_ax_tree`, `wait` and
+  `wait_for_element` run without asking; `scroll_page`, `click`, `type`, `select`, `navigate`, `list_tabs`, `open_tab`,
   `close_tab`, `read_console_messages`, `network_recent`, `manage_bookmarks`, `browse_history` and `evaluate`
   (JavaScript in the page, confirmed every time, never "allow for this chat") ask first. They act on the
-  working tab (the tab shared when a prompt is sent; `open_tab` makes the new tab the working tab) and run in the
+  working tab (the tab shared when a prompt is sent; `open_tab` opens a background tab in a "Pangolin" tab group and makes it the working tab; `navigate` on a tab outside that group opens a new one instead of replacing the user's page) and run in the
   Side Panel; the host registers them with the Agent SDK as an in-process MCP server. `get_ax_tree`,
-  `read_console_messages` and `evaluate` attach Chrome's debugger only for the call, so Chrome briefly shows its
+  `read_console_messages` and `evaluate` attach Chrome's debugger for the call and keep it a few seconds after the last one, so Chrome briefly shows its
   "debugging this browser" bar. Every other tool, including those of the MCP servers Claude Code already has, asks for confirmation in the
   panel (unless your own Claude settings allow it) and shows up in the chat as a trace row. Skills are
   available too.

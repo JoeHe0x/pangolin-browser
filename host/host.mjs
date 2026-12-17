@@ -268,7 +268,7 @@ function browserServer(runId, signal) {
       ),
       tool(
         'navigate',
-        "Navigate the user's current tab to an http(s) URL. The user confirms each use and sees the URL first.",
+        "Navigate to an http(s) URL. On the user's own tab this opens the URL in a new background tab instead (which becomes the working tab), so the user's page is not replaced; on a tab you opened it navigates in place. The user confirms each use and sees the URL first.",
         { url: z.url().max(2000) },
         forward('navigate'),
       ),
@@ -288,7 +288,7 @@ function browserServer(runId, signal) {
       ),
       tool(
         'scroll_page',
-        "Scroll the user's current tab one screen up or down, or to its top or bottom. Returns the scroll position.",
+        "Scroll the user's current tab one screen up or down, or to its top or bottom. Returns the scroll position. The user confirms each use.",
         { direction: z.enum(['up', 'down', 'top', 'bottom']) },
         forward('scroll_page'),
       ),
@@ -300,14 +300,14 @@ function browserServer(runId, signal) {
         forward('wait_for_element'),
         readOnly,
       ),
-      tool('list_tabs', "List the user's open tabs (id, title, URL). The user confirms each use.", {}, forward('list_tabs')),
+      tool('list_tabs', "List the tabs in your own \"Pangolin\" group plus the tab the user shared (id, title, URL); the user's other tabs are not visible. The user confirms each use.", {}, forward('list_tabs')),
       tool(
         'open_tab',
         'Open an http(s) URL in a new tab and make it the tab the other browser tools act on. The user confirms each use and sees the URL first.',
         { url: z.url().max(2000) },
         forward('open_tab'),
       ),
-      tool('close_tab', 'Close a tab by the id from list_tabs. The user confirms each use.', { tabId: z.number().int() }, forward('close_tab')),
+      tool('close_tab', 'Close a tab in your \"Pangolin\" group by the id from list_tabs. The user confirms each use.', { tabId: z.number().int() }, forward('close_tab')),
       tool(
         'read_console_messages',
         "Read the console messages (errors, warnings, logs) the user's current tab has produced, newest last. Uses the browser debugger briefly. The user confirms each use.",
@@ -351,7 +351,7 @@ function browserServer(runId, signal) {
 
 /** Browser tools that only read the page (or scroll or wait) run without asking. Listed here, not in `allowedTools`, so `canUseTool` still sees every call. */
 const PRE_APPROVED = new Set(
-  ['get_page', 'snapshot', 'screenshot', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element'].map((name) => `mcp__browser__${name}`),
+  ['get_page', 'snapshot', 'screenshot', 'find_elements', 'get_ax_tree', 'wait', 'wait_for_element'].map((name) => `mcp__browser__${name}`),
 );
 const MAX_TOOL_TEXT = 4000; // a Native Messaging reply to Chrome is capped at 1 MB; a tool call is only shown, not replayed
 const clip = (text) => (text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}…` : text);

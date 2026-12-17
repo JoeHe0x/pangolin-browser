@@ -9,7 +9,7 @@ export default defineConfig({
     name: 'Pangolin Browser',
     description: 'A thin browser skin for your local coding agent.',
     key: extensionKey.key,
-    permissions: ['sidePanel', 'nativeMessaging', 'activeTab', 'scripting', 'storage', 'debugger', 'bookmarks', 'history'],
+    permissions: ['sidePanel', 'nativeMessaging', 'activeTab', 'scripting', 'tabGroups', 'storage', 'debugger', 'bookmarks', 'history'],
     // captureVisibleTab only accepts '<all_urls>' (or a user-gesture activeTab), not http(s) patterns.
     host_permissions: ['<all_urls>'],
     action: { default_title: 'Open Pangolin' },
