@@ -71,6 +71,8 @@ const zh: Record<string, string> = {
   Retry: '重试',
   'Working for {span}': '已工作 {span}',
   'Worked for {span}': '工作了 {span}',
+  'Show full output': '显示完整输出',
+  'Show less': '收起',
   Worked: '已完成',
   'Interrupted after {span}': '{span} 后被中断',
   Interrupted: '已中断',

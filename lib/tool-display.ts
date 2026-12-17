@@ -100,6 +100,18 @@ function kindOf(m: ChatMessage): Kind | null {
   return 'tool';
 }
 
+const KIND_ICONS: Record<Kind, Icon> = { command: Terminal, file: FileSearch, edit: FilePen, page: PanelTop, tool: Plug };
+
+/** Icons of the kinds of step in a run, in the order each kind first appeared. */
+export function activityIcons(items: readonly ChatMessage[]): Icon[] {
+  const kinds = new Set<Kind>();
+  for (const m of items) {
+    const kind = kindOf(m);
+    if (kind) kinds.add(kind);
+  }
+  return [...kinds].map((k) => KIND_ICONS[k]);
+}
+
 const COUNT_TEXT: Record<Kind, { done: [string, string]; live: [string, string] }> = {
   command: { done: ['ran {n} command', 'ran {n} commands'], live: ['running {n} command', 'running {n} commands'] },
   file: { done: ['read {n} file', 'read {n} files'], live: ['reading {n} file', 'reading {n} files'] },

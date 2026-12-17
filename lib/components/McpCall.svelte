@@ -5,6 +5,7 @@
   import type { McpItem } from '../host.svelte';
   import { callLabel, inputDetail, mcpToolIcon } from '../tool-display';
   import { diffFromInput } from '../diff';
+  import OutputBlock from './OutputBlock.svelte';
   import DiffView from './DiffView.svelte';
   import TraceMarker from './TraceMarker.svelte';
 
@@ -46,7 +47,7 @@
         {/if}
         {#if item.detail}
           <p class="text-xs text-muted-foreground">{item.status === 'error' ? t('Error') : t('Result')}</p>
-          <CodeBlock.Root size="sm"><CodeBlock.Content wrap class="max-h-48" code={item.detail} /></CodeBlock.Root>
+          <OutputBlock code={item.detail} />
         {/if}
       </Trace.CollapsibleContent>
     </Trace.Collapsible>

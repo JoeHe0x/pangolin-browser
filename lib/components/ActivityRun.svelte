@@ -3,7 +3,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { ChatMessage } from '../host.svelte';
   import { t } from '../i18n.svelte';
-  import { activitySummary, currentCall, failedCount } from '../tool-display';
+  import { activityIcons, activitySummary, currentCall, failedCount } from '../tool-display';
   import DecisionRow from './DecisionRow.svelte';
   import McpCall from './McpCall.svelte';
   import Thinking from './Thinking.svelte';
@@ -17,6 +17,7 @@
 
   let open = $state(false);
   const summary = $derived(activitySummary(items, live));
+  const icons = $derived(activityIcons(items));
   const failed = $derived(failedCount(items));
   const current = $derived(live ? currentCall(items) : undefined);
 </script>
@@ -38,6 +39,7 @@
       onclick={() => (open = !open)}
     >
       <ChevronRight class="mt-0.5 size-3.5 shrink-0 self-start text-muted-foreground transition-transform {open ? 'rotate-90' : ''}" />
+      {#each icons as Icon, i (i)}<Icon class="mt-0.5 size-3.5 shrink-0 self-start text-muted-foreground" />{/each}
       <span class="min-w-0 break-words {live ? 'animate-pulse text-foreground' : 'text-muted-foreground group-hover/run:text-foreground'}">
         {summary || t('Working…')}
       </span>

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
-  import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Trace from '@/lib/components/ui/trace';
   import type { ToolItem } from '../host.svelte';
   import { PAGE_TOOL_ICONS, PAGE_TOOL_LABELS } from '../tool-display';
+  import OutputBlock from './OutputBlock.svelte';
   import TraceMarker from './TraceMarker.svelte';
 
   let { item }: { item: ToolItem } = $props();
@@ -29,10 +29,8 @@
   {#if detail}
     <Trace.Collapsible>
       <Trace.CollapsibleTrigger class="max-w-full">{@render line()}</Trace.CollapsibleTrigger>
-      <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 border-l-0 pr-0 pl-0">
-        <CodeBlock.Root size="sm">
-          <CodeBlock.Content wrap class="max-h-48" code={detail.slice(0, 2000)} />
-        </CodeBlock.Root>
+      <Trace.CollapsibleContent class="mt-1.5 mr-0 mb-1 ml-0 flex flex-col gap-1.5 border-l-0 pr-0 pl-0">
+        <OutputBlock code={detail} />
       </Trace.CollapsibleContent>
     </Trace.Collapsible>
   {:else}
