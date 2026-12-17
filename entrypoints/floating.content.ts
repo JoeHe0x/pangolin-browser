@@ -26,7 +26,7 @@ export default defineContentScript({
         .ask { width: 0; height: 48px; padding: 0; margin-right: 0; border: 1px solid var(--line); border-radius: 24px; outline: 0; background: var(--bg); color: var(--fg); font-size: 15px; opacity: 0; transition: width .15s, padding .15s, margin .15s, opacity .15s; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
         .ask::placeholder { color: var(--muted); }
         :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .2s; } /* wait for the logo to finish sliding out */
-        .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 32px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+        .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 40px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
         /* The window grows up and to the left from the anchor corner; place() keeps it fully inside the viewport. */
         .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - 24px)); height: min(var(--h, 640px), calc(100vh - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); }
         :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); }
@@ -77,6 +77,8 @@ export default defineContentScript({
     const SIZE_KEY = 'pangolin.floatingSize';
     const PIN_KEY = 'pangolin.floatingPinned';
     const PEEK = 18; // px of the logo left visible while tucked away
+    const DOCK_RIGHT = 0; // the logo always hugs the right edge of the page
+    const DOCK_BOTTOM = 20;
 
     // Follow the app's Theme setting (same storage key as lib/appearance.svelte.ts; `system` follows the OS).
     const APPEARANCE_KEY = 'pangolin.appearance';
@@ -105,6 +107,15 @@ export default defineContentScript({
       host.style.setProperty('--bottom', `${b}px`);
       host.style.setProperty('--hide', `${r + 48 - PEEK}px`);
     };
+    /** The logo hugs the right edge; dragging only slides it up and down along that edge. */
+    let barBottom = DOCK_BOTTOM;
+    const placeBar = (bottom: number) => {
+      const vh = document.documentElement.clientHeight;
+      barBottom = Math.min(Math.max(bottom, 12), Math.max(12, vh - 68 - 12));
+      host.style.right = `${DOCK_RIGHT}px`;
+      host.style.bottom = `${barBottom}px`;
+      host.style.setProperty('--hide', `${DOCK_RIGHT + 48 - PEEK}px`);
+    };
     const here = () => place(parseFloat(host.style.right), parseFloat(host.style.bottom));
 
     // Coming back from open (or a click elsewhere) tucks the logo away again.
@@ -112,7 +123,8 @@ export default defineContentScript({
     const setOpen = (open: boolean) => {
       host.classList.toggle('open', open);
       setShown(open);
-      here();
+      if (open) here();
+      else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
       if (open && !frame) {
         frame = document.createElement('iframe');
         frame.className = 'frame';
@@ -132,33 +144,41 @@ export default defineContentScript({
       void chrome.storage.local.set({ [FLOATING_INBOX_KEY]: { to: frameId, text, n: Date.now() } satisfies FloatingInbox });
     });
 
-    // Drag the logo (or the window's top handle) to move the anchor corner; a plain click on the logo still acts as a click.
-    // Read the saved spot before the logo is ever attached, so it doesn't appear at the default and then jump.
-    const savedPos = (await chrome.storage.local.get(POS_KEY))[POS_KEY] as { right: number; bottom: number } | undefined;
-    place(savedPos?.right ?? 20, savedPos?.bottom ?? 20);
+    // The logo slides only along the right edge; the window moves freely by its top handle.
+    // Read the saved spot before the logo is attached, so it doesn't appear at the default and then jump.
+    const savedPos = (await chrome.storage.local.get(POS_KEY))[POS_KEY] as { bottom?: number } | undefined;
+    placeBar(savedPos?.bottom ?? DOCK_BOTTOM);
     let dragged = false;
-    const draggable = (el: HTMLElement) => {
+    const draggable = (
+      el: HTMLElement,
+      move: (dx: number, dy: number, start: { right: number; bottom: number }) => void,
+      end?: () => void,
+    ) => {
       el.addEventListener('pointerdown', (e) => {
         if ((e.target as HTMLElement).closest('.tool')) return;
         el.setPointerCapture(e.pointerId);
         dragged = false;
         const start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
-        const move = (m: PointerEvent) => {
+        const onMove = (m: PointerEvent) => {
           if (!dragged && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 4) return;
           dragged = true;
-          place(start.right - (m.clientX - start.x), start.bottom - (m.clientY - start.y));
+          move(m.clientX - start.x, m.clientY - start.y, start);
         };
         const up = () => {
-          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointermove', onMove);
           el.removeEventListener('pointerup', up);
-          if (dragged) void chrome.storage.local.set({ [POS_KEY]: { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) } });
+          if (dragged) end?.();
         };
-        el.addEventListener('pointermove', move);
+        el.addEventListener('pointermove', onMove);
         el.addEventListener('pointerup', up);
       });
     };
-    draggable(fab);
-    draggable(handle);
+    draggable(
+      fab,
+      (_dx, dy, start) => placeBar(start.bottom - dy),
+      () => void chrome.storage.local.set({ [POS_KEY]: { bottom: barBottom } }),
+    );
+    draggable(handle, (dx, dy, start) => place(start.right - dx, start.bottom - dy));
     fab.addEventListener('click', () => {
       if (dragged) return;
       if (host.classList.contains('shown')) setOpen(true);
@@ -198,10 +218,7 @@ export default defineContentScript({
           edge.removeEventListener('pointerup', up);
           if (frame) frame.style.pointerEvents = '';
           const r = win.getBoundingClientRect();
-          void chrome.storage.local.set({
-            [SIZE_KEY]: { w: Math.round(r.width), h: Math.round(r.height) },
-            [POS_KEY]: { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) },
-          });
+          void chrome.storage.local.set({ [SIZE_KEY]: { w: Math.round(r.width), h: Math.round(r.height) } });
         };
         edge.addEventListener('pointermove', move);
         edge.addEventListener('pointerup', up);
