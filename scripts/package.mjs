@@ -22,6 +22,7 @@ cpSync(join(root, '.output', 'chrome-mv3'), join(stage, 'extension'), { recursiv
 for (const file of ['host.mjs', 'config.mjs', 'claude-local.mjs', 'host.cmd', 'install.mjs']) cpSync(join(root, 'host', file), join(stage, 'host', file));
 cpSync(join(root, 'extension-key.json'), join(stage, 'extension-key.json'));
 for (const file of ['install.cmd', 'uninstall.cmd', 'install.command', 'uninstall.command', 'INSTALL.md']) cpSync(join(root, 'scripts', 'package', file), join(stage, file));
+cpSync(join(root, 'install.ps1'), join(stage, 'install.ps1'));
 
 // Runtime dependencies only, pinned to the versions this build was tested with.
 const installed = (dep) => JSON.parse(readFileSync(join(root, 'node_modules', dep, 'package.json'), 'utf8')).version;

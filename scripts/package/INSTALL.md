@@ -7,8 +7,8 @@ installed (2.1.326+), Pangolin uses it and the installer skips the ~300 MB bundl
 1. Unzip this package anywhere.
 2. Run the installer. It copies Pangolin to a fixed folder, installs its dependencies there (needs network;
    a few hundred MB), and registers the native host for Chrome.
-   - **Windows:** double-click `install.cmd`. Installs to `%LOCALAPPDATA%\PangolinBrowser`. (Without this package:
-     `powershell -c "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"`.)
+   - **Windows:** double-click `install.cmd`. Installs to `%LOCALAPPDATA%\PangolinBrowser` and downloads Node 24 if
+     no Node 24+ is installed.
    - **macOS:** in Terminal run `bash ` followed by the path of `install.command` (drag the file into the window).
      Installs to `~/Library/Application Support/PangolinBrowser`. Double-clicking works too, but the first time macOS
      blocks it: right-click the file → **Open** → **Open**.

@@ -5,8 +5,7 @@ where node >nul 2>nul && for /f %%v in ('node -p "process.versions.node.split('.
 if defined NODE_OK (
   node "%~dp0host\install.mjs" --setup
 ) else (
-  echo Node.js 24 or newer not found; using the online installer, which downloads its own Node.js runtime...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" -PackageDir "%~dp0"
 )
 if errorlevel 1 (
   echo.

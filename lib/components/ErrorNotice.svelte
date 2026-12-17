@@ -7,10 +7,11 @@
 
   let { message }: { message: string } = $props();
 
-  // Downloads the latest release and runs its installer; install.sh / install.ps1 at the repo root have the details.
+  // macOS: install.sh downloads the latest release and runs its installer. Windows: a `irm ... | iex` command line is
+  // flagged by Defender's ClickFix heuristic, so Windows users download the package and run install.cmd instead.
   const windows = navigator.userAgent.includes('Windows');
   const INSTALL_COMMAND = windows
-    ? 'powershell -c "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"'
+    ? 'https://github.com/JoeHe0x/pangolin-browser/releases/latest/download/pangolin-browser.zip'
     : 'curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash';
   let copied = $state(false);
   async function copyInstall() {
@@ -24,7 +25,9 @@
     if (/native messaging host not found/i.test(message)) {
       return {
         title: t('The local host is not installed'),
-        steps: t('Install the local host once with this command, then reopen this panel.'),
+        steps: windows
+          ? t('Download this file, unzip it, run install.cmd, then reopen this panel.')
+          : t('Install the local host once with this command, then reopen this panel.'),
         install: true,
       };
     }

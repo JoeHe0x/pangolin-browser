@@ -188,6 +188,7 @@ const zh: Record<string, string> = {
   // errors
   'The local host is not installed': '没有安装本地 host',
   'Install the local host once with this command, then reopen this panel.': '用下面的命令安装一次本地 host，然后重新打开此面板。',
+  'Download this file, unzip it, run install.cmd, then reopen this panel.': '下载这个文件，解压后运行 install.cmd，然后重新打开此面板。',
   'Copy the install command': '复制安装命令',
   'The host does not trust this extension': 'host 不信任此扩展',
   'Install the host again for this extension, then reopen this panel.': '为当前扩展重新安装本地 host，然后重新打开此面板。',
