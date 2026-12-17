@@ -25,7 +25,7 @@
 {#if unseen}
   <button
     type="button"
-    class="absolute inset-s-1/2 bottom-14 flex h-8 -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3.5 text-xs font-medium text-primary-foreground"
+    class="absolute inset-s-1/2 bottom-2 z-10 flex h-8 -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3.5 text-xs font-medium text-primary-foreground"
     onclick={() => scroller.scrollToEnd()}
   >
     <ArrowDown class="size-3.5" /> {t('New messages')}
