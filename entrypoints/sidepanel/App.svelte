@@ -42,8 +42,20 @@
   let transcript = $state<HTMLElement | null>(null);
   let composer = $state<ReturnType<typeof Composer> | null>(null);
   let showConfig = $state(false);
+  let fullAccessNotice = $state(false);
 
   onMount(() => host.connect());
+
+  // Full access stays visible on the permission trigger; the detailed warning is only a brief notice.
+  $effect(() => {
+    if (host.permissionMode !== 'bypassPermissions') {
+      fullAccessNotice = false;
+      return;
+    }
+    fullAccessNotice = true;
+    const timer = setTimeout(() => (fullAccessNotice = false), 5000);
+    return () => clearTimeout(timer);
+  });
 
   // Inside the floating window's iframe, the page-side ask bar hands its text over through storage; send it once connected.
   const frameId = window.top !== window ? location.hash.slice(1) : '';
@@ -141,13 +153,6 @@
     </Button>
     <Diagnostics {host} />
   </header>
-  {#if host.permissionMode === 'bypassPermissions' && landing}
-    <div role="alert" class="flex items-start gap-2 border-b border-warning/40 bg-warning/10 px-3.5 py-2 text-xs text-warning">
-      <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
-      <p>{t('Full access is on in your Claude Code settings: Claude can run commands, change files and act on pages without asking.')}</p>
-    </div>
-  {/if}
-
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
       <MessageScroller.Viewport>
@@ -188,7 +193,15 @@
     </MessageScroller.Root>
   </MessageScroller.Provider>
 
-  <footer class="shrink-0 px-2.5 pb-2 pt-0">
+  <footer class="relative shrink-0 px-2.5 pb-2 pt-0">
+    {#if fullAccessNotice}
+      <div class="pointer-events-none absolute inset-x-2.5 bottom-full z-30 mb-2 flex justify-center">
+        <div role="alert" class="pill-in flex max-w-sm items-start gap-2 rounded-xl border border-warning/40 bg-popover px-3 py-2 text-xs text-warning shadow-composer">
+          <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
+          <p>{t('Full access is on in your Claude Code settings: Claude can run commands, change files and act on pages without asking.')}</p>
+        </div>
+      </div>
+    {/if}
     {#if landing}
       <PageSuggestions tab={host.tab} disabled={!ready} onpick={send} suggest={(tab, avoid) => host.suggest(tab, avoid)} />
     {/if}

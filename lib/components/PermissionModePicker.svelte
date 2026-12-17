@@ -1,7 +1,12 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
   import { t } from '../i18n.svelte';
+  import BellOff from '@lucide/svelte/icons/bell-off';
+  import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+  import FilePen from '@lucide/svelte/icons/file-pen';
   import Shield from '@lucide/svelte/icons/shield';
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
   import { buttonVariants } from '@/lib/components/ui/button/button.svelte';
   import { cn } from '@/lib/utils.js';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
@@ -19,22 +24,33 @@
     auto: 'Auto',
   };
   const fullAccess = $derived(mode === 'bypassPermissions');
+  const ICONS: Record<PermissionMode, Component<{ class?: string }>> = {
+    default: Shield,
+    acceptEdits: FilePen,
+    plan: ClipboardList,
+    bypassPermissions: ShieldAlert,
+    dontAsk: BellOff,
+    auto: Sparkles,
+  };
+  const ModeIcon = $derived(ICONS[mode]);
 </script>
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
-    class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-xs', fullAccess ? 'text-warning' : 'text-muted-foreground')}
+    class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-sm', fullAccess ? 'text-warning' : 'text-muted-foreground')}
     aria-label={t('Permission mode')}
     title={t('Permission mode')}
     {disabled}
   >
-    {#if fullAccess}<ShieldAlert class="size-3.5" strokeWidth={1.8} />{:else}<Shield class="size-3.5" strokeWidth={1.8} />{/if}
+    <ModeIcon class="size-3.5" />
     <span class="truncate">{t(LABELS[mode])}</span>
   </DropdownMenu.Trigger>
   <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="w-44 text-xs">
-    <DropdownMenu.RadioGroup value={mode} onValueChange={(value) => onchange(value as PermissionMode)}>
+    <DropdownMenu.RadioGroup class="concertina" value={mode} onValueChange={(value) => onchange(value as PermissionMode)}>
       {#each MODES as item (item)}
-        <DropdownMenu.RadioItem value={item} class="py-1.5" closeOnSelect disabled={disabled}>
+        {@const Icon = ICONS[item]}
+        <DropdownMenu.RadioItem value={item} class="gap-2 py-1.5" closeOnSelect disabled={disabled}>
+          <Icon class="size-4 text-muted-foreground" />
           {t(LABELS[item])}
         </DropdownMenu.RadioItem>
       {/each}

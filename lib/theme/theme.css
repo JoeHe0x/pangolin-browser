@@ -253,6 +253,55 @@
     transform: translateX(-24px);
   }
 }
+/* Concertina menu: rows unfold like alternating paper panels when a menu opens. */
+@utility concertina {
+  perspective: 420px;
+  & > * {
+    transform-origin: 50% 0;
+    animation: concertina-fold var(--motion-settle) var(--ease-spring) both;
+  }
+  & > *:nth-child(even) {
+    animation-name: concertina-fold-alt;
+  }
+  & > *:nth-child(2) {
+    animation-delay: 30ms;
+  }
+  & > *:nth-child(3) {
+    animation-delay: 60ms;
+  }
+  & > *:nth-child(4) {
+    animation-delay: 90ms;
+  }
+  & > *:nth-child(5) {
+    animation-delay: 120ms;
+  }
+  & > *:nth-child(6) {
+    animation-delay: 150ms;
+  }
+  & > *:nth-child(n + 7) {
+    animation-delay: 180ms;
+  }
+}
+@keyframes concertina-fold {
+  from {
+    opacity: 0;
+    transform: rotateX(-70deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes concertina-fold-alt {
+  from {
+    opacity: 0;
+    transform: rotateX(70deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 /* Composer drop zone: the dashed frame marches, faster once the file is over the composer. */
 @utility drop-ants {
   animation: drop-ants 1.4s linear infinite;
@@ -288,7 +337,8 @@
   .tide-wave,
   .drop-ants,
   .drop-ants-fast,
-  .drop-done {
+  .drop-done,
+  .concertina > * {
     animation: none;
   }
   .shimmer {

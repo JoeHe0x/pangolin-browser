@@ -113,7 +113,7 @@
   >
     <Plus class="size-4.5 transition-transform {open ? 'rotate-45' : ''}" strokeWidth={2.4} />
   </DropdownMenu.Trigger>
-  <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="w-72">
+  <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="concertina w-72">
     {#each visibleTabs as item (item.id)}
       <DropdownMenu.Item class="gap-2 py-1.5" closeOnSelect={false} onSelect={() => toggleTab(item)} title={item.url}>
         {#if icon(item)}
