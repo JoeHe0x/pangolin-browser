@@ -1,12 +1,14 @@
 # Pangolin Browser: install
 
-Requirements: Windows or macOS, Chrome, [Node.js 24+](https://nodejs.org), and Claude Code signed in on this machine. If `claude` is
+Requirements: Windows or macOS, Chrome, and Claude Code signed in on this machine. Node.js 24+ is used if already
+installed; otherwise the installer downloads Node 24 into Pangolin's folder. If `claude` is
 installed (2.1.326+), Pangolin uses it and the installer skips the ~300 MB bundled copy; otherwise it downloads that copy.
 
 1. Unzip this package anywhere.
 2. Run the installer. It copies Pangolin to a fixed folder, installs its dependencies there (needs network;
    a few hundred MB), and registers the native host for Chrome.
-   - **Windows:** double-click `install.cmd`. Installs to `%LOCALAPPDATA%\PangolinBrowser`.
+   - **Windows:** double-click `install.cmd`. Installs to `%LOCALAPPDATA%\PangolinBrowser`. (Without this package:
+     `powershell -c "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"`.)
    - **macOS:** in Terminal run `bash ` followed by the path of `install.command` (drag the file into the window).
      Installs to `~/Library/Application Support/PangolinBrowser`. Double-clicking works too, but the first time macOS
      blocks it: right-click the file → **Open** → **Open**.

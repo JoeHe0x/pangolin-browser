@@ -187,8 +187,7 @@ const zh: Record<string, string> = {
   Dismiss: '忽略',
   // errors
   'The local host is not installed': '没有安装本地 host',
-  'Install it once (macOS: paste this in Terminal; Windows: run install.cmd from the release), then reopen this panel.':
-    '安装一次本地 host（macOS 在终端粘贴下面这行；Windows 运行发布包里的 install.cmd），然后重新打开此面板。',
+  'Install the local host once with this command, then reopen this panel.': '用下面的命令安装一次本地 host，然后重新打开此面板。',
   'Copy the install command': '复制安装命令',
   'The host does not trust this extension': 'host 不信任此扩展',
   'Install the host again for this extension, then reopen this panel.': '为当前扩展重新安装本地 host，然后重新打开此面板。',

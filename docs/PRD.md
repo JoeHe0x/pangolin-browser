@@ -231,7 +231,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
   `uninstall.cmd`（`npm run package` 生成），安装到 `%LOCALAPPDATA%\PangolinBrowser`。
 - **macOS 安装**：`npm run host:install` 写入当前用户的
   `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.pangolin.browser.json`，并生成
-  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）；`host.sh` 每次启动向用户的登录 shell 取 PATH（Chrome 给的 PATH 很短），保证 npx 类 MCP server 能启动，与安装时是否在终端无关。发布包同时含 `install.command` /
+  `host/host.sh` 启动脚本，指向安装时使用的 Node（Homebrew 用稳定的 bin 软链）；`host.sh` 每次启动向用户的登录 shell 取 PATH（Chrome 给的 PATH 很短），保证 npx 类 MCP server 能启动，与安装时是否在终端无关。没有 Node 24+ 时，`install.sh` / `install.ps1` 下载 Node 24 到安装目录的 `runtime/`，启动脚本使用它（有 Node 24+ 则用系统的）。发布包同时含 `install.command` /
   `uninstall.command`，安装到 `~/Library/Application Support/PangolinBrowser`。
 - 备选：localhost WebSocket 加随机 token，安装更简单，但要自己防范本机其他进程连入。
   v1 不采用。

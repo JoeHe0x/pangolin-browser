@@ -7,8 +7,11 @@
 
   let { message }: { message: string } = $props();
 
-  // Downloads the latest release and runs its installer; the comment in install.sh at the repo root has the details.
-  const INSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash';
+  // Downloads the latest release and runs its installer; install.sh / install.ps1 at the repo root have the details.
+  const windows = navigator.userAgent.includes('Windows');
+  const INSTALL_COMMAND = windows
+    ? 'powershell -c "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"'
+    : 'curl -fsSL https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.sh | bash';
   let copied = $state(false);
   async function copyInstall() {
     await navigator.clipboard.writeText(INSTALL_COMMAND);
@@ -21,7 +24,7 @@
     if (/native messaging host not found/i.test(message)) {
       return {
         title: t('The local host is not installed'),
-        steps: t('Install it once (macOS: paste this in Terminal; Windows: run install.cmd from the release), then reopen this panel.'),
+        steps: t('Install the local host once with this command, then reopen this panel.'),
         install: true,
       };
     }

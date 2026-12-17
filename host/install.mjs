@@ -4,6 +4,8 @@
 //   node host/install.mjs --setup        packaged install: copy to %LOCALAPPDATA%\PangolinBrowser (Windows) or
 //                                        ~/Library/Application Support/PangolinBrowser (macOS), install
 //                                        dependencies there, register from there
+//   ... --setup --node <dir>             also copy this Node distribution (downloaded by install.sh / install.ps1 when the
+//                                        machine has no Node 24+) into the install folder and run the host with it
 //   node host/install.mjs --uninstall --purge   also delete the packaged install folder
 import { execFileSync, execSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +18,9 @@ const HOST_NAME = 'com.pangolin.browser';
 const MIN_NODE = 24;
 const here = dirname(fileURLToPath(import.meta.url));
 const sourceRoot = resolve(here, '..');
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
+const nodeArg = argv.includes('--node') ? argv[argv.indexOf('--node') + 1] : null;
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
@@ -37,17 +41,27 @@ function shQuote(value) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+/** The Node binary that runs the host: the copied runtime if there is one, else the Node running the installer. */
+function resolveNode() {
+  if (nodeArg) {
+    const runtime = join(installDir, 'runtime');
+    rmSync(runtime, { recursive: true, force: true });
+    cpSync(nodeArg, runtime, { recursive: true, force: true });
+    return join(runtime, isWindows ? 'node.exe' : join('bin', 'node'));
+  }
+  // process.execPath resolves symlinks, which yields Homebrew's versioned Cellar path; use its stable bin symlink instead.
+  const cellar = isMac && process.execPath.match(/^(.*)\/Cellar\/[^/]+\/[^/]+\/bin\/node$/);
+  return cellar ? `${cellar[1]}/bin/node` : process.execPath;
+}
+
 /** Write the host manifest and launcher next to `root`'s host, then make Chrome find it. */
-function register(root) {
+function register(root, nodePath = resolveNode()) {
   const { id } = JSON.parse(readFileSync(join(root, 'extension-key.json'), 'utf8'));
   const manifestPath = isMac ? macManifestPath : join(root, 'host', `${HOST_NAME}.json`);
   const launcherPath = isMac ? join(root, 'host', 'host.sh') : join(root, 'host', 'host.cmd');
 
   if (isMac) {
-    // Chrome starts the host without the shell PATH, so point at the Node binary used for install.
-    // process.execPath resolves symlinks, which yields Homebrew's versioned Cellar path; use its stable bin symlink instead.
-    const cellar = process.execPath.match(/^(.*)\/Cellar\/[^/]+\/[^/]+\/bin\/node$/);
-    const nodePath = cellar ? `${cellar[1]}/bin/node` : process.execPath;
+    // Chrome starts the host without the shell PATH, so point at the Node binary directly.
     writeFileSync(
       launcherPath,
       // Chrome gives the host a minimal PATH. Ask the user's login shell for theirs (Homebrew, nvm, ...) on every start, so
@@ -56,6 +70,9 @@ function register(root) {
     );
     chmodSync(launcherPath, 0o755);
     mkdirSync(macManifestDir, { recursive: true });
+  } else if (resolve(installDir) === root) {
+    // Packaged install: an absolute Node path, so the host does not depend on the PATH Chrome gives it.
+    writeFileSync(launcherPath, `@echo off\r\n"${nodePath}" "%~dp0host.mjs" %*\r\n`);
   }
 
   writeFileSync(
@@ -107,6 +124,7 @@ function setup() {
     }
   }
 
+  const nodePath = resolveNode();
   // The Agent SDK ships its own Claude Code (~300 MB as an optional dependency); skip it when the user's own one will do.
   const local = findLocalClaude();
   console.log(
@@ -114,9 +132,13 @@ function setup() {
       ? `Found Claude Code ${local.version}; the host will use it instead of the bundled copy.\nInstalling dependencies...`
       : 'Installing dependencies (no Claude Code found, so the bundled one is included: a few hundred MB; this can take a minute)...',
   );
-  execSync(`npm install --omit=dev ${local ? '--omit=optional ' : ''}--no-audit --no-fund`, { cwd: installDir, stdio: 'inherit' });
+  // Use the npm that ships with the Node runtime, which may be the only one on the machine.
+  const runtimeNpm = nodeArg && ['node_modules/npm/bin/npm-cli.js', 'lib/node_modules/npm/bin/npm-cli.js'].map((p) => join(installDir, 'runtime', p)).find(existsSync);
+  const npmArgs = ['install', '--omit=dev', ...(local ? ['--omit=optional'] : []), '--no-audit', '--no-fund'];
+  if (runtimeNpm) execFileSync(nodePath, [runtimeNpm, ...npmArgs], { cwd: installDir, stdio: 'inherit' });
+  else execSync(`npm ${npmArgs.join(' ')}`, { cwd: installDir, stdio: 'inherit' });
 
-  register(installDir);
+  register(installDir, nodePath);
   console.log(`
 Installed to ${installDir}
 
