@@ -1,7 +1,8 @@
 /** Viewport-clamped box in CSS pixels; the tab capture is cropped with it. */
 export type PickedRect = { x: number; y: number; width: number; height: number; viewportWidth: number };
-export type PickedElement = { selector: string; tag: string; text: string; preview?: string };
-type RawPicked = { selector: string; tag: string; text: string; rect: PickedRect | null };
+/** `visual`: the element is or contains an image/graphic, so its screenshot says more than its text. */
+export type PickedElement = { selector: string; tag: string; text: string; visual?: boolean; preview?: string };
+type RawPicked = { selector: string; tag: string; text: string; visual: boolean; rect: PickedRect | null };
 
 type PickerControl = { cancel: () => void };
 type PickerWindow = Window & { __pangolinPicker?: PickerControl };
@@ -39,6 +40,14 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
     return width > 1 && height > 1 ? { x, y, width, height, viewportWidth: window.innerWidth } : null;
   };
 
+  const VISUAL = 'img,picture,svg,canvas,video';
+  // Visible text first, then the labels a text-less element (image, icon button) carries.
+  const textOf = (el: Element) => {
+    const own = ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim();
+    const alt = el.getAttribute('alt') ?? el.querySelector('img[alt]')?.getAttribute('alt');
+    return (own || el.getAttribute('aria-label') || alt || el.getAttribute('title') || '').trim().slice(0, 500);
+  };
+
   return new Promise((resolve) => {
     const box = document.createElement('div');
     box.style.cssText =
@@ -61,7 +70,8 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
           ? {
               selector: selectorOf(el),
               tag: el.localName,
-              text: ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),
+              text: textOf(el),
+              visual: el.matches(VISUAL) || !!el.querySelector(VISUAL),
               rect: rectOf(el),
             }
           : null,
@@ -131,9 +141,9 @@ export async function pickElement(tabId: number): Promise<PickedElement | null> 
   const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: pickerScript, args: [PICK_TIMEOUT_MS] });
   const raw = injection?.result as RawPicked | null | undefined;
   if (!raw) return null;
-  const { selector, tag, text, rect } = raw;
+  const { selector, tag, text, visual, rect } = raw;
   const preview = rect ? await capturePreview(tabId, rect) : undefined;
-  return preview ? { selector, tag, text, preview } : { selector, tag, text };
+  return { selector, tag, text, ...(visual && { visual }), ...(preview && { preview }) };
 }
 
 export async function cancelPick(tabId: number): Promise<void> {

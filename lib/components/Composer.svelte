@@ -327,17 +327,17 @@
     {#each picked as el, i (i)}
       <Badge
         variant="outline"
-        class={el.preview
+        class={el.visual && el.preview
           ? 'h-auto min-h-12 w-full justify-start gap-2.5 rounded-xl bg-background p-1 pr-1.5 text-sm font-normal'
           : 'h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal'}
         title={el.text}
       >
-        {#if el.preview}
+        {#if el.visual && el.preview}
           <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={el.preview} alt="" />
         {:else}
           <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
         {/if}
-        <span class="min-w-0 flex-1 truncate"><span class="text-muted-foreground">#{i + 1}</span> <code class="font-code">{el.tag}</code> {el.text || el.selector}</span>
+        <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
         <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
           <X />
         </Button>

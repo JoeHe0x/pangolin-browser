@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
+  import Crosshair from '@lucide/svelte/icons/crosshair';
   import FileText from '@lucide/svelte/icons/file-text';
   import Globe from '@lucide/svelte/icons/globe';
   import Paperclip from '@lucide/svelte/icons/paperclip';
@@ -36,14 +37,19 @@
 
 <Message.Root align="end">
   <Message.Content class="group/user items-end">
-    {#each item.elements ?? [] as el, i (i)}
-      <p class="max-w-full truncate text-xs text-muted-foreground" title={el.selector}>
-        #{i + 1} <code class="font-code">{el.tag}</code> {el.text || el.selector}
-      </p>
-    {/each}
-    {#if item.attachments?.length}
+    {#if item.elements?.length || item.attachments?.length}
       <div class="flex max-w-full flex-wrap justify-end gap-1.5">
-        {#each item.attachments as a (a.id)}
+        {#each item.elements ?? [] as el, i (i)}
+          {#if el.visual && el.preview}
+            <img class="max-h-20 max-w-48 rounded-lg border bg-background object-contain" src={el.preview} alt={el.text} title={el.text || t('Selected element')} />
+          {:else}
+            <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground" title={el.text}>
+              <Crosshair class="size-3.5 shrink-0" />
+              <span class="truncate">{el.text || t('Selected element')}</span>
+            </span>
+          {/if}
+        {/each}
+        {#each item.attachments ?? [] as a (a.id)}
           {#if a.kind === 'image'}
             <img class="size-16 rounded-lg object-cover" src={a.preview} alt={a.name} title={a.name} />
           {:else}

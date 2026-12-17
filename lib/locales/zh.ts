@@ -57,6 +57,7 @@ const zh: Record<string, string> = {
   'Reference a tab': '引用标签页',
   'Run a command': '运行命令',
   'Copy reply': '复制回复',
+  'Selected element': '所选元素',
   'Edit and resend': '编辑并重发',
   'Edit and resend from here': '从这里编辑并重发',
   Cancel: '取消',

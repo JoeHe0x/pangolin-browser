@@ -21,6 +21,8 @@
     }
     return out;
   });
+  // Only the final reply of a finished turn gets a copy button; earlier ones are just lead-ins to tool steps.
+  const lastReply = $derived(segments.findLastIndex((s) => s.kind === 'reply'));
 </script>
 
 <MessageScroller.Item scrollAnchor class="message-in">
@@ -29,7 +31,10 @@
 {#each segments as seg, i (seg.kind === 'reply' ? seg.item : seg.items[0])}
   <MessageScroller.Item class="message-in">
     {#if seg.kind === 'reply'}
-      <AssistantMessage item={seg.item as Extract<ChatMessage, { role: 'assistant' }>} streaming={turn.live && i === segments.length - 1} />
+      <AssistantMessage
+        item={seg.item as Extract<ChatMessage, { role: 'assistant' }>}
+        copyable={!turn.live && i === lastReply}
+      />
     {:else}
       <ActivityRun items={seg.items} live={turn.live && i === segments.length - 1} />
     {/if}
