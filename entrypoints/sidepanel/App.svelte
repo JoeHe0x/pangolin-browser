@@ -118,7 +118,7 @@
     </Button>
     <Diagnostics {host} />
   </header>
-  {#if host.permissionMode === 'bypassPermissions'}
+  {#if host.permissionMode === 'bypassPermissions' && landing}
     <div role="alert" class="flex items-start gap-2 border-b border-warning/40 bg-warning/10 px-3.5 py-2 text-xs text-warning">
       <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
       <p>{t('Full access is on in your Claude Code settings: Claude can run commands, change files and act on pages without asking.')}</p>
