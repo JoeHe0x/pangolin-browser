@@ -22,27 +22,42 @@ export default defineContentScript({
         .ask::placeholder { color: var(--muted); }
         :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .2s; } /* wait for the logo to finish sliding out */
         .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 32px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
-        /* The window grows up and to the left from the anchor corner; cap it so it never leaves the viewport. */
-        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - var(--right, 20px) - 12px)); height: min(var(--h, 640px), calc(100vh - var(--bottom, 20px) - 12px)); }
+        /* The window grows up and to the left from the anchor corner; place() keeps it fully inside the viewport. */
+        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - 24px)); height: min(var(--h, 640px), calc(100vh - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); }
         :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); }
         :host(.dark) { --bg: #1b1a17; --fg: #ece6d8; --muted: #9d978a; --line: rgba(236, 230, 216, 0.11); }
         :host(.open) .win { display: flex; }
         :host(.open) .bar { display: none; }
-        .handle { position: relative; display: flex; flex: none; align-items: center; justify-content: center; height: 24px; cursor: grab; touch-action: none; }
-        .handle::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .6; }
+        .handle { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); border-radius: 20px 20px 0 0; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 500; cursor: grab; user-select: none; touch-action: none; }
+        .handle:active { cursor: grabbing; }
+        .dots { width: 10px; height: 14px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 5px 5px; opacity: .7; }
         .tools { position: absolute; right: 6px; display: flex; gap: 2px; }
         .tool { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
         .tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
         .tool:hover { background: var(--line); color: var(--fg); }
         .tool.on { background: var(--fg); color: var(--bg); }
         .tool.on svg { fill: currentColor; }
-        .frame { flex: 1; min-height: 0; width: 100%; border: 1px solid rgb(0 0 0 / .12); border-radius: 20px; background: #fff; box-shadow: 0 12px 40px rgb(0 0 0 / .25); }
-        .grip { position: absolute; top: 0; left: 0; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; }
+        .frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 20px 20px; background: #fff; }
+        .edge { position: absolute; touch-action: none; }
+        .e-l, .e-r { top: 34px; bottom: 40px; width: 8px; cursor: ew-resize; }
+        .e-l { left: -4px; } .e-r { right: -4px; }
+        .e-t, .e-b { left: 40px; right: 40px; height: 8px; cursor: ns-resize; }
+        .e-t { top: -4px; } .e-b { bottom: -4px; }
+        .e-tl, .e-tr, .e-bl, .e-br { width: 20px; height: 20px; }
+        .e-tl { top: -4px; left: -4px; cursor: nwse-resize; } .e-br { bottom: -4px; right: -4px; cursor: nwse-resize; }
+        .e-tr { top: -4px; right: -4px; cursor: nesw-resize; } .e-bl { bottom: -4px; left: -4px; cursor: nesw-resize; }
       </style>
       <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
       <div class="win">
-        <div class="handle" aria-label="Move"><div class="tools"><button class="tool pin" aria-label="Keep open" title="Keep open"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
-        <div class="grip" aria-label="Resize"></div>
+        <div class="handle" aria-label="Move" title="Drag to move"><span class="dots"></span><span>Pangolin</span><div class="tools"><button class="tool pin" aria-label="Keep open" title="Keep open"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="edge e-l" data-edge="l"></div>
+        <div class="edge e-r" data-edge="r"></div>
+        <div class="edge e-t" data-edge="t"></div>
+        <div class="edge e-b" data-edge="b"></div>
+        <div class="edge e-tl" data-edge="tl"></div>
+        <div class="edge e-tr" data-edge="tr"></div>
+        <div class="edge e-bl" data-edge="bl"></div>
+        <div class="edge e-br" data-edge="br"></div>
       </div>`;
     const win = root.querySelector<HTMLElement>('.win')!;
     const ask = root.querySelector<HTMLInputElement>('.ask')!;
@@ -71,11 +86,14 @@ export default defineContentScript({
     applyTheme();
 
     const isOpen = () => host.classList.contains('open');
-    /** Keep the anchor corner inside the viewport; while open, leave room for the window to stay usable. */
+    const size = { w: 400, h: 640 }; // the window's wanted size; its CSS caps it to the viewport
+    /** Keep the anchor corner inside the viewport; while open, the whole window must fit so moving never resizes it. */
     const place = (right: number, bottom: number) => {
       const { clientWidth: vw, clientHeight: vh } = document.documentElement;
-      const r = Math.min(Math.max(right, 0), vw - (isOpen() ? 340 : 68));
-      const b = Math.min(Math.max(bottom, 0), vh - (isOpen() ? 320 : 68));
+      const w = isOpen() ? Math.min(size.w, vw - 24) : 68;
+      const h = isOpen() ? Math.min(size.h, vh - 24) : 68;
+      const r = Math.min(Math.max(right, 12), vw - w - 12);
+      const b = Math.min(Math.max(bottom, 12), vh - h - 12);
       host.style.right = `${r}px`;
       host.style.bottom = `${b}px`;
       host.style.setProperty('--right', `${r}px`);
@@ -95,7 +113,7 @@ export default defineContentScript({
         frame.className = 'frame';
         frame.src = `${chrome.runtime.getURL('/sidepanel.html')}#${frameId}`;
         frame.allow = 'clipboard-read; clipboard-write';
-        win.insertBefore(frame, root.querySelector('.grip'));
+        handle.after(frame);
       }
     };
 
@@ -142,33 +160,48 @@ export default defineContentScript({
       else setShown(true);
     });
 
-    // Anchored bottom-right, so dragging the top-left corner grows the window up and to the left.
-    const grip = root.querySelector<HTMLElement>('.grip')!;
+    // Resize from any edge or corner. The window is anchored bottom-right: left/top grow it up and to the left,
+    // right/bottom grow it the other way by moving the anchor along.
     const setSize = (w: number, h: number) => {
-      win.style.setProperty('--w', `${Math.max(320, w)}px`);
-      win.style.setProperty('--h', `${Math.max(400, h)}px`);
+      size.w = Math.max(320, w);
+      size.h = Math.max(400, h);
+      win.style.setProperty('--w', `${size.w}px`);
+      win.style.setProperty('--h', `${size.h}px`);
     };
     void chrome.storage.local.get(SIZE_KEY).then((r) => {
       const size = r[SIZE_KEY] as { w: number; h: number } | undefined;
       if (size) setSize(size.w, size.h);
     });
-    grip.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      grip.setPointerCapture(e.pointerId);
-      const { x, y } = { x: e.clientX, y: e.clientY };
-      const { width, height } = win.getBoundingClientRect();
-      if (frame) frame.style.pointerEvents = 'none'; // the iframe would otherwise swallow the drag
-      const move = (m: PointerEvent) => setSize(width + x - m.clientX, height + y - m.clientY);
-      const up = () => {
-        grip.removeEventListener('pointermove', move);
-        grip.removeEventListener('pointerup', up);
-        if (frame) frame.style.pointerEvents = '';
-        const r = win.getBoundingClientRect();
-        void chrome.storage.local.set({ [SIZE_KEY]: { w: Math.round(r.width), h: Math.round(r.height) } });
-      };
-      grip.addEventListener('pointermove', move);
-      grip.addEventListener('pointerup', up);
-    });
+    for (const edge of root.querySelectorAll<HTMLElement>('.edge')) {
+      const dir = edge.dataset.edge!;
+      edge.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        edge.setPointerCapture(e.pointerId);
+        const start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
+        const { width, height } = win.getBoundingClientRect();
+        if (frame) frame.style.pointerEvents = 'none'; // the iframe would otherwise swallow the drag
+        const move = (m: PointerEvent) => {
+          const dx = m.clientX - start.x;
+          const dy = m.clientY - start.y;
+          const w = Math.max(320, width + (dir.includes('l') ? -dx : dir.includes('r') ? dx : 0));
+          const h = Math.max(400, height + (dir.includes('t') ? -dy : dir.includes('b') ? dy : 0));
+          setSize(w, h);
+          place(start.right - (dir.includes('r') ? w - width : 0), start.bottom - (dir.includes('b') ? h - height : 0));
+        };
+        const up = () => {
+          edge.removeEventListener('pointermove', move);
+          edge.removeEventListener('pointerup', up);
+          if (frame) frame.style.pointerEvents = '';
+          const r = win.getBoundingClientRect();
+          void chrome.storage.local.set({
+            [SIZE_KEY]: { w: Math.round(r.width), h: Math.round(r.height) },
+            [POS_KEY]: { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) },
+          });
+        };
+        edge.addEventListener('pointermove', move);
+        edge.addEventListener('pointerup', up);
+      });
+    }
 
     const setPinned = (value: boolean) => {
       pinned = value;
