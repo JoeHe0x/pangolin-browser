@@ -40,6 +40,8 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
     return width > 1 && height > 1 ? { x, y, width, height, viewportWidth: window.innerWidth } : null;
   };
 
+  // Floating mode lives in the page's DOM; events from inside its closed shadow root retarget to this host.
+  const isFloatingUi = (el: Element) => !!el.closest('[data-pangolin-floating]');
   const VISUAL = 'img,picture,svg,canvas,video';
   // Visible text first, then the labels a text-less element (image, icon button) carries.
   const textOf = (el: Element) => {
@@ -84,7 +86,11 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
     };
     const handlers: Record<string, (e: any) => void> = {
       mousemove(e: MouseEvent) {
-        if (!(e.target instanceof Element)) return;
+        if (!(e.target instanceof Element) || isFloatingUi(e.target)) {
+          target = null;
+          box.style.display = 'none';
+          return;
+        }
         target = e.target;
         const r = target.getBoundingClientRect();
         Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -92,7 +98,7 @@ function pickerScript(timeoutMs: number): Promise<RawPicked | null> {
       click(e: MouseEvent) {
         swallow(e);
         const el = target ?? (e.target instanceof Element ? e.target : null);
-        if (el) finish(el);
+        if (el && !isFloatingUi(el)) finish(el);
       },
       mousedown: swallow,
       mouseup: swallow,
