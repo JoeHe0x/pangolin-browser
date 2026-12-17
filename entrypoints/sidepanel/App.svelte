@@ -43,18 +43,20 @@
   let composer = $state<ReturnType<typeof Composer> | null>(null);
   let showConfig = $state(false);
   let fullAccessNotice = $state(false);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => host.connect());
 
-  // Full access stays visible on the permission trigger; the detailed warning is only a brief notice.
+  // Full access stays visible on the permission trigger; the detailed warning is only a brief notice when selected.
+  function choosePermissionMode(mode: Parameters<typeof host.setPermissionMode>[0]) {
+    host.setPermissionMode(mode);
+    clearTimeout(noticeTimer);
+    fullAccessNotice = mode === 'bypassPermissions';
+    if (fullAccessNotice) noticeTimer = setTimeout(() => (fullAccessNotice = false), 3000);
+  }
+
   $effect(() => {
-    if (host.permissionMode !== 'bypassPermissions') {
-      fullAccessNotice = false;
-      return;
-    }
-    fullAccessNotice = true;
-    const timer = setTimeout(() => (fullAccessNotice = false), 5000);
-    return () => clearTimeout(timer);
+    if (host.permissionMode !== 'bypassPermissions') fullAccessNotice = false;
   });
 
   // Inside the floating window's iframe, the page-side ask bar hands its text over through storage; send it once connected.
@@ -226,7 +228,7 @@
       onshare={() => (host.sharing = true)}
     >
       {#snippet leftTools()}
-        <PermissionModePicker mode={host.permissionMode} disabled={!ready} onchange={(mode) => host.setPermissionMode(mode)} />
+        <PermissionModePicker mode={host.permissionMode} disabled={!ready} onchange={choosePermissionMode} />
       {/snippet}
       {#snippet tools()}
         <ModelPicker
