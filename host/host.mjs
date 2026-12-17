@@ -416,11 +416,31 @@ function toHistory(messages) {
   return items;
 }
 
+/** A restored chat has no live query yet: resume it idle just long enough to read how full its context is. */
+async function sendRestoredUsage(sessionId, cwdValue) {
+  const abort = new AbortController();
+  let release;
+  const idle = (async function* () {
+    await new Promise((resolve) => (release = resolve));
+  })();
+  try {
+    const q = query({ prompt: idle, options: { abortController: abort, cwd: resolveCwd(cwdValue), resume: sessionId, tools: [], ...claudeOptions() } });
+    const contextUsage = await readContextUsage(q, 15_000);
+    if (contextUsage) send({ type: 'context_usage', sessionId, contextUsage });
+  } catch (err) {
+    console.error('Context usage unavailable:', err);
+  } finally {
+    release?.();
+    abort.abort();
+  }
+}
+
 async function loadSession(sessionId, cwdValue) {
   try {
     const messages = await getSessionMessages(sessionId, { dir: resolveCwd(cwdValue) });
     const main = messages.filter((m) => !m.parent_tool_use_id);
     send({ type: 'history', sessionId, items: toHistory(main), lastUuid: main.at(-1)?.uuid });
+    void sendRestoredUsage(sessionId, cwdValue);
   } catch (err) {
     console.error(err);
     send({ type: 'history', sessionId, items: [], error: err instanceof Error ? err.message : String(err) });
@@ -507,7 +527,7 @@ function promptInput(text, context = [], images = []) {
 const CONTEXT_USAGE_TIMEOUT_MS = 1500;
 
 /** Read the live streaming query's context use; best-effort so a completed turn is never held up. */
-async function readContextUsage(stream) {
+async function readContextUsage(stream, timeoutMs = CONTEXT_USAGE_TIMEOUT_MS) {
   let timer;
   try {
     const usage = await Promise.race([

@@ -139,6 +139,10 @@ export class HostConnection {
         this.#applyHistory(msg.sessionId, msg.items, msg.lastUuid, msg.error);
         return;
       }
+      if (msg.type === 'context_usage') {
+        if (msg.sessionId === this.#sessionId && !this.contextUsage) this.contextUsage = msg.contextUsage;
+        return;
+      }
       if (msg.type === 'session_titles') {
         this.#applySessionTitles(msg.titles);
         return;

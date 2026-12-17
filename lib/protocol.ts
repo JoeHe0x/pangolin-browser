@@ -191,6 +191,7 @@ export type HostMessage =
   | { type: 'commands'; commands: CommandInfo[] }
   | ({ type: 'info' } & HostInfo)
   | { type: 'history'; sessionId: string; items: HistoryItem[]; lastUuid?: string; error?: string }
+  | { type: 'context_usage'; sessionId: string; contextUsage: ContextUsage }
   | { type: 'session_titles'; titles: { sessionId: string; title: string }[] }
   | { type: 'forked'; from: string; sessionId: string; error?: string }
   | { type: 'delta'; id: string; text: string }
