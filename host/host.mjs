@@ -2,9 +2,9 @@
 // stdout carries only framed protocol messages; every log goes to stderr.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { arch, homedir } from 'node:os';
-import { isAbsolute, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { arch, homedir, tmpdir } from 'node:os';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -114,6 +114,66 @@ function loadModels(cwd) {
     modelCache.set(cwd, cached);
   }
   return cached;
+}
+
+const MCP_PROBE_MS = 10_000;
+const clipText = (text, max) => (typeof text === 'string' && text.length > max ? `${text.slice(0, max)}…` : text);
+const mcpProbes = new Map(); // cwd -> in-flight probe, so repeated refreshes share one
+const TEST_SERVER = 'pangolin-test';
+
+/** Start Claude Code with an idle input and report the MCP servers once none is still connecting. */
+async function probeMcp(cwd, options = {}) {
+  let release;
+  const idle = (async function* () {
+    await new Promise((resolve) => (release = resolve));
+  })();
+  const abort = new AbortController();
+  const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [], ...options } });
+  try {
+    const deadline = Date.now() + MCP_PROBE_MS;
+    let list = await q.mcpServerStatus();
+    while ((list.length === 0 || list.some((s) => s.status === 'pending')) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      list = await q.mcpServerStatus();
+    }
+    return list.map((s) => ({
+      name: s.name,
+      state: s.status,
+      error: s.status === 'failed' ? clipText(s.error, 300) : undefined,
+      serverInfo: s.serverInfo,
+      tools: s.tools?.slice(0, 200).map((t) => ({
+        name: t.name,
+        description: clipText(t.description, 300),
+        readOnly: t.annotations?.readOnly,
+        destructive: t.annotations?.destructive,
+      })),
+    }));
+  } finally {
+    release?.();
+    abort.abort();
+  }
+}
+
+/**
+ * Connection state and tool list of the configured MCP servers, as a real run would see them (same cwd and settings).
+ * Config values (env, headers) are never returned, and error text is clipped, since a failing server may echo what it was started with.
+ */
+function loadMcpStatus(cwd) {
+  let probe = mcpProbes.get(cwd);
+  if (!probe) {
+    probe = probeMcp(cwd).finally(() => mcpProbes.delete(cwd));
+    mcpProbes.set(cwd, probe);
+  }
+  return probe;
+}
+
+/** Try an unsaved server from the form on its own. The user asked for it by pressing Test, and sees the command first. */
+async function testMcpServer(server, original, cwd) {
+  const config = serverConfigForTest(server, original, cwd);
+  const list = await probeMcp(cwd, { strictMcpConfig: true, mcpServers: { [TEST_SERVER]: config } });
+  const result = list.find((s) => s.name === TEST_SERVER);
+  if (!result) throw new Error('Claude Code did not report this server.');
+  return { ...result, name: server.name };
 }
 
 async function sendModels(cwdValue) {
@@ -264,6 +324,30 @@ async function fork(sessionId, upToMessageId, cwdValue) {
   }
 }
 
+let filesDir = null; // where attached files too long for the prompt are kept; removed when the host exits
+const FILE_TOOLS = new Set(['Read', 'Grep']);
+
+/** Store the files and describe them to the agent, which reads them by path. */
+function storeFiles(runId, files) {
+  filesDir ??= mkdtempSync(join(tmpdir(), 'pangolin-files-'));
+  const dir = join(filesDir, runId);
+  mkdirSync(dir);
+  return files.map((f, i) => {
+    const name = String(f.name ?? 'file');
+    const path = join(dir, `${i + 1}-${basename(name).replace(/[^\w.-]+/g, '_')}`);
+    writeFileSync(path, String(f.text), 'utf8');
+    return `<attached_file name="${name.replaceAll('"', "'")}" path="${path}" chars="${f.text.length}">Too long to include here. Read it with the Read tool (use offset and limit) or search it with Grep.</attached_file>`;
+  });
+}
+
+/** Read and Grep may only touch the stored files. */
+function inFilesDir(input) {
+  const target = input?.file_path ?? input?.path;
+  if (!filesDir || typeof target !== 'string' || !isAbsolute(target)) return false;
+  const rel = relative(filesDir, resolve(target));
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
 /** A plain string when only text was typed (so slash commands work); otherwise one message of content blocks. */
 function promptInput(text, context = [], images = []) {
   if (!context.length && !images.length) return text;
@@ -280,7 +364,7 @@ function promptInput(text, context = [], images = []) {
 }
 
 async function runPrompt(req, attempt = 1) {
-  const { id, text, context, images, sessionId, model, effort, cwd: cwdValue } = req;
+  const { id, text, context: blocks = [], images, files, sessionId, model, effort, cwd: cwdValue } = req;
   const abort = new AbortController();
   runs.set(id, abort);
   let full = '';
@@ -288,6 +372,7 @@ async function runPrompt(req, attempt = 1) {
   let lastUuid; // newest message of the main conversation, the anchor for rewinding to the next turn
   try {
     const cwd = resolveCwd(cwdValue);
+    const context = [...blocks, ...(files?.length ? storeFiles(id, files) : [])];
     const stream = query({
       prompt: promptInput(text, context, images),
       options: {
@@ -298,11 +383,28 @@ async function runPrompt(req, attempt = 1) {
         ...(typeof effort === 'string' && effort ? { effort } : {}),
         includePartialMessages: true,
         thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
-        tools: [], // no built-in tools (Bash, file access); only the browser tools below
+        // No built-in tools (Bash, file access), except Read/Grep once a file was stored, limited to those files below.
+        tools: filesDir ? [...FILE_TOOLS] : [],
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: [...FILE_TOOLS].join('|'),
+              hooks: [
+                async (hook) => ({
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: inFilesDir(hook.tool_input) ? 'allow' : 'deny',
+                    permissionDecisionReason: 'Only the attached files can be read.',
+                  },
+                }),
+              ],
+            },
+          ],
+        },
         mcpServers: { browser: browserServer(id, abort.signal) },
         // Anything but the read-only browser tools is confirmed by the user in the Side Panel.
         canUseTool: async (toolName, input, { signal }) => {
-          if (PRE_APPROVED.has(toolName)) return { behavior: 'allow', updatedInput: input };
+          if (PRE_APPROVED.has(toolName) || (FILE_TOOLS.has(toolName) && inFilesDir(input))) return { behavior: 'allow', updatedInput: input };
           const requestId = randomUUID();
           const reply = await ask({ type: 'permission_request', id, requestId, tool: toolName, input }, requestId, signal);
           return reply.allow
@@ -487,6 +589,7 @@ process.stdin.on('data', (chunk) => {
 process.stdin.on('end', () => {
   for (const abort of runs.values()) abort.abort();
   folderDialog?.kill();
+  if (filesDir) rmSync(filesDir, { recursive: true, force: true });
   process.exit(0);
 });
 

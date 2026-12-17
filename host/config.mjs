@@ -159,7 +159,8 @@ function readSkills(scope, dir) {
   if (!existsSync(dir)) return [];
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    // Skill installers (npx skills, skillshub) link folders into place, so a symlink to a folder counts too.
+    if (entry.name.startsWith('.') || !(entry.isDirectory() || entry.isSymbolicLink())) continue;
     const skillDir = join(dir, entry.name);
     const skillFile = join(skillDir, 'SKILL.md');
     if (!existsSync(skillFile)) continue;

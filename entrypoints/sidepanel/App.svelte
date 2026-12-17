@@ -111,8 +111,8 @@
       variant="ghost"
       size="icon"
       class="text-muted-foreground"
-      aria-label={t('Skills & MCP')}
-      title={t('Skills & MCP')}
+      aria-label={t('Extensions')}
+      title={t('Extensions')}
       onclick={() => (showConfig = true)}
     >
       <Blocks />

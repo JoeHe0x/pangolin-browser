@@ -194,7 +194,7 @@ const zh: Record<string, string> = {
   Dark: '深色',
   Language: '语言',
   Auto: '自动',
-  'Skills & MCP': 'Skill 与 MCP',
+  'Extensions': '扩展',
   'Back': '返回',
   'Refresh': '刷新',
   'MCP servers': 'MCP 服务器',

@@ -279,7 +279,7 @@
       <ArrowLeft />
     </Button>
     <div class="min-w-0 flex-1">
-      <h1 class="truncate text-base leading-tight font-medium">{t('Skills & MCP')}</h1>
+      <h1 class="truncate text-base leading-tight font-medium">{t('Extensions')}</h1>
       <p class="truncate text-xs text-muted-foreground" title={host.project ?? undefined}>
         {t('Project: {name}', { name: host.project ? folderName(host.project) : t('Home') })}
       </p>
