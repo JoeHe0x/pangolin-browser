@@ -153,7 +153,7 @@
 
   <footer class="shrink-0 px-2.5 pb-2 pt-0">
     {#if landing}
-      <PageSuggestions tab={host.tab} disabled={!ready} onpick={send} />
+      <PageSuggestions tab={host.tab} disabled={!ready} onpick={send} suggest={(tab, avoid) => host.suggest(tab, avoid)} />
     {/if}
     <QueuedMessages queue={host.queue} onremove={(i) => host.removeQueued(i)} />
     <Composer

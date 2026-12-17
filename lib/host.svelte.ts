@@ -1,4 +1,4 @@
-import { t } from './i18n.svelte';
+import { resolvedLanguage, t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
@@ -387,6 +387,38 @@ export class HostConnection {
       cwd: this.project ?? undefined,
     };
     this.#port.postMessage(msg);
+  }
+
+  /** Model-written prompt ideas for a page. `avoid` (shown or dismissed ones) asks for fresh ideas and skips the cache. */
+  async suggest(tab: PageTab, avoid: string[] = []): Promise<string[]> {
+    if (this.status !== 'ready' || !this.#port) return [];
+    const language = resolvedLanguage();
+    const key = `${language}\n${tab.url}`;
+    const cached = avoid.length ? undefined : this.#suggestCache.get(key);
+    if (cached) return cached;
+    const text = await readExcerpt(tab.id);
+    const id = crypto.randomUUID();
+    const items = await new Promise<string[]>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#suggestPending.delete(id);
+        reject(new Error(t('The host did not respond.')));
+      }, 45_000);
+      this.#suggestPending.set(id, { resolve, reject, timer });
+      this.#port?.postMessage({
+        type: 'suggest',
+        id,
+        page: { title: tab.title, url: tab.url, text },
+        avoid,
+        language: language === 'zh' ? '简体中文' : 'English',
+        model: this.model ?? undefined,
+        cwd: this.project ?? undefined,
+      } satisfies ClientMessage);
+    });
+    if (items.length) {
+      if (this.#suggestCache.size >= 50) this.#suggestCache.delete(this.#suggestCache.keys().next().value!);
+      this.#suggestCache.set(key, items);
+    }
+    return items;
   }
 
   /** Ask the host for the Claude Code skill/MCP configuration. */

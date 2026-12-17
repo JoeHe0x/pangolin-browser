@@ -1,58 +1,58 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t } from '../i18n.svelte';
   import X from '@lucide/svelte/icons/x';
   import type { PageTab } from '../host.svelte';
   import { isReadableUrl } from '../page-tools';
 
-  let { tab, disabled, onpick }: { tab: PageTab | null; disabled: boolean; onpick: (text: string) => void } = $props();
+  let { tab, disabled, onpick, suggest }: { tab: PageTab | null; disabled: boolean; onpick: (text: string) => void; suggest: (tab: PageTab, avoid: string[]) => Promise<string[]> } = $props();
 
-  const GENERIC = ['Summarize this page', 'List the key points as bullets', 'Ask a question about this page', 'Take a screenshot and describe what you see'];
-  const BY_HOST: [RegExp, string[]][] = [
-    [/^(mail\.google\.com|outlook\.(live|office)\.com)$/, ['Draft a reply to this email', 'Summarize the unread emails', 'Find action items in this inbox', 'Ask a question about this page']],
-    [/(^|\.)(youtube\.com|bilibili\.com)$/, ['Summarize this video', 'List the key points as bullets', 'Ask a question about this page', 'Take a screenshot and describe what you see']],
-    [/^github\.com$/, ['Explain this repository', 'Summarize this page', 'Find setup steps in this README', 'Ask a question about this page']],
-  ];
+  let items = $state<string[]>([]);
+  let loading = $state(false);
 
-  function textsFor(url: string): string[] {
+  // Ask again only when the page itself changes, not on every title or favicon update.
+  const pageKey = $derived(!disabled && tab && !tab.loading && !tab.error && isReadableUrl(tab.url) ? `${tab.id}\n${tab.url}` : null);
+  let requested = 0;
+
+  async function load(avoid: string[] = []) {
+    const current = tab;
+    if (!current) return;
+    const mine = ++requested;
+    loading = true;
     try {
-      const { hostname } = new URL(url);
-      return BY_HOST.find(([pattern]) => pattern.test(hostname))?.[1] ?? GENERIC;
+      const next = await suggest($state.snapshot(current), avoid);
+      // A refresh that finds nothing new keeps what is already shown.
+      if (mine === requested && (next.length || !avoid.length)) items = next;
     } catch {
-      return GENERIC;
+      if (mine === requested && !avoid.length) items = [];
+    } finally {
+      if (mine === requested) loading = false;
     }
   }
 
-  let dismissed = $state(new Set<string>());
-  let page = $state(0);
-  let lastUrl = $state<string | null>(null);
   $effect(() => {
-    const url = tab?.url ?? null;
-    if (url === lastUrl) return;
-    lastUrl = url;
-    dismissed = new Set();
-    page = 0;
+    items = [];
+    if (pageKey) untrack(() => void load());
+    else requested++;
   });
 
-  const pool = $derived(tab && isReadableUrl(tab.url) ? textsFor(tab.url).filter((text) => !dismissed.has(text)) : []);
-  const shown = $derived(pool.length <= 3 ? pool : Array.from({ length: 3 }, (_, i) => pool[(page + i) % pool.length]!));
-
   function dismiss(text: string) {
-    dismissed = new Set([...dismissed, text]);
+    items = items.filter((item) => item !== text);
   }
 </script>
 
-{#if shown.length > 0}
+{#if items.length > 0}
   <ul class="flex flex-col px-3 pb-2.5" aria-label={t('Suggestions')}>
-    {#each shown as text (text)}
+    {#each items as text (text)}
       <li class="group/suggestion flex items-center border-t border-border first:border-t-0">
         <button
           type="button"
           class="flex min-w-0 flex-1 items-baseline gap-2.5 rounded-md py-2 text-left text-sm text-secondary-foreground transition-colors hover:text-foreground"
           {disabled}
-          onclick={() => onpick(t(text))}
+          onclick={() => onpick(text)}
         >
           <span class="size-1.5 shrink-0 translate-y-px bg-border transition-colors group-hover/suggestion:bg-ai" aria-hidden="true"></span>
-          <span class="min-w-0 flex-1">{t(text)}</span>
+          <span class="min-w-0 flex-1">{text}</span>
         </button>
         <button
           type="button"
@@ -64,17 +64,15 @@
         </button>
       </li>
     {/each}
-    {#if pool.length > 3}
-      <li>
-        <button
-          type="button"
-          class="py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-          {disabled}
-          onclick={() => (page = (page + 1) % pool.length)}
-        >
-          {t('Refresh suggestions')}
-        </button>
-      </li>
-    {/if}
+    <li>
+      <button
+        type="button"
+        class="py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+        disabled={disabled || loading}
+        onclick={() => load(items)}
+      >
+        {t('Refresh suggestions')}
+      </button>
+    </li>
   </ul>
 {/if}
