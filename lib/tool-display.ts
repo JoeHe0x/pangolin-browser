@@ -23,6 +23,7 @@ import PanelTop from '@lucide/svelte/icons/panel-top';
 import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 import Plug from '@lucide/svelte/icons/plug';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
+import ScanSearch from '@lucide/svelte/icons/scan-search';
 import Search from '@lucide/svelte/icons/search';
 import Terminal from '@lucide/svelte/icons/terminal';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
@@ -39,6 +40,7 @@ type Icon = Component<{ class?: string }>;
 export const PAGE_TOOL_ICONS: Record<ToolName, Icon> = {
   get_page: PanelTop,
   screenshot: Camera,
+  snapshot: ScanSearch,
   click: MousePointerClick,
   type: Keyboard,
   select: TextCursorInput,
@@ -109,6 +111,7 @@ export function inputSummary(input: string | undefined): string | undefined {
 export const PAGE_TOOL_LABELS: Record<ToolName, string> = {
   get_page: 'Read page',
   screenshot: 'Take screenshot',
+  snapshot: 'Read page structure',
   click: 'Click element',
   type: 'Type text',
   select: 'Choose option',

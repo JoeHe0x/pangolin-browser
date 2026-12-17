@@ -20,7 +20,9 @@ Status: locally usable on Windows and macOS.
   by default; the + menu, the tab chip or `@` adds other open tabs' text), `/` for the local Claude Code's
   commands and skills, an element picker, and a model and effort picker. Tabs showing a browser error page
   are flagged instead of being read.
-- **Browser tools:** `get_page`, `screenshot`, `find_elements`, `get_ax_tree`, `scroll_page`, `wait` and
+- **Browser tools:** `get_page`, `snapshot` (a text list of the page's interactive elements with `@eN` refs that
+  `click`, `type` and `select` accept; the agent is steered to it and `get_page` before the token-heavy `screenshot`),
+  `screenshot`, `find_elements`, `get_ax_tree`, `scroll_page`, `wait` and
   `wait_for_element` run without asking; `click`, `type`, `select`, `navigate`, `list_tabs`, `open_tab`,
   `close_tab`, `read_console_messages`, `network_recent`, `manage_bookmarks`, `browse_history` and `evaluate`
   (JavaScript in the page, confirmed every time, never "allow for this chat") ask first. They act on the

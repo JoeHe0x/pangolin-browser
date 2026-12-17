@@ -101,7 +101,8 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 | 工具 | 作用 | 是否需确认 |
 | --- | --- | --- |
 | `get_page` | 读取当前页的标题、URL、正文（可读性提取） | 否 |
-| `screenshot` | 截取可见区域 | 否 |
+| `snapshot` | 文本列出可见的可交互元素与标题，每行 `@e3 [button] "Submit"`（参考 agent-browser）；`@eN` 可直接作 `click`/`type`/`select` 的 `selector`。页面元素带 `data-pangolin-ref` 属性，每次快照重新编号，页面变化后失效；最多 150 项，可传 CSS selector 限定范围；有模态对话框时默认只取对话框内；不含密码值 | 否 |
+| `screenshot` | 截取可见区域；token 开销远大于文本，工具描述引导 Agent 仅在文本无法回答（图标、图表、canvas、版面）时使用 | 否 |
 | `click` / `type` / `select` | 按 CSS selector 点击元素 / 向输入框填入文本 / 选择 `<select>` 的选项（已实现） | **是** |
 | `navigate` | 让当前标签页打开一个 http(s) 网址，最多等 15 秒加载（已实现）；确认卡片显示完整网址 | **是** |
 | `find_elements` | 按 CSS selector 和/或文字列出可见元素，返回可直接给 `click` 等使用的 selector（最多 50 个） | 否 |

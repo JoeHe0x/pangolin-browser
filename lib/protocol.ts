@@ -8,6 +8,7 @@ export type ModelOption = { value: string; resolved: string; name: string; descr
 export type ToolName =
   | 'get_page'
   | 'screenshot'
+  | 'snapshot'
   | 'click'
   | 'type'
   | 'select'

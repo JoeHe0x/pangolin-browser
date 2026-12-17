@@ -223,23 +223,36 @@ function browserServer(runId, signal) {
   return createSdkMcpServer({
     name: 'browser',
     tools: [
-      tool('get_page', "Read the title, URL and main text of the user's current browser tab.", {}, forward('get_page'), readOnly),
-      tool('screenshot', "Capture the visible area of the user's current browser tab as an image.", {}, forward('screenshot'), readOnly),
+      tool('get_page', "Read the title, URL and main text of the user's current browser tab. Use it to read content.", {}, forward('get_page'), readOnly),
+      tool(
+        'snapshot',
+        "List the interactive elements (links, buttons, fields, headings) of the user's current tab as text, one per line: `@e3 [button] \"Submit\"`. The `@eN` refs can be passed as `selector` to click, type and select. Start here to act on a page, and take a new snapshot after the page changes: refs expire. Pass a CSS `selector` to limit it to one part of the page.",
+        { selector: z.string().max(1000).optional() },
+        forward('snapshot'),
+        readOnly,
+      ),
+      tool(
+        'screenshot',
+        "Capture the visible area of the user's current browser tab as an image. Costs far more tokens than get_page or snapshot: use it only when text cannot answer, for example icons, charts, canvas or visual layout.",
+        {},
+        forward('screenshot'),
+        readOnly,
+      ),
       tool(
         'click',
-        "Click an element on the user's current tab, identified by a CSS selector (for example the one from an element the user selected). The user confirms each click.",
+        "Click an element on the user's current tab, identified by an `@eN` ref from snapshot or a CSS selector (for example the one from an element the user selected). The user confirms each click.",
         { selector: z.string().min(1).max(1000) },
         forward('click'),
       ),
       tool(
         'type',
-        "Type text into an input, textarea or editable element on the user's current tab, identified by a CSS selector. Replaces the current value. The user confirms each use.",
+        "Type text into an input, textarea or editable element on the user's current tab, identified by an `@eN` ref or a CSS selector. Replaces the current value. The user confirms each use.",
         { selector: z.string().min(1).max(1000), text: z.string().max(10000) },
         forward('type'),
       ),
       tool(
         'select',
-        "Choose an option in a <select> dropdown on the user's current tab, identified by a CSS selector. `value` matches the option's value or its visible label. The user confirms each use.",
+        "Choose an option in a <select> dropdown on the user's current tab, identified by an `@eN` ref or a CSS selector. `value` matches the option's value or its visible label. The user confirms each use.",
         { selector: z.string().min(1).max(1000), value: z.string().max(1000) },
         forward('select'),
       ),
@@ -328,7 +341,7 @@ function browserServer(runId, signal) {
 
 /** Browser tools that only read the page (or scroll or wait) run without asking. Listed here, not in `allowedTools`, so `canUseTool` still sees every call. */
 const PRE_APPROVED = new Set(
-  ['get_page', 'screenshot', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element'].map((name) => `mcp__browser__${name}`),
+  ['get_page', 'snapshot', 'screenshot', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element'].map((name) => `mcp__browser__${name}`),
 );
 const MAX_TOOL_TEXT = 4000; // a Native Messaging reply to Chrome is capped at 1 MB; a tool call is only shown, not replayed
 const clip = (text) => (text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}…` : text);
@@ -336,7 +349,7 @@ const toolResultText = (content) =>
   typeof content === 'string' ? content : (content ?? []).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
 
 const BROWSER_TOOLS = new Set([
-  'get_page', 'screenshot', 'click', 'type', 'select', 'navigate', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element',
+  'get_page', 'snapshot', 'screenshot', 'click', 'type', 'select', 'navigate', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element',
   'list_tabs', 'open_tab', 'close_tab', 'read_console_messages', 'network_recent', 'manage_bookmarks', 'browse_history', 'evaluate',
 ]);
 

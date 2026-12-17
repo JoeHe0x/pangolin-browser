@@ -78,6 +78,7 @@ const zh: Record<string, string> = {
   Thought: '已思考',
   'Read page': '读取页面',
   'Take screenshot': '截图',
+  'Read page structure': '读取页面结构',
   'Click element': '点击元素',
   'Type text': '输入文字',
   'Choose option': '选择选项',

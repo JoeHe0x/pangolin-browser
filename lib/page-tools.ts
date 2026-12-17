@@ -50,6 +50,13 @@ function asPageError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+/** `@e3` is a ref from `snapshot`: the page marks that element with an attribute, so any selector-based tool can find it. */
+const REF = /^@(e\d+)$/;
+function resolveRef(selector: string): string {
+  const m = REF.exec(selector.trim());
+  return m ? `[data-pangolin-ref="${m[1]}"]` : selector;
+}
+
 async function getPage(tab: chrome.tabs.Tab): Promise<ToolContent[]> {
   // Articles are often rendered inside an iframe, so read every frame the extension can reach.
   let injections: chrome.scripting.InjectionResult<unknown>[];
@@ -146,7 +153,7 @@ function selectInPage(selector: string, value: string): string | null {
 /** Describe the element a `click` / `type` call targets, for the confirmation card. */
 export async function describeTarget(tabId: number | null, selector: string): Promise<ElementInfo> {
   const tab = await workingTab(tabId);
-  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: describeInPage, args: [selector] }).catch((err) => { throw asPageError(err); });
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: describeInPage, args: [resolveRef(selector)] }).catch((err) => { throw asPageError(err); });
   return (r?.result as ElementInfo | undefined) ?? null;
 }
 
@@ -155,7 +162,7 @@ async function act(tab: chrome.tabs.Tab, kind: 'click' | 'type', args: ToolArgs)
   const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: actInPage, args: [kind, selector, args.text ?? ''] }).catch((err) => { throw asPageError(err); });
   const error = r?.result as string | null | undefined;
   if (error) throw new Error(error);
-  return [{ type: 'text', text: kind === 'click' ? `Clicked "${selector}".` : `Typed into "${selector}".` }];
+  return [{ type: 'text', text: kind === 'click' ? `Clicked "${selector}". The page may have changed: take a new snapshot before using refs again.` : `Typed into "${selector}".` }];
 }
 
 async function select(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
@@ -200,6 +207,86 @@ const text = (value: string): ToolContent[] => [{ type: 'text', text: value }];
 function untrusted(body: string): ToolContent[] {
   const all = `${UNTRUSTED}\n${body}`;
   return text(all.length > MAX_TEXT ? `${all.slice(0, MAX_TEXT)}\n\n[Truncated: ${all.length - MAX_TEXT} more characters]` : all);
+}
+
+const SNAPSHOT_LIMIT = 150;
+
+/**
+ * Injected into the page (so it must be self-contained): number the visible interactive elements and headings, marking each
+ * with `data-pangolin-ref`, and describe them one per line. Earlier refs are cleared, so a ref belongs to the latest snapshot.
+ */
+function snapshotInPage(scope: string, limit: number): { error?: string; total: number; lines: string[] } {
+  document.querySelectorAll('[data-pangolin-ref]').forEach((el) => el.removeAttribute('data-pangolin-ref'));
+  let root: ParentNode | null;
+  try {
+    root = scope ? document.querySelector(scope) : (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') ?? document.body);
+  } catch {
+    return { error: `Invalid selector "${scope}".`, total: 0, lines: [] };
+  }
+  if (!root) return { error: `No element matches "${scope}".`, total: 0, lines: [] };
+
+  const ROLES = 'button,link,checkbox,radio,tab,menuitem,switch,combobox,textbox,searchbox,slider,option';
+  const INTERACTIVE = `a[href],button,input:not([type="hidden"]),select,textarea,summary,h1,h2,h3,h4,[contenteditable=""],[contenteditable="true"],[tabindex]:not([tabindex="-1"]),[onclick],${ROLES.split(',').map((r) => `[role="${r}"]`).join(',')}`;
+  const clean = (value: string | null | undefined, max: number) => (value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const roleOf = (el: Element): string => {
+    const explicit = el.getAttribute('role');
+    if (explicit) return explicit;
+    if (el instanceof HTMLInputElement) {
+      if (['checkbox', 'radio'].includes(el.type)) return el.type;
+      if (el.type === 'range') return 'slider';
+      return ['submit', 'button', 'reset', 'image'].includes(el.type) ? 'button' : 'textbox';
+    }
+    const tag = el.localName;
+    if (tag === 'a') return 'link';
+    if (tag === 'select') return 'combobox';
+    if (tag === 'textarea' || el.hasAttribute('contenteditable')) return 'textbox';
+    if (/^h\d$/.test(tag)) return 'heading';
+    return 'button';
+  };
+  const nameOf = (el: Element): string => {
+    const labelledBy = el.getAttribute('aria-labelledby');
+    const fromIds = labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ') : '';
+    const labels = (el as HTMLInputElement).labels;
+    return clean(
+      el.getAttribute('aria-label') || fromIds || (labels?.length ? labels[0]!.textContent : '') || (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? '' : (el as HTMLElement).innerText) || el.getAttribute('placeholder') || el.getAttribute('alt') || el.getAttribute('title') || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : ''),
+      80,
+    );
+  };
+
+  const lines: string[] = [];
+  let total = 0;
+  for (const el of root.querySelectorAll(INTERACTIVE)) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || getComputedStyle(el).visibility === 'hidden') continue;
+    total++;
+    if (lines.length >= limit) continue;
+    const ref = `e${lines.length + 1}`;
+    el.setAttribute('data-pangolin-ref', ref);
+    const role = roleOf(el);
+    const name = nameOf(el);
+    const extra: string[] = [];
+    if (el instanceof HTMLInputElement && el.type === 'password') extra.push('type=password');
+    else if (el instanceof HTMLInputElement && role === 'textbox' && el.value) extra.push(`value="${clean(el.value, 40)}"`);
+    else if (el instanceof HTMLTextAreaElement && el.value) extra.push(`value="${clean(el.value, 40)}"`);
+    else if (el instanceof HTMLSelectElement) extra.push(`value="${clean(el.selectedOptions[0]?.text, 40)}"`);
+    if (el instanceof HTMLInputElement && el.checked) extra.push('checked');
+    if ((el as HTMLButtonElement).disabled) extra.push('disabled');
+    if (el.localName.match(/^h\d$/)) extra.push(`level=${el.localName[1]}`);
+    // A control with no name is told apart by its class, since the user can see what it looks like.
+    if (!name && !extra.length) extra.push(`hint="${clean(el.getAttribute('class') ?? el.querySelector('[class]')?.getAttribute('class'), 40)}"`);
+    lines.push(`@${ref} [${role}]${name ? ` "${name}"` : ''}${extra.length ? ` ${extra.join(' ')}` : ''}`);
+  }
+  return { total, lines };
+}
+
+async function snapshot(tab: chrome.tabs.Tab, args: ToolArgs): Promise<ToolContent[]> {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: snapshotInPage, args: [args.selector ?? '', SNAPSHOT_LIMIT] }).catch((err) => { throw asPageError(err); });
+  const result = r?.result as ReturnType<typeof snapshotInPage> | undefined;
+  if (!result) throw new Error('Could not read the page.');
+  if (result.error) throw new Error(result.error);
+  if (!result.lines.length) return text('No visible interactive elements. Try get_page, or screenshot if the page is drawn on a canvas.');
+  const more = result.total > result.lines.length ? `\n[${result.total - result.lines.length} more not shown; pass a CSS selector to look at one part of the page]` : '';
+  return untrusted(`Title: ${tab.title ?? ''}\nURL: ${tab.url}\nTop frame only. Refs (@eN) are valid until the page changes.\n${result.lines.join('\n')}${more}`);
 }
 
 type FoundElement = { selector: string; tag: string; text: string };
@@ -466,6 +553,19 @@ export async function describeBookmark(id: string): Promise<{ tag: string; text:
 
 /** `setWorkingTab` lets a tool that opens a tab hand it over as the tab the next tools act on. */
 export async function runBrowserTool(name: ToolName, tabId: number | null, args: ToolArgs = {}, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
+  const given = args.selector;
+  if (!given || !REF.test(given.trim())) return dispatch(name, tabId, args, setWorkingTab);
+  // The page only knows the attribute selector; talk about the ref the agent used.
+  const resolved = resolveRef(given);
+  try {
+    return await dispatch(name, tabId, { ...args, selector: resolved }, setWorkingTab);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(message.includes(resolved) ? `${message.replaceAll(resolved, given.trim())} Refs expire when the page changes: take a new snapshot.` : message);
+  }
+}
+
+async function dispatch(name: ToolName, tabId: number | null, args: ToolArgs, setWorkingTab?: (tabId: number) => void): Promise<ToolContent[]> {
   // These need no working tab: they work across tabs or on browser data.
   if (name === 'wait') return sleep((args.seconds ?? 1) * 1000).then(() => text(`Waited ${args.seconds ?? 1} seconds.`));
   if (name === 'list_tabs') return listTabs(tabId);
@@ -477,6 +577,7 @@ export async function runBrowserTool(name: ToolName, tabId: number | null, args:
   const tab = await workingTab(tabId);
   if (name === 'get_page') return getPage(tab);
   if (name === 'screenshot') return screenshot(tab);
+  if (name === 'snapshot') return snapshot(tab, args);
   if (name === 'select') return select(tab, args);
   if (name === 'navigate') return navigate(tab, args);
   if (name === 'find_elements') return findElements(tab, args);
