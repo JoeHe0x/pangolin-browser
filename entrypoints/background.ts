@@ -1,9 +1,17 @@
 import { getUiMode, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 export default defineBackground(() => {
-  // Side panel mode: the toolbar icon opens the panel. Floating mode: we handle the click ourselves.
-  const applyMode = async () =>
-    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: (await getUiMode()) === 'sidepanel' });
+  // Side panel mode: the panel is enabled and the toolbar icon opens it. Floating mode: the panel is disabled and we
+  // handle the click ourselves, so the floating window and the side panel are never available at the same time.
+  const applyMode = async () => {
+    const sidepanel = (await getUiMode()) === 'sidepanel';
+    await chrome.sidePanel.setOptions({ path: 'sidepanel.html', enabled: sidepanel });
+    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: sidepanel });
+    if (sidepanel) return;
+    // Disabling only takes it out of the picker; close a panel Chrome restored or one open before the switch.
+    const windows = await chrome.windows.getAll();
+    await Promise.allSettled(windows.map((w) => chrome.sidePanel.close?.({ windowId: w.id! })));
+  };
   void applyMode();
   chrome.storage.onChanged.addListener((changes) => {
     if (UI_MODE_KEY in changes) void applyMode();
@@ -16,10 +24,9 @@ export default defineBackground(() => {
   });
 
   chrome.action.onClicked.addListener((tab) => {
-    if (tab.id === undefined) return;
-    // sidePanel.open() needs the user gesture, which an earlier await would consume: decide by URL, synchronously.
-    // Pages that can't host the floating window (chrome://, Web Store, PDF viewer…) fall back to the side panel.
-    if (!tab.url?.startsWith('http')) return void chrome.sidePanel.open({ tabId: tab.id });
+    // Side panel mode opens the panel via openPanelOnActionClick. In floating mode only pages that accept content
+    // scripts can show the window; chrome://, the Web Store and the PDF viewer have no Pangolin UI there.
+    if (tab.id === undefined || !tab.url?.startsWith('http')) return;
     const tabId = tab.id;
     const toggle = () => chrome.tabs.sendMessage(tabId, { type: TOGGLE_FLOATING });
     // A page opened before the extension was (re)loaded has no content script yet: inject it, then retry.
