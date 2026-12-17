@@ -9,6 +9,11 @@ export default defineContentScript({
   async main() {
     // After the extension reloads, pages keep the old script's UI with a dead connection: replace it with this one.
     document.querySelectorAll('[data-pangolin-floating]').forEach((old) => old.remove());
+    // Hosts made by versions before the marker existed: a fixed, max-z-index div straight under <html>.
+    for (const old of document.documentElement.children) {
+      const el = old as HTMLElement;
+      if (el.tagName === 'DIV' && el.style.position === 'fixed' && el.style.zIndex === '2147483647') el.remove();
+    }
     const host = document.createElement('div');
     host.dataset.pangolinFloating = '';
     host.style.cssText = 'all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483647;';
