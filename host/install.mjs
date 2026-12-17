@@ -49,7 +49,8 @@ function register(root) {
     const nodePath = cellar ? `${cellar[1]}/bin/node` : process.execPath;
     writeFileSync(
       launcherPath,
-      `#!/bin/sh\nexec ${shQuote(nodePath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
+      // Chrome gives the host a minimal PATH; keep the installing shell's, so Claude can start MCP servers that use npx, uvx, ...
+      `#!/bin/sh\n${process.env.PATH ? `export PATH=${shQuote(process.env.PATH)}\n` : ''}exec ${shQuote(nodePath)} ${shQuote(join(root, 'host', 'host.mjs'))}\n`,
     );
     chmodSync(launcherPath, 0o755);
     mkdirSync(macManifestDir, { recursive: true });

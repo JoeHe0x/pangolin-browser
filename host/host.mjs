@@ -2,7 +2,7 @@
 // stdout carries only framed protocol messages; every log goes to stderr.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arch, homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -420,7 +420,7 @@ const FILE_TOOLS = new Set(['Read', 'Grep']);
 
 /** Store the files and describe them to the agent, which reads them by path. */
 function storeFiles(runId, files) {
-  filesDir ??= mkdtempSync(join(tmpdir(), 'pangolin-files-'));
+  filesDir ??= realpathSync(mkdtempSync(join(tmpdir(), 'pangolin-files-'))); // real path: macOS tmpdir() is under the /var -> /private/var symlink
   const dir = join(filesDir, runId);
   mkdirSync(dir);
   return files.map((f, i) => {
@@ -435,7 +435,13 @@ function storeFiles(runId, files) {
 function inFilesDir(input) {
   const target = input?.file_path ?? input?.path;
   if (!filesDir || typeof target !== 'string' || !isAbsolute(target)) return false;
-  const rel = relative(filesDir, resolve(target));
+  let real;
+  try {
+    real = realpathSync(target); // resolves symlinks, so a link inside the folder cannot point outside it
+  } catch {
+    return false; // does not exist: nothing to read
+  }
+  const rel = relative(filesDir, real);
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
