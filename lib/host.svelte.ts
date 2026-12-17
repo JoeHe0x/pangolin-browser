@@ -689,7 +689,7 @@ export class HostConnection {
     ]
       .filter((line): line is string => line !== null)
       .join('\n')
-      .replace(/[A-Za-z]:\\Users\\[^\\\s]+/gi, '<user-dir>'); // the Windows user name can appear in error text
+      .replace(/[A-Za-z]:\\Users\\[^\\\s]+|\/Users\/[^/\s]+/gi, '<user-dir>'); // the user name can appear in error text (Windows, macOS)
   }
 
   renameSession(sessionId: string, title: string) {
