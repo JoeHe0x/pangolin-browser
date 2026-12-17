@@ -90,10 +90,15 @@ already installed; otherwise the installer downloads Node 24 into Pangolin's fol
 
 **Windows**
 
-1. Download [`pangolin-browser.zip`](https://github.com/JoeHe0x/pangolin-browser/releases/latest/download/pangolin-browser.zip),
-   unzip it, and double-click `install.cmd`. It copies Pangolin to `%LOCALAPPDATA%\PangolinBrowser`, installs
-   dependencies, and registers the native host. (No PowerShell one-liner: Defender's ClickFix heuristic flags
-   `irm ... | iex` command lines.)
+1. Either run this one-liner in PowerShell:
+   ```powershell
+   powershell -c "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"
+   ```
+   or download [`pangolin-browser.zip`](https://github.com/JoeHe0x/pangolin-browser/releases/latest/download/pangolin-browser.zip)
+   ([release page](https://github.com/JoeHe0x/pangolin-browser/releases/tag/v0.1.0)), unzip it, and double-click
+   `install.cmd`. Either way Pangolin is copied to `%LOCALAPPDATA%\PangolinBrowser`, dependencies are installed, and
+   the native host is registered. If Windows Defender blocks the one-liner (its ClickFix heuristic flags
+   `irm ... | iex` command lines), use the zip instead.
 2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select
    `%LOCALAPPDATA%\PangolinBrowser\extension`.
 3. Click the Pangolin toolbar icon; the dot in the panel header turns green once the host is connected.
