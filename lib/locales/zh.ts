@@ -180,6 +180,11 @@ const zh: Record<string, string> = {
   'Allow for this chat': '本对话允许',
   'Allow once': '允许一次',
   'Skip this confirmation for {tool} until you start a new chat': '在开始新对话之前，不再确认 {tool}',
+  // agent questions
+  'The agent needs your input': 'Agent 需要你补充信息',
+  'Or type your own answer': '或输入你自己的答案',
+  Submit: '提交',
+  Dismiss: '忽略',
   // errors
   'The local host is not installed': '没有安装本地 host',
   'Run npm run host:install in the project folder, then reopen this panel.': '在项目目录运行 npm run host:install，然后重新打开此面板。',

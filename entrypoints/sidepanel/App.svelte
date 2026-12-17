@@ -14,6 +14,7 @@
   import NewMessagesPill from '../../lib/components/NewMessagesPill.svelte';
   import PageSuggestions from '../../lib/components/PageSuggestions.svelte';
   import PermissionCard from '../../lib/components/PermissionCard.svelte';
+  import QuestionCard from '../../lib/components/QuestionCard.svelte';
   import Turn from '../../lib/components/Turn.svelte';
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
   import ProjectPicker from '../../lib/components/ProjectPicker.svelte';
@@ -129,7 +130,7 @@
           {#each turns as turn, i (turn.user)}
             <Turn
               {turn}
-              waiting={host.permission !== null && i === turns.length - 1}
+              waiting={(host.permission !== null || host.question !== null) && i === turns.length - 1}
               onedit={host.busy || host.loadingSession ? undefined : (text) => host.edit(turn.user, text)}
               onretry={host.busy || i !== turns.length - 1 ? undefined : () => host.retry(turn.user)}
             />
@@ -137,6 +138,11 @@
 
           {#if host.permission}
             <PermissionCard prompt={host.permission} onanswer={(allow, forChat) => host.answerPermission(allow, forChat)} />
+          {/if}
+          {#if host.question}
+            {#key host.question.requestId}
+              <QuestionCard questions={host.question.questions} onanswer={(answers) => host.answerQuestion(answers)} />
+            {/key}
           {/if}
           {#if host.error}
             <ErrorNotice message={host.error} />

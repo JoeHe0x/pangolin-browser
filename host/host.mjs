@@ -13,7 +13,7 @@ import { applyConfig, previewConfig, readConfig, readSkillDetail, serverConfigFo
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
-const IDLE_MS = 15_000; // a run that produces nothing for this long is treated as stalled
+const IDLE_MS = 5 * 60_000; // a run that produces nothing for this long is treated as stalled
 const runs = new Map(); // request id -> AbortController
 const waiting = new Map(); // callId / requestId -> resolve(reply from the Side Panel)
 
@@ -505,8 +505,22 @@ async function runPrompt(req, attempt = 1) {
         includePartialMessages: true,
         thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
         // No built-in tools (Bash, file access), except Read/Grep once a file was stored, limited to those files below.
-        tools: filesDir ? [...FILE_TOOLS] : [],
+        tools: [...(filesDir ? FILE_TOOLS : []), 'AskUserQuestion'], // the agent asks the user through a form in the panel
         hooks: {
+          // The panel shows AskUserQuestion as a form, which beats a chat reply that asks the user to type values back.
+          UserPromptSubmit: [
+            {
+              hooks: [
+                async () => ({
+                  hookSpecificOutput: {
+                    hookEventName: 'UserPromptSubmit',
+                    additionalContext:
+                      'When you need values or a choice from the user (for example required fields that a tool reports missing), call AskUserQuestion instead of asking in a chat reply. Offer likely values as options; the user can also type their own.',
+                  },
+                }),
+              ],
+            },
+          ],
           PreToolUse: [
             {
               matcher: [...FILE_TOOLS].join('|'),
@@ -525,6 +539,13 @@ async function runPrompt(req, attempt = 1) {
         mcpServers: { browser: browserServer(id, abort.signal) },
         // Anything but the read-only browser tools is confirmed by the user in the Side Panel.
         canUseTool: async (toolName, input, { signal }) => {
+          if (toolName === 'AskUserQuestion') {
+            const requestId = randomUUID();
+            const reply = await ask({ type: 'question_request', id, requestId, questions: input.questions }, requestId, signal);
+            return reply.answers
+              ? { behavior: 'allow', updatedInput: { ...input, answers: reply.answers } }
+              : { behavior: 'deny', message: 'The user dismissed the question without answering.' };
+          }
           if (PRE_APPROVED.has(toolName) || (FILE_TOOLS.has(toolName) && inFilesDir(input))) return { behavior: 'allow', updatedInput: input };
           const requestId = randomUUID();
           const reply = await ask({ type: 'permission_request', id, requestId, tool: toolName, input }, requestId, signal);
@@ -700,7 +721,7 @@ function handle(msg) {
     }
   } else if (msg.type === 'fork_session') void fork(msg.sessionId, msg.upToMessageId, msg.cwd);
   else if (msg.type === 'tool_result') waiting.get(msg.callId)?.(msg);
-  else if (msg.type === 'permission_reply') waiting.get(msg.requestId)?.(msg);
+  else if (msg.type === 'permission_reply' || msg.type === 'question_reply') waiting.get(msg.requestId)?.(msg);
   else if (msg.type === 'config_read') {
     try {
       send({ type: 'config', id: msg.id, snapshot: readConfig(resolveCwd(msg.cwd)) });

@@ -4,7 +4,7 @@ import { cancelPick, describePicked, pickElement, type PickedElement } from './e
 import { describeBookmark, describeTab, describeTarget, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -43,6 +43,8 @@ export class HostConnection {
   messages = $state<ChatMessage[]>([]);
   busy = $state(false);
   permission = $state<PermissionPrompt | null>(null);
+  /** Questions the agent is waiting on; shown as a form. */
+  question = $state<{ requestId: string; questions: AgentQuestion[] } | null>(null);
   /** The tab the agent can see: the active tab, until the user stops sharing it. */
   tab = $state<PageTab | null>(null);
   sharing = $state(true);
@@ -199,6 +201,10 @@ export class HostConnection {
           break;
         case 'permission_request':
           void this.#askPermission(msg.requestId, msg.tool, msg.input);
+          break;
+        case 'question_request':
+          this.#endThinking();
+          this.question = { requestId: msg.requestId, questions: msg.questions };
           break;
         case 'done':
           this.#lastUuid = msg.lastUuid ?? this.#lastUuid;
@@ -588,6 +594,14 @@ export class HostConnection {
     this.#port?.postMessage({ type: 'permission_reply', requestId: prompt.requestId, allow } satisfies ClientMessage);
   }
 
+  /** `answers` maps each question's text to the chosen labels (comma-joined) or the typed text; `null` dismisses the form. */
+  answerQuestion(answers: Record<string, string> | null) {
+    const prompt = this.question;
+    if (!prompt) return;
+    this.question = null;
+    this.#port?.postMessage({ type: 'question_reply', requestId: prompt.requestId, ...(answers ? { answers } : {}) } satisfies ClientMessage);
+  }
+
   async #askPermission(requestId: string, tool: string, input: Record<string, unknown>) {
     if (this.#allowedTools.has(tool) && tool !== ALWAYS_ASK) {
       this.#port?.postMessage({ type: 'permission_reply', requestId, allow: true } satisfies ClientMessage);
@@ -723,5 +737,6 @@ export class HostConnection {
     this.#activeId = null;
     this.busy = false;
     this.permission = null;
+    this.question = null;
   }
 }

@@ -43,6 +43,14 @@ export type ToolArgs = {
   days?: number;
   expression?: string;
 };
+/** A question the agent asks the user (Claude's AskUserQuestion tool). The form always adds a free-text answer. */
+export type AgentQuestion = {
+  question: string;
+  header: string;
+  multiSelect?: boolean;
+  options: { label: string; description?: string }[];
+};
+
 export type ToolContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string };
@@ -157,6 +165,8 @@ export type ClientMessage =
   | { type: 'tool_result'; callId: string; ok: true; content: ToolContent[] }
   | { type: 'tool_result'; callId: string; ok: false; error: string }
   | { type: 'permission_reply'; requestId: string; allow: boolean }
+  /** The user's answers keyed by question text; absent when the form was dismissed. */
+  | { type: 'question_reply'; requestId: string; answers?: Record<string, string> }
   | { type: 'config_read'; id: string; cwd?: string }
   /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
   | { type: 'config_status'; id: string; cwd?: string }
@@ -180,6 +190,7 @@ export type HostMessage =
   | { type: 'tool_end'; id: string; callId: string; ok: boolean; content: string }
   | { type: 'tool_request'; id: string; callId: string; name: ToolName; args?: ToolArgs }
   | { type: 'permission_request'; id: string; requestId: string; tool: string; input: Record<string, unknown> }
+  | { type: 'question_request'; id: string; requestId: string; questions: AgentQuestion[] }
   | { type: 'done'; id: string; text: string; lastUuid?: string }
   | { type: 'error'; id: string; message: string }
   | { type: 'suggestions'; id: string; items: string[] }
