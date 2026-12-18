@@ -1,5 +1,5 @@
 import { resolvedLanguage, t } from './i18n.svelte';
-import { contextBlocks, imageBlocks, largeFiles, type Attachment } from './attachments';
+import { contextBlocks, imageBlocks, largeFiles, sharedTabBlock, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
@@ -451,14 +451,16 @@ export class HostConnection {
     this.#lastActiveTabId = active?.id ?? null;
     this.#workingTabId = tab?.id ?? null;
     const user = this.messages.findLast((m) => m.role === 'user');
-    if (user && tab?.url && isReadableUrl(tab.url)) user.sharedTab = { name: tab.title || tab.url, url: tab.url };
+    const sharedTab = tab?.url && isReadableUrl(tab.url) ? { name: tab.title || tab.url, url: tab.url } : undefined;
+    if (user && sharedTab) user.sharedTab = sharedTab;
     this.#rememberQuestion(tab?.url, text);
     if (this.#activeId !== id) return; // cancelled or disconnected while looking up the tab
+    const sharedContext = sharedTab && !attachments.some((a) => a.kind === 'tab' && a.url === sharedTab.url) ? [sharedTabBlock(sharedTab)] : [];
     const msg: ClientMessage = {
       type: 'prompt',
       id,
       text,
-      context: [...contextBlocks(attachments), ...(elements ? [describePicked(elements)] : [])],
+      context: [...contextBlocks(attachments), ...sharedContext, ...(elements ? [describePicked(elements)] : [])],
       images: imageBlocks(attachments),
       files: largeFiles(attachments),
       sessionId: this.#sessionId,

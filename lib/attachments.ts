@@ -55,12 +55,20 @@ export async function attachTab(tab: { id: number; title: string; url: string; f
   return { id: crypto.randomUUID(), kind: 'tab', name: tab.title || tab.url, url: tab.url, text, icon: tab.favIconUrl, error };
 }
 
+const safeAttribute = (value: string) => value.replaceAll('"', "'");
+
+/** The active tab is shared through the browser tools rather than snapshotted like an `@` attachment. */
+export function sharedTabBlock(tab: { name: string; url: string }): string {
+  const title = safeAttribute(tab.name);
+  const url = safeAttribute(tab.url);
+  return `<shared_tab title="${title}" url="${url}">\nThe user is sharing this browser tab. Use the get_page tool to read it before answering questions about the page.\n</shared_tab>`;
+}
+
 /** Text blocks sent ahead of the prompt for the non-image attachments. */
 export function contextBlocks(attachments: Attachment[]): string[] {
-  const safe = (value: string) => value.replaceAll('"', "'"); // names and titles come from files and web pages
   return attachments.flatMap((a) => {
-    if (a.kind === 'file' && !a.large) return [`<attached_file name="${safe(a.name)}">\n${a.text}\n</attached_file>`];
-    if (a.kind === 'tab') return [`<attached_tab title="${safe(a.name)}" url="${safe(a.url)}">\n${a.text}\n</attached_tab>`];
+    if (a.kind === 'file' && !a.large) return [`<attached_file name="${safeAttribute(a.name)}">\n${a.text}\n</attached_file>`];
+    if (a.kind === 'tab') return [`<attached_tab title="${safeAttribute(a.name)}" url="${safeAttribute(a.url)}">\n${a.text}\n</attached_tab>`];
     return [];
   });
 }
