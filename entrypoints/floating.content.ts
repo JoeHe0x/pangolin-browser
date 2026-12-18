@@ -1,4 +1,4 @@
-import { FLOATING_INBOX_KEY, getUiMode, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
+import { FLOATING_INBOX_KEY, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -40,6 +40,14 @@ export default defineContentScript({
         .handle { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); border-radius: 20px 20px 0 0; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 500; cursor: grab; user-select: none; touch-action: none; }
         .handle:active { cursor: grabbing; }
         .dots { width: 10px; height: 14px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 5px 5px; opacity: .7; }
+        .title { display: flex; align-items: center; gap: 6px; }
+        .status { display: none; width: 6px; height: 6px; border-radius: 50%; }
+        .status[data-status="ready"] { display: block; background: #24845d; }
+        .status[data-status="connecting"] { display: block; background: #a86f18; }
+        .status[data-status="disconnected"] { display: block; background: #b4232f; }
+        :host(.dark) .status[data-status="ready"] { background: #75c79b; }
+        :host(.dark) .status[data-status="connecting"] { background: #d7a95d; }
+        :host(.dark) .status[data-status="disconnected"] { background: #e06c75; }
         .tools { position: absolute; right: 6px; display: flex; gap: 2px; }
         .tool { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
         .tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -62,7 +70,7 @@ export default defineContentScript({
       </style>
       <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
       <div class="win">
-        <div class="handle" aria-label="Move" title="Drag to move"><span class="dots"></span><span>Pangolin</span><div class="tools"><button class="tool pin" aria-label="Keep open" title="Keep open"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" aria-label="Move" title="Drag to move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin</span><div class="tools"><button class="tool pin" aria-label="Keep open" title="Keep open"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -77,6 +85,7 @@ export default defineContentScript({
     const fab = root.querySelector<HTMLElement>('.fab')!;
     const handle = root.querySelector<HTMLElement>('.handle')!;
     const pin = root.querySelector<HTMLElement>('.pin')!;
+    const status = root.querySelector<HTMLElement>('.status')!;
     const frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
     let pinned = false;
@@ -92,6 +101,16 @@ export default defineContentScript({
     const APPEARANCE_KEY = 'pangolin.appearance';
     const osDark = matchMedia('(prefers-color-scheme: dark)');
     let theme = 'system';
+    const statusLabel: Record<'connecting' | 'ready' | 'disconnected', string> = {
+      connecting: 'Connecting',
+      ready: 'Connected',
+      disconnected: 'Not connected',
+    };
+    const setStatus = (value: unknown) => {
+      const next = value === 'ready' || value === 'disconnected' ? value : 'connecting';
+      status.dataset.status = next;
+      status.title = statusLabel[next];
+    };
     const applyTheme = () => host.classList.toggle('dark', theme === 'dark' || (theme === 'system' && osDark.matches));
     osDark.addEventListener('change', applyTheme);
     void chrome.storage.local.get(APPEARANCE_KEY).then((r) => {
@@ -154,7 +173,9 @@ export default defineContentScript({
 
     // The logo slides only along the right edge; the window moves freely by its top handle.
     // Read the saved spot before the logo is attached, so it doesn't appear at the default and then jump.
-    const savedPos = (await chrome.storage.local.get(POS_KEY))[POS_KEY] as { bottom?: number } | undefined;
+    const saved = await chrome.storage.local.get([POS_KEY, HOST_STATUS_KEY]);
+    const savedPos = saved[POS_KEY] as { bottom?: number } | undefined;
+    setStatus(saved[HOST_STATUS_KEY]);
     placeBar(savedPos?.bottom ?? DOCK_BOTTOM);
     let dragged = false;
     const draggable = (
@@ -260,6 +281,7 @@ export default defineContentScript({
     };
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
+      if (HOST_STATUS_KEY in changes) setStatus(changes[HOST_STATUS_KEY]?.newValue);
       const next = (changes[APPEARANCE_KEY]?.newValue as { theme?: string } | undefined)?.theme;
       if (next) {
         theme = next;

@@ -3,6 +3,8 @@ export type UiMode = 'sidepanel' | 'floating';
 export const UI_MODE_KEY = 'pangolin.uiMode';
 /** background → content script: toolbar icon clicked in floating mode. */
 export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
+/** Floating chat iframe → content script: native-host connection state for the window title. */
+export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 
 export async function getUiMode(): Promise<UiMode> {
   return (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY] === 'floating' ? 'floating' : 'sidepanel';

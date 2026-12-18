@@ -11,6 +11,7 @@
   import { getUiMode, setUiMode, type UiMode } from '../ui-mode';
 
   let { host }: { host: HostConnection } = $props();
+  const embedded = window.top !== window;
 
   const statusDot = { connecting: 'bg-warning', ready: 'bg-success', disconnected: 'bg-destructive' } as const;
   const hint = $derived({
@@ -52,7 +53,9 @@
     title={`${t('Host status and settings')}: ${hint[host.status]}`}
   >
     <Settings class="size-4.5" strokeWidth={1.8} />
-    <span class="absolute right-1.5 bottom-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}" aria-hidden="true"></span>
+    {#if !embedded}
+      <span class="absolute right-1.5 bottom-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}" aria-hidden="true"></span>
+    {/if}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="w-72 text-xs">
     <div class="flex items-start gap-2 px-2 py-1.5">

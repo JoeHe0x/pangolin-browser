@@ -27,7 +27,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { FLOATING_INBOX_KEY, type FloatingInbox } from '../../lib/ui-mode';
+  import { FLOATING_INBOX_KEY, HOST_STATUS_KEY, type FloatingInbox } from '../../lib/ui-mode';
 
   const host = new HostConnection();
   const ready = $derived(host.status === 'ready');
@@ -64,6 +64,9 @@
   // Inside the floating window's iframe, the page-side ask bar hands its text over through storage; send it once connected.
   const frameId = window.top !== window ? location.hash.slice(1) : '';
   let inbox = $state<string[]>([]);
+  $effect(() => {
+    if (frameId) void chrome.storage.local.set({ [HOST_STATUS_KEY]: host.status });
+  });
   onMount(() => {
     if (!frameId) return;
     let last = 0;
