@@ -114,7 +114,7 @@
   <ConfigPage {host} onclose={() => (showConfig = false)} />
 {:else}
 <main class="app-surface flex h-screen flex-col font-ui">
-  <header class="flex shrink-0 items-center justify-end gap-1 border-b border-border px-3.5 py-2.5">
+  <header class="flex shrink-0 items-center justify-end gap-1 border-b border-border px-3.5 py-0">
     <ProjectPicker
       project={host.project}
       recent={host.recentProjects}
