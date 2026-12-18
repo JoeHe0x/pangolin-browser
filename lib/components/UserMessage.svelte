@@ -129,18 +129,21 @@
       </div>
     {:else}
       <p class="w-fit max-w-4/5 rounded-2xl rounded-br-md bg-user-bubble px-3.5 py-2 text-base whitespace-pre-wrap">{item.text}</p>
-      {#if onedit}
-        <Button
-          variant="ghost"
-          size="icon"
-          class="size-6 text-muted-foreground opacity-0 transition-opacity group-hover/user:opacity-100 focus-visible:opacity-100"
-          aria-label={t('Edit and resend')}
-          title={t('Edit and resend from here')}
-          onclick={start}
-        >
-          <Pencil />
-        </Button>
-      {/if}
+      <!-- Reserve the edit button's row while a run is open, so enabling edit at the end does not shift the reply below. -->
+      <div class="flex h-6 items-center">
+        {#if onedit}
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-6 text-muted-foreground opacity-0 transition-opacity group-hover/user:opacity-100 focus-visible:opacity-100"
+            aria-label={t('Edit and resend')}
+            title={t('Edit and resend from here')}
+            onclick={start}
+          >
+            <Pencil />
+          </Button>
+        {/if}
+      </div>
     {/if}
   </Message.Content>
 </Message.Root>
