@@ -36,7 +36,7 @@ export default defineContentScript({
         :host(.open) .win { display: flex; animation: win-in .34s var(--spring); }
         :host(.open) .bar { display: none; }
         /* Opens from the docked corner, like the logo unfolding into the chat. */
-        @keyframes win-in { from { opacity: 0; transform: translate(10px, 14px) scale(.96); } }
+        @keyframes win-in { from { transform: translate(10px, 14px) scale(.96); } }
         .handle { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); border-radius: 20px 20px 0 0; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 500; cursor: grab; user-select: none; touch-action: none; }
         .handle:active { cursor: grabbing; }
         .dots { width: 10px; height: 14px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 5px 5px; opacity: .7; }
@@ -70,7 +70,7 @@ export default defineContentScript({
       </style>
       <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
       <div class="win">
-        <div class="handle" aria-label="Move" title="Drag to move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin</span><div class="tools"><button class="tool pin" aria-label="Keep open" title="Keep open"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin</span><div class="tools"><button class="tool pin" aria-label="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -257,6 +257,8 @@ export default defineContentScript({
     const setPinned = (value: boolean) => {
       pinned = value;
       pin.classList.toggle('on', value);
+      pin.setAttribute('aria-label', value ? 'Unpin' : 'Pin');
+      pin.setAttribute('aria-pressed', String(value));
     };
     void chrome.storage.local.get(PIN_KEY).then((r) => setPinned(r[PIN_KEY] === true));
     pin.addEventListener('click', () => {
