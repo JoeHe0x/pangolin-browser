@@ -442,42 +442,52 @@
         </Badge>
       </div>
     {/if}
-    {#each picked as el, i (el)}
-      <div class="w-full" out:chipOut>
-        <Badge
-          variant="outline"
-          class={el.visual && el.preview
-            ? 'h-auto min-h-12 w-full justify-start gap-2.5 rounded-xl bg-background p-1 pr-1.5 text-sm font-normal'
-            : 'h-8 w-full justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal'}
-          title={el.text}
-        >
-          {#if el.visual && el.preview}
-            <img class="max-h-10 max-w-24 shrink-0 rounded-lg object-contain" src={el.preview} alt="" />
-          {:else}
-            <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
-          {/if}
-          <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
-          <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
-            <X />
-          </Button>
-        </Badge>
-      </div>
-    {/each}
-    {#if otherAttachments.length > 0}
+    {#if picked.length > 0 || otherAttachments.length > 0}
       <div class="flex flex-wrap items-center gap-1.5">
+        {#each picked as el, i (el)}
+          <span class="inline-flex min-w-0 max-w-full" out:chipOut>
+            {#if el.visual && el.preview}
+              <AttachmentUI.Root size="xs" class="max-w-32 min-w-0 border-border" title={el.text}>
+                <AttachmentUI.Media variant="image" class="size-10">
+                  <img src={el.preview} alt="" />
+                </AttachmentUI.Media>
+                <AttachmentUI.Content>
+                  <AttachmentUI.Title>{el.text || t('Selected element')}</AttachmentUI.Title>
+                </AttachmentUI.Content>
+                <AttachmentUI.Actions>
+                  <AttachmentUI.Action aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
+                    <X />
+                  </AttachmentUI.Action>
+                </AttachmentUI.Actions>
+              </AttachmentUI.Root>
+            {:else}
+              <Badge
+                variant="outline"
+                class="h-8 max-w-32 justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal"
+                title={el.text}
+              >
+                <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
+                <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
+                <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
+                  <X />
+                </Button>
+              </Badge>
+            {/if}
+          </span>
+        {/each}
         {#each otherAttachments as a (a.id)}
-          <span class="inline-flex min-w-0" out:chipOut>
+          <span class="inline-flex min-w-0 max-w-full" out:chipOut>
             <AttachmentUI.Root
               size="xs"
-              class="max-w-44 min-w-0 border-border"
+              class="max-w-32 min-w-0 border-border"
               title={a.kind === 'file' ? `${a.name} · ${formatSize(a.size)}` : a.name}
             >
               {#if a.kind === 'image'}
-                <AttachmentUI.Media variant="image">
+                <AttachmentUI.Media variant="image" class="size-10">
                   <img src={a.preview} alt={a.name} />
                 </AttachmentUI.Media>
               {:else}
-                <AttachmentUI.Media><FileText /></AttachmentUI.Media>
+                <AttachmentUI.Media class="size-10"><FileText /></AttachmentUI.Media>
               {/if}
               <AttachmentUI.Content>
                 <AttachmentUI.Title>{a.name}</AttachmentUI.Title>
