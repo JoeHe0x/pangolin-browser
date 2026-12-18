@@ -55,7 +55,7 @@ export default defineContentScript({
         .tool:hover { background: var(--line); color: var(--fg); }
         .tool.on { background: var(--fg); color: var(--bg); }
         .tool.on svg { fill: currentColor; }
-        :host(.max) .win { width: calc(100vw - 24px); height: calc(100vh - 24px); }
+        :host(.max) .win { width: calc(var(--vw) - 24px); height: calc(var(--vh) - 24px); } /* not 100vw: that includes the page scrollbar */
         :host(.max) .edge { display: none; }
         .frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 20px 20px; background: #fff; }
         .edge { position: absolute; touch-action: none; }
@@ -73,7 +73,7 @@ export default defineContentScript({
       </style>
       <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
       <div class="win">
-        <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -127,6 +127,8 @@ export default defineContentScript({
       const b = Math.min(Math.max(bottom, 12), vh - h - 12);
       host.style.right = `${r}px`;
       host.style.bottom = `${b}px`;
+      host.style.setProperty('--vw', `${vw}px`);
+      host.style.setProperty('--vh', `${vh}px`);
       host.style.setProperty('--right', `${r}px`);
       host.style.setProperty('--bottom', `${b}px`);
       host.style.setProperty('--hide', `${r + 48 - PEEK}px`);
@@ -255,6 +257,7 @@ export default defineContentScript({
       pinned = value;
       pin.classList.toggle('on', value);
       pin.setAttribute('aria-label', value ? 'Unpin' : 'Pin');
+      pin.title = value ? 'Unpin' : 'Pin';
       pin.setAttribute('aria-pressed', String(value));
     };
     void chrome.storage.local.get(PIN_KEY).then((r) => setPinned(r[PIN_KEY] === true));
@@ -272,8 +275,9 @@ export default defineContentScript({
       } else {
         place(beforeMax.right, beforeMax.bottom);
       }
-      btn.setAttribute('aria-label', host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
+      btn.title = btn.ariaLabel = host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen';
     });
+    addEventListener('resize', () => host.classList.contains('max') && here());
     root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
