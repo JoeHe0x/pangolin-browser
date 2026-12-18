@@ -19,7 +19,7 @@ export type McpItem = { role: 'mcp'; callId?: string; name: string; status: 'run
 /** The user's answer to a permission request, kept in the transcript as a one-line record. */
 export type DecisionItem = { role: 'decision'; tool: string; allow: boolean; forChat: boolean };
 export type ChatMessage = UserItem | AssistantItem | ThinkingItem | ToolItem | McpItem | DecisionItem;
-export type QueuedMessage = { text: string; elements?: PickedElement[]; attachments: Attachment[] };
+export type QueuedMessage = { text: string; elements?: PickedElement[]; attachments: Attachment[]; target?: SendTarget };
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 /** Runs arbitrary JavaScript in the page, so it is confirmed every time: "allow for this chat" does not apply. */
 const ALWAYS_ASK = 'mcp__browser__evaluate';
@@ -29,6 +29,7 @@ const USAGE_KEY = 'pangolin.contextUsage';
 const MAX_RECENT_PROJECTS = 8;
 
 export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean; error?: boolean };
+type SendTarget = { sharing: boolean; tab: PageTab | null };
 export type PermissionPrompt = {
   requestId: string;
   tool: string;
@@ -39,7 +40,75 @@ export type PermissionPrompt = {
   askRule?: boolean;
 };
 
-/** Connects the Side Panel directly to the native host (a service worker would be suspended mid-stream). */
+type HostState = {
+  leaderId: string;
+  status: HostStatus;
+  error: string | null;
+  messages: ChatMessage[];
+  busy: boolean;
+  permission: PermissionPrompt | null;
+  question: { requestId: string; questions: AgentQuestion[] } | null;
+  models: ModelOption[];
+  modelsLoaded: boolean;
+  commands: CommandInfo[];
+  hostVersion: string | null;
+  info: HostInfo | null;
+  permissionMode: PermissionMode;
+  modelsError: string | null;
+  model: string | null;
+  effort: Effort | null;
+  activeModelId: string | null;
+  contextUsage: ContextUsage | null;
+  project: string | null;
+  recentProjects: string[];
+  sessions: SessionRecord[];
+  sessionsLoaded: boolean;
+  currentSessionId: string | null;
+  loadingSession: boolean;
+  queue: QueuedMessage[];
+  sessionId?: string;
+  lastUuid?: string;
+  firstPrompt: string;
+  allowedTools: string[];
+};
+
+type RemoteMethod =
+  | 'send'
+  | 'removeQueued'
+  | 'restoreQueued'
+  | 'retry'
+  | 'edit'
+  | 'cancel'
+  | 'newChat'
+  | 'answerPermission'
+  | 'answerQuestion'
+  | 'setModel'
+  | 'setEffort'
+  | 'setPermissionMode'
+  | 'chooseProject'
+  | 'pickFolder'
+  | 'openSession'
+  | 'renameSession'
+  | 'deleteSession'
+  | 'suggest'
+  | 'readConfig'
+  | 'readMcpStatus'
+  | 'readSkill'
+  | 'testMcpServer'
+  | 'previewConfig'
+  | 'applyConfig';
+
+type SyncMessage =
+  | { type: 'pangolin.hello'; from: string }
+  | { type: 'pangolin.leaderLeft'; leaderId: string }
+  | { type: 'state'; from: string; to?: string; state: HostState }
+  | { type: 'rpc'; from: string; to: string; id: string; method: RemoteMethod; args: unknown[] }
+  | { type: 'rpc-result'; from: string; to: string; id: string; ok: boolean; value?: unknown; error?: string };
+
+/**
+ * Connects the Side Panel directly to the native host (a service worker would be suspended mid-stream).
+ * Every tab's floating panel uses this class, so one panel owns the host and the others mirror its state.
+ */
 export class HostConnection {
   status = $state<HostStatus>('connecting');
   error = $state<string | null>(null);
@@ -98,21 +167,134 @@ export class HostConnection {
   #cancelled = false;
   #firstPrompt = '';
   #lastUuid: string | undefined;
-  #pendingEdit: { text: string; elements?: PickedElement[]; attachments?: Attachment[]; index: number; parentUuid: string } | null = null;
+  #pendingEdit: { text: string; elements?: PickedElement[]; attachments?: Attachment[]; index: number; parentUuid: string; target: SendTarget } | null = null;
   #workingTabId: number | null = null;
   #lastActiveTabId: number | null = null;
   #pickTabId: number | null = null;
   /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
   #allowedTools = new Set<string>();
+  #id = crypto.randomUUID();
+  #leader = false;
+  #leaderId: string | null = null;
+  #onRuntimeMessage: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | null = null;
+  #electTimer: ReturnType<typeof setInterval> | null = null;
+  #stopped = false;
+  #syncRoot: (() => void) | null = null;
+  #syncTimer: ReturnType<typeof setTimeout> | null = null;
+  #rpcPending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   connect(): () => void {
+    const stopWatching = this.#watchTab();
+    this.#startSync();
+    const cleanup = () => {
+      if (this.#stopped) return;
+      this.#stopped = true;
+      stopWatching();
+      this.#stopSync();
+      if (this.#port) {
+        const port = this.#port;
+        this.#port = null;
+        try {
+          port.disconnect();
+        } catch {
+          // already disconnected
+        }
+      }
+    };
+    window.addEventListener('pagehide', cleanup, { once: true });
+    return () => {
+      window.removeEventListener('pagehide', cleanup);
+      cleanup();
+    };
+  }
+
+  #startSync() {
+    this.#onRuntimeMessage = (message, sender) => {
+      if (sender.id === chrome.runtime.id) this.#onSyncMessage(message as SyncMessage);
+    };
+    chrome.runtime.onMessage.addListener(this.#onRuntimeMessage);
+    void this.#elect();
+    this.#electTimer = setInterval(() => {
+      if (!this.#leader) void this.#elect();
+    }, 15_000);
+  }
+
+  #stopSync() {
+    if (this.#leader) {
+      void chrome.runtime.sendMessage({ type: 'pangolin.leave', clientId: this.#id }).catch(() => {});
+    }
+    if (this.#syncTimer) clearTimeout(this.#syncTimer);
+    this.#syncTimer = null;
+    if (this.#electTimer) clearInterval(this.#electTimer);
+    this.#electTimer = null;
+    this.#syncRoot?.();
+    this.#syncRoot = null;
+    if (this.#onRuntimeMessage) chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
+    this.#onRuntimeMessage = null;
+    for (const pending of this.#rpcPending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error(t('The other chat window closed before answering.')));
+    }
+    this.#rpcPending.clear();
+  }
+
+  async #elect() {
+    if (this.#stopped) return;
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'pangolin.elect', clientId: this.#id }) as
+        | { leader?: boolean; leaderId?: string | null }
+        | undefined;
+      if (this.#stopped) return;
+      if (result?.leader === true) {
+        this.#becomeLeader();
+        return;
+      }
+      if (result?.leaderId) {
+        this.#leaderId = result.leaderId;
+        this.#sendSync({ type: 'pangolin.hello', from: this.#id });
+      }
+    } catch {
+    }
+  }
+
+  #sendSync(message: SyncMessage) {
+    void chrome.runtime.sendMessage(message).catch(() => {});
+  }
+
+  #becomeLeader() {
+    if (this.#leader) return;
+    this.#leader = true;
+    this.#leaderId = this.#id;
+    if (this.busy) {
+      const turn = this.messages.findLast((m) => m.role === 'user');
+      if (turn?.role === 'user' && turn.endedAt === undefined) {
+        turn.endedAt = Date.now();
+        turn.outcome = 'interrupted';
+      }
+      this.busy = false;
+      this.permission = null;
+      this.question = null;
+    }
+    this.#connectHost();
+    this.#publishState();
+    this.#syncRoot = $effect.root(() => {
+      $effect(() => {
+        this.#snapshot();
+        this.#schedulePublish();
+      });
+    });
+  }
+
+  #connectHost() {
+    this.status = 'connecting';
+    this.error = null;
     void this.#loadPreference();
     this.#projectLoaded = this.#loadProject();
     void loadSessionRecords().then((records) => {
       this.sessions = records;
       this.sessionsLoaded = true;
     });
-    const stopWatching = this.#watchTab();
+
     const port = chrome.runtime.connectNative(HOST_NAME);
     this.#port = port;
 
@@ -272,15 +454,6 @@ export class HostConnection {
       this.error = reason.message;
     });
 
-    return () => {
-      stopWatching();
-      if (this.#port === port) this.#port = null;
-      try {
-        port.disconnect();
-      } catch {
-        // already disconnected
-      }
-    };
   }
 
   /** Send to the host if the port is still open; a lost connection is reported by onDisconnect. */
@@ -291,6 +464,228 @@ export class HostConnection {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  #snapshot(): HostState {
+    return {
+      leaderId: this.#id,
+      status: this.status,
+      error: this.error,
+      messages: $state.snapshot(this.messages),
+      busy: this.busy,
+      permission: $state.snapshot(this.permission),
+      question: $state.snapshot(this.question),
+      models: $state.snapshot(this.models),
+      modelsLoaded: this.modelsLoaded,
+      commands: $state.snapshot(this.commands),
+      hostVersion: this.hostVersion,
+      info: $state.snapshot(this.info),
+      permissionMode: this.permissionMode,
+      modelsError: this.modelsError,
+      model: this.model,
+      effort: this.effort,
+      activeModelId: this.activeModelId,
+      contextUsage: $state.snapshot(this.contextUsage),
+      project: this.project,
+      recentProjects: $state.snapshot(this.recentProjects),
+      sessions: $state.snapshot(this.sessions),
+      sessionsLoaded: this.sessionsLoaded,
+      currentSessionId: this.currentSessionId,
+      loadingSession: this.loadingSession,
+      queue: $state.snapshot(this.queue),
+      sessionId: this.#sessionId,
+      lastUuid: this.#lastUuid,
+      firstPrompt: this.#firstPrompt,
+      allowedTools: [...this.#allowedTools],
+    };
+  }
+
+  #schedulePublish() {
+    if (!this.#leader || this.#syncTimer) return;
+    this.#syncTimer = setTimeout(() => {
+      this.#syncTimer = null;
+      this.#publishState();
+    }, 40);
+  }
+
+  #publishState(to?: string) {
+    if (!this.#leader) return;
+    this.#sendSync({
+      type: 'state',
+      from: this.#id,
+      ...(to ? { to } : {}),
+      state: this.#snapshot(),
+    } satisfies SyncMessage);
+  }
+
+  #applyState(state: HostState) {
+    this.#leaderId = state.leaderId;
+    this.status = state.status;
+    this.error = state.error;
+    this.messages = state.messages;
+    this.busy = state.busy;
+    this.permission = state.permission;
+    this.question = state.question;
+    this.models = state.models;
+    this.modelsLoaded = state.modelsLoaded;
+    this.commands = state.commands;
+    this.hostVersion = state.hostVersion;
+    this.info = state.info;
+    this.permissionMode = state.permissionMode;
+    this.modelsError = state.modelsError;
+    this.model = state.model;
+    this.effort = state.effort;
+    this.activeModelId = state.activeModelId;
+    this.contextUsage = state.contextUsage;
+    this.project = state.project;
+    this.recentProjects = state.recentProjects;
+    this.sessions = state.sessions;
+    this.sessionsLoaded = state.sessionsLoaded;
+    this.currentSessionId = state.currentSessionId;
+    this.loadingSession = state.loadingSession;
+    this.queue = state.queue;
+    this.#sessionId = state.sessionId;
+    this.#lastUuid = state.lastUuid;
+    this.#firstPrompt = state.firstPrompt;
+    this.#allowedTools = new Set(state.allowedTools);
+  }
+
+  #onSyncMessage(message: SyncMessage) {
+    if (!message || this.#stopped) return;
+    if (message.type === 'pangolin.leaderLeft') {
+      if (!this.#leader && this.#leaderId === message.leaderId) void this.#elect();
+      return;
+    }
+    if (message.type === 'pangolin.hello') {
+      if (this.#leader && message.from !== this.#id) this.#publishState(message.from);
+      return;
+    }
+    if (message.type === 'state') {
+      if (this.#leader || (message.to && message.to !== this.#id)) return;
+      this.#applyState(message.state);
+      return;
+    }
+    if (message.type === 'rpc') {
+      if (!this.#leader || message.to !== this.#id) return;
+      void this.#answerRpc(message);
+      return;
+    }
+    if (message.type === 'rpc-result') {
+      if (message.to !== this.#id) return;
+      const pending = this.#rpcPending.get(message.id);
+      if (!pending) return;
+      this.#rpcPending.delete(message.id);
+      clearTimeout(pending.timer);
+      if (message.ok) pending.resolve(message.value);
+      else pending.reject(new Error(message.error ?? t('The other chat window could not complete this action.')));
+    }
+  }
+
+  #rpc(method: RemoteMethod, args: unknown[], timeoutMs = 300_000): Promise<unknown> {
+    if (!this.#leaderId) return Promise.reject(new Error(t('The local host is not connected.')));
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#rpcPending.delete(id);
+        reject(new Error(t('The other chat window did not respond.')));
+      }, timeoutMs);
+      this.#rpcPending.set(id, { resolve, reject, timer });
+      try {
+        this.#sendSync({ type: 'rpc', from: this.#id, to: this.#leaderId!, id, method, args });
+      } catch (error) {
+        clearTimeout(timer);
+        this.#rpcPending.delete(id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  async #answerRpc(message: Extract<SyncMessage, { type: 'rpc' }>) {
+    try {
+      const value = await this.#runRpc(message.method, message.args);
+      this.#sendSync({ type: 'rpc-result', from: this.#id, to: message.from, id: message.id, ok: true, value });
+    } catch (error) {
+      this.#sendSync({
+        type: 'rpc-result',
+        from: this.#id,
+        to: message.from,
+        id: message.id,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      } satisfies SyncMessage);
+    }
+  }
+
+  async #runRpc(method: RemoteMethod, args: unknown[]): Promise<unknown> {
+    switch (method) {
+      case 'send':
+        this.#enqueueSend(
+          args[0] as string,
+          args[2] as PickedElement[] | undefined,
+          args[1] as Attachment[],
+          args[3] as SendTarget,
+        );
+        return;
+      case 'removeQueued':
+        this.removeQueued(args[0] as number);
+        return;
+      case 'restoreQueued':
+        this.restoreQueued(args[0] as number, args[1] as QueuedMessage);
+        return;
+      case 'retry':
+        return this.#retryAt(args[0] as number, args[1] as SendTarget);
+      case 'edit':
+        return this.#editAt(args[0] as number, args[1] as string, args[2] as SendTarget);
+      case 'cancel':
+        this.cancel();
+        return;
+      case 'newChat':
+        this.newChat();
+        return;
+      case 'answerPermission':
+        this.answerPermission(args[0] as boolean, args[1] as boolean);
+        return;
+      case 'answerQuestion':
+        this.answerQuestion(args[0] as Record<string, string> | null);
+        return;
+      case 'setModel':
+        this.setModel(args[0] as string | null);
+        return;
+      case 'setEffort':
+        this.setEffort(args[0] as Effort | null);
+        return;
+      case 'setPermissionMode':
+        this.setPermissionMode(args[0] as PermissionMode);
+        return;
+      case 'chooseProject':
+        this.chooseProject(args[0] as string | null);
+        return;
+      case 'pickFolder':
+        return this.pickFolder();
+      case 'openSession':
+        this.openSession(args[0] as string);
+        return;
+      case 'renameSession':
+        this.renameSession(args[0] as string, args[1] as string);
+        return;
+      case 'deleteSession':
+        this.deleteSession(args[0] as string);
+        return;
+      case 'suggest':
+        return this.suggest(args[0] as PageTab, args[1] as string[]);
+      case 'readConfig':
+        return this.readConfig();
+      case 'readMcpStatus':
+        return this.readMcpStatus();
+      case 'readSkill':
+        return this.readSkill(args[0] as string, args[1] as SkillScope);
+      case 'testMcpServer':
+        return this.testMcpServer(args[0] as McpServerInput, args[1] as { name: string; scope: ConfigScope } | undefined);
+      case 'previewConfig':
+        return this.previewConfig(args[0] as ConfigChange);
+      case 'applyConfig':
+        return this.applyConfig(args[0] as ConfigChange, args[1] as string);
     }
   }
 
@@ -383,40 +778,88 @@ export class HostConnection {
   send(text: string, attachments: Attachment[] = []) {
     const elements = this.picked.length ? this.picked : undefined;
     this.picked = [];
-    if (this.#activeId) this.queue.push({ text, elements, attachments });
-    else void this.#dispatch(text, elements, attachments);
+    void this.#captureTarget().then((target) => {
+      if (this.#leader) this.#enqueueSend(text, elements, attachments, target);
+      else void this.#rpc('send', [text, attachments, elements, target]);
+    });
   }
 
   removeQueued(index: number) {
+    if (!this.#leader) {
+      void this.#rpc('removeQueued', [index]);
+      return;
+    }
     this.queue.splice(index, 1);
   }
 
   restoreQueued(index: number, message: QueuedMessage) {
+    if (!this.#leader) {
+      void this.#rpc('restoreQueued', [index, message]);
+      return;
+    }
     this.queue.splice(Math.min(Math.max(0, index), this.queue.length), 0, message);
+  }
+
+  async #captureTarget(): Promise<SendTarget> {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return {
+      sharing: this.sharing,
+      tab: active?.id === undefined
+        ? null
+        : { id: active.id, title: active.title ?? '', url: active.url ?? '', favIconUrl: active.favIconUrl, loading: active.status === 'loading' },
+    };
+  }
+
+  #enqueueSend(text: string, elements: PickedElement[] | undefined, attachments: Attachment[], target: SendTarget) {
+    if (this.#activeId) this.queue.push({ text, elements, attachments, target });
+    else void this.#dispatch(text, elements, attachments, target);
   }
 
   /** Run the next queued message; failures leave the queue for the user to look at. */
   #sendNext() {
     const next = this.queue.shift();
-    if (next) void this.#dispatch(next.text, next.elements, next.attachments);
+    if (!next) return;
+    if (next.target) void this.#dispatch(next.text, next.elements, next.attachments, next.target);
+    else void this.#captureTarget().then((target) => this.#dispatch(next.text, next.elements, next.attachments, target));
   }
 
   /** Send the turn's prompt again as a new turn. */
   retry(user: UserItem) {
-    if (!this.#activeId) void this.#dispatch(user.text, user.elements, user.attachments);
+    const index = this.messages.indexOf(user);
+    if (index < 0) return;
+    void this.#captureTarget().then((target) => {
+      if (this.#leader) void this.#retryAt(index, target);
+      else void this.#rpc('retry', [index, target]);
+    });
+  }
+
+  async #retryAt(index: number, target: SendTarget) {
+    if (this.#activeId) return;
+    const user = this.messages[index];
+    if (user?.role !== 'user') return;
+    if (!this.#activeId) void this.#dispatch(user.text, user.elements, user.attachments ?? [], target);
   }
 
   /** Edit an earlier prompt: fork the chat just before it and send the new text from there. */
   edit(user: UserItem, text: string) {
-    if (this.#activeId || this.loadingSession) return;
     const index = this.messages.indexOf(user);
     if (index < 0) return;
+    void this.#captureTarget().then((target) => {
+      if (this.#leader) void this.#editAt(index, text, target);
+      else void this.#rpc('edit', [index, text, target]);
+    });
+  }
+
+  async #editAt(index: number, text: string, target: SendTarget) {
+    if (this.#activeId || this.loadingSession) return;
+    const user = this.messages[index];
+    if (user?.role !== 'user') return;
     if (!user.parentUuid || !this.#sessionId) {
       this.newChat(); // the first turn has nothing before it to keep
-      void this.#dispatch(text, user.elements, user.attachments);
+      void this.#dispatch(text, user.elements, user.attachments ?? [], target);
       return;
     }
-    this.#pendingEdit = { text, elements: user.elements, attachments: user.attachments, index, parentUuid: user.parentUuid };
+    this.#pendingEdit = { text, elements: user.elements, attachments: user.attachments, index, parentUuid: user.parentUuid, target };
     this.#post({ type: 'fork_session', sessionId: this.#sessionId, upToMessageId: user.parentUuid, cwd: this.project ?? undefined } satisfies ClientMessage);
   }
 
@@ -436,10 +879,10 @@ export class HostConnection {
     this.#lastUuid = edit.parentUuid;
     this.sessions.unshift({ id: sessionId, title: source?.title ?? titleFrom(edit.text), updatedAt: Date.now(), cwd: source?.cwd });
     void saveSessionRecords(this.sessions);
-    void this.#dispatch(edit.text, edit.elements, edit.attachments);
+    void this.#dispatch(edit.text, edit.elements, edit.attachments ?? [], edit.target);
   }
 
-  async #dispatch(text: string, elements?: PickedElement[], attachments: Attachment[] = []) {
+  async #dispatch(text: string, elements: PickedElement[] | undefined, attachments: Attachment[], target: SendTarget) {
     if (this.status !== 'ready' || !this.#port || this.#activeId) return;
     const id = crypto.randomUUID();
     this.#cancelled = false;
@@ -448,8 +891,8 @@ export class HostConnection {
     this.busy = true;
     if (!this.#sessionId) this.#firstPrompt = text;
     this.messages.push({ role: 'user', text, elements, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt: Date.now() });
-    // Browser tools act on the tab that was active when the request was sent, if the user is sharing it.
-    const [active] = this.sharing ? await chrome.tabs.query({ active: true, currentWindow: true }) : [];
+    // Browser tools act on the tab that was active in the window that sent the request, if it was sharing.
+    const active = target.sharing && target.tab ? await chrome.tabs.get(target.tab.id).catch(() => null) : null;
     // Keep working in the agent's own tab while the user stays on the same tab; switching tabs shares the new one.
     const kept = active && this.#workingTabId !== null && active.id === this.#lastActiveTabId ? await chrome.tabs.get(this.#workingTabId).catch(() => null) : null;
     const tab = kept && (await isAgentTab(kept)) ? kept : active;
@@ -481,6 +924,7 @@ export class HostConnection {
 
   /** Model-written prompt ideas for a page. `avoid` (shown or dismissed ones) asks for fresh ideas and skips the cache. */
   async suggest(tab: PageTab, avoid: string[] = []): Promise<string[]> {
+    if (!this.#leader) return this.#rpc('suggest', [tab, avoid]) as Promise<string[]>;
     if (this.status !== 'ready' || !this.#port) return [];
     const language = resolvedLanguage();
     const key = `${language}\n${tab.url}`;
@@ -529,6 +973,7 @@ export class HostConnection {
 
   /** Ask the host for the Claude Code skill/MCP configuration. */
   readConfig(): Promise<ConfigSnapshot> {
+    if (!this.#leader) return this.#rpc('readConfig', []) as Promise<ConfigSnapshot>;
     return this.#configRequest({ type: 'config_read' }).then((msg) => {
       if (!msg.snapshot) throw new Error(t('The host returned no configuration.'));
       return msg.snapshot;
@@ -537,6 +982,7 @@ export class HostConnection {
 
   /** Connect to the configured MCP servers and report their state and tools; can take several seconds. */
   readMcpStatus(): Promise<McpStatus[]> {
+    if (!this.#leader) return this.#rpc('readMcpStatus', []) as Promise<McpStatus[]>;
     return this.#configRequest({ type: 'config_status' }, 25_000).then((msg) => {
       if (!msg.status) throw new Error(t('The host returned no MCP status.'));
       return msg.status;
@@ -545,6 +991,7 @@ export class HostConnection {
 
   /** Read an installed skill's SKILL.md and file list. */
   readSkill(name: string, scope: SkillScope): Promise<SkillDetail> {
+    if (!this.#leader) return this.#rpc('readSkill', [name, scope]) as Promise<SkillDetail>;
     return this.#configRequest({ type: 'config_skill', name, scope }).then((msg) => {
       if (!msg.skill) throw new Error(t('The host returned no skill details.'));
       return msg.skill;
@@ -553,6 +1000,7 @@ export class HostConnection {
 
   /** Start an unsaved server and report whether it connects and which tools it offers. */
   testMcpServer(server: McpServerInput, original?: { name: string; scope: ConfigScope }): Promise<McpStatus> {
+    if (!this.#leader) return this.#rpc('testMcpServer', [server, original]) as Promise<McpStatus>;
     return this.#configRequest({ type: 'config_test', server, original }, 25_000).then((msg) => {
       if (!msg.tested) throw new Error(t('The host returned no test result.'));
       return msg.tested;
@@ -561,6 +1009,7 @@ export class HostConnection {
 
   /** Ask for a diff preview; nothing is written until `applyConfig` is called with its token. */
   previewConfig(change: ConfigChange): Promise<ConfigPreview> {
+    if (!this.#leader) return this.#rpc('previewConfig', [change]) as Promise<ConfigPreview>;
     return this.#configRequest({ type: 'config_write', change }).then((msg) => {
       if (!msg.preview) throw new Error(t('The host returned no preview.'));
       return msg.preview;
@@ -569,6 +1018,7 @@ export class HostConnection {
 
   /** Write a reviewed configuration change and return the refreshed snapshot. */
   applyConfig(change: ConfigChange, token: string): Promise<ConfigSnapshot> {
+    if (!this.#leader) return this.#rpc('applyConfig', [change, token]) as Promise<ConfigSnapshot>;
     return this.#configRequest({ type: 'config_write', change, token }).then((msg) => {
       if (!msg.snapshot) throw new Error(t('The host did not return the updated configuration.'));
       return msg.snapshot;
@@ -598,12 +1048,20 @@ export class HostConnection {
   }
 
   cancel() {
+    if (!this.#leader) {
+      void this.#rpc('cancel', []);
+      return;
+    }
     const id = this.#activeId;
     if (id) this.#cancelled = true;
     if (id) this.#post({ type: 'cancel', id } satisfies ClientMessage);
   }
 
   setModel(value: string | null) {
+    if (!this.#leader) {
+      void this.#rpc('setModel', [value]);
+      return;
+    }
     if (this.model !== value) this.contextUsage = null;
     this.model = value;
     // Effort levels differ per model; drop a level the new model does not offer.
@@ -613,11 +1071,19 @@ export class HostConnection {
   }
 
   setEffort(value: Effort | null) {
+    if (!this.#leader) {
+      void this.#rpc('setEffort', [value]);
+      return;
+    }
     this.effort = value;
     void this.#savePreference();
   }
 
   setPermissionMode(mode: PermissionMode) {
+    if (!this.#leader) {
+      void this.#rpc('setPermissionMode', [mode]);
+      return;
+    }
     if (this.status !== 'ready') return;
     if (!this.#post({ type: 'set_permission_mode', mode, cwd: this.project ?? undefined } satisfies ClientMessage)) {
       this.error = t('Host disconnected');
@@ -651,6 +1117,10 @@ export class HostConnection {
 
   /** Work in another folder: a chat belongs to one folder, so this starts a new chat there. */
   chooseProject(cwd: string | null) {
+    if (!this.#leader) {
+      void this.#rpc('chooseProject', [cwd]);
+      return;
+    }
     if (cwd === this.project && !this.currentSessionId && this.messages.length === 0) return;
     this.newChat();
     this.#useProject(cwd);
@@ -658,6 +1128,7 @@ export class HostConnection {
 
   /** Open the system folder dialog on this computer. Resolves to `null` when it is closed without a choice. */
   pickFolder(): Promise<string | null> {
+    if (!this.#leader) return this.#rpc('pickFolder', []) as Promise<string | null>;
     if (this.status !== 'ready' || !this.#port) return Promise.reject(new Error(t('The local host is not connected.')));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -671,6 +1142,10 @@ export class HostConnection {
 
   /** Start a fresh conversation: stop any run, drop its late events, forget the Claude session. */
   newChat() {
+    if (!this.#leader) {
+      void this.#rpc('newChat', []);
+      return;
+    }
     this.queue = [];
     this.#pendingEdit = null;
     this.#lastUuid = undefined;
@@ -686,6 +1161,10 @@ export class HostConnection {
   }
 
   answerPermission(allow: boolean, forChat = false) {
+    if (!this.#leader) {
+      void this.#rpc('answerPermission', [allow, forChat]);
+      return;
+    }
     const prompt = this.permission;
     if (!prompt) return;
     this.permission = null;
@@ -696,6 +1175,10 @@ export class HostConnection {
 
   /** `answers` maps each question's text to the chosen labels (comma-joined) or the typed text; `null` dismisses the form. */
   answerQuestion(answers: Record<string, string> | null) {
+    if (!this.#leader) {
+      void this.#rpc('answerQuestion', [answers]);
+      return;
+    }
     const prompt = this.question;
     if (!prompt) return;
     this.question = null;
@@ -769,6 +1252,10 @@ export class HostConnection {
   }
 
   openSession(sessionId: string) {
+    if (!this.#leader) {
+      void this.#rpc('openSession', [sessionId]);
+      return;
+    }
     if (sessionId === this.#sessionId && !this.loadingSession) return;
     this.newChat(); // stops any run and drops its late events
     this.#sessionId = sessionId;
@@ -820,6 +1307,10 @@ export class HostConnection {
   }
 
   renameSession(sessionId: string, title: string) {
+    if (!this.#leader) {
+      void this.#rpc('renameSession', [sessionId, title]);
+      return;
+    }
     const record = this.sessions.find((r) => r.id === sessionId);
     if (!record || !title.trim()) return;
     record.title = title.trim();
@@ -843,6 +1334,10 @@ export class HostConnection {
 
   /** Removes only the extension's record; Claude's own session file stays. */
   deleteSession(sessionId: string) {
+    if (!this.#leader) {
+      void this.#rpc('deleteSession', [sessionId]);
+      return;
+    }
     this.sessions = this.sessions.filter((r) => r.id !== sessionId);
     void saveSessionRecords(this.sessions);
     if (sessionId === this.currentSessionId) this.newChat();

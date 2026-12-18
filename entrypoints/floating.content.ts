@@ -1,4 +1,4 @@
-import { FLOATING_INBOX_KEY, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
+import { FLOATING_INBOX_KEY, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -30,7 +30,7 @@ export default defineContentScript({
         .fab:hover { transform: scale(1.06); }
         .fab:active { transform: scale(.92); transition-duration: .12s; }
         /* The window grows up and to the left from the anchor corner; place() keeps it fully inside the viewport. */
-        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(100vw - 24px)); height: min(var(--h, 640px), calc(100vh - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); transform-origin: 100% 100%; }
+        .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(var(--vw, 100vw) - 24px)); height: min(var(--h, 640px), calc(var(--vh, 100vh) - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); transform-origin: 100% 100%; }
         :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); --spring: linear(0, 0.006, 0.024 2.4%, 0.093 5.1%, 0.253 10.6%, 0.478 16.5%, 0.699 22.7%, 0.871 29.3%, 0.984 36.5%, 1.046 44.5%, 1.06 50.4%, 1.048 58%, 1.013 72%, 1.001 88%, 1); }
         :host(.dark) { --bg: #1b1a17; --fg: #ece6d8; --muted: #9d978a; --line: rgba(236, 230, 216, 0.11); }
         :host(.open) .win { display: flex; animation: win-in .34s var(--spring); }
@@ -55,7 +55,7 @@ export default defineContentScript({
         .tool:hover { background: var(--line); color: var(--fg); }
         .tool.on { background: var(--fg); color: var(--bg); }
         .tool.on svg { fill: currentColor; }
-        :host(.max) .win { width: calc(var(--vw) - 24px); height: calc(var(--vh) - 24px); } /* not 100vw: that includes the page scrollbar */
+        :host(.max) .win { width: calc(var(--vw) - 24px); height: calc(var(--vh) - 24px); } /* clientWidth excludes the page scrollbar */
         :host(.max) .edge { display: none; }
         .frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 20px 20px; background: #fff; }
         .edge { position: absolute; touch-action: none; }
@@ -92,6 +92,8 @@ export default defineContentScript({
     const frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
     let pinned = false;
+    let pageZoom = 1;
+    let zoomSequence = 0;
 
     const POS_KEY = 'pangolin.floatingPos';
     const SIZE_KEY = 'pangolin.floatingSize';
@@ -101,6 +103,26 @@ export default defineContentScript({
     const PEEK = 18; // px of the logo left visible while tucked away
     const DOCK_RIGHT = 0; // the logo always hugs the right edge of the page
     const DOCK_BOTTOM = 20;
+    const uiScale = () => 1 / pageZoom;
+    // The floating UI counter-scales the page so its controls stay at 100%; these convert pointer deltas and
+    // getBoundingClientRect() values back into that fixed-size coordinate space.
+    const toUiPixels = (pagePixels: number) => pagePixels / uiScale();
+    const localViewport = () => {
+      const { clientWidth, clientHeight } = document.documentElement;
+      return { vw: clientWidth / uiScale(), vh: clientHeight / uiScale() };
+    };
+    const readTabZoom = async (): Promise<number | null> => {
+      try {
+        const zoom = await chrome.runtime.sendMessage({ type: GET_TAB_ZOOM });
+        return typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0 ? zoom : null;
+      } catch {
+        return null;
+      }
+    };
+    const setPageZoom = (zoom: number) => {
+      pageZoom = zoom;
+      host.style.zoom = String(uiScale());
+    };
 
     // Follow the app's Theme setting (same storage key as lib/appearance.svelte.ts; `system` follows the OS).
     const APPEARANCE_KEY = 'pangolin.appearance';
@@ -122,7 +144,7 @@ export default defineContentScript({
     const size = { w: 400, h: 640 }; // the window's wanted size; its CSS caps it to the viewport
     /** Keep the anchor corner inside the viewport; while open, the whole window must fit so moving never resizes it. */
     const place = (right: number, bottom: number) => {
-      const { clientWidth: vw, clientHeight: vh } = document.documentElement;
+      const { vw, vh } = localViewport();
       const w = isOpen() ? Math.min(size.w, vw - 24) : 68;
       const h = isOpen() ? Math.min(size.h, vh - 24) : 68;
       const r = Math.min(Math.max(right, 12), vw - w - 12);
@@ -138,10 +160,12 @@ export default defineContentScript({
     /** The logo hugs the right edge; dragging only slides it up and down along that edge. */
     let barBottom = DOCK_BOTTOM;
     const placeBar = (bottom: number) => {
-      const vh = document.documentElement.clientHeight;
+      const { vw, vh } = localViewport();
       barBottom = Math.min(Math.max(bottom, 12), Math.max(12, vh - 68 - 12));
       host.style.right = `${DOCK_RIGHT}px`;
       host.style.bottom = `${barBottom}px`;
+      host.style.setProperty('--vw', `${vw}px`);
+      host.style.setProperty('--vh', `${vh}px`);
       host.style.setProperty('--hide', `${DOCK_RIGHT + 48 - PEEK}px`);
     };
     const here = () => place(parseFloat(host.style.right), parseFloat(host.style.bottom));
@@ -178,6 +202,7 @@ export default defineContentScript({
     const saved = await chrome.storage.local.get([POS_KEY, HOST_STATUS_KEY]);
     const savedPos = saved[POS_KEY] as { bottom?: number } | undefined;
     setStatus(saved[HOST_STATUS_KEY]);
+    setPageZoom((await readTabZoom()) ?? 1);
     placeBar(savedPos?.bottom ?? DOCK_BOTTOM);
     let dragged = false;
     const draggable = (
@@ -206,10 +231,10 @@ export default defineContentScript({
     };
     draggable(
       fab,
-      (_dx, dy, start) => placeBar(start.bottom - dy),
+      (_dx, dy, start) => placeBar(start.bottom - toUiPixels(dy)),
       () => void chrome.storage.local.set({ [POS_KEY]: { bottom: barBottom } }),
     );
-    draggable(handle, (dx, dy, start) => place(start.right - dx, start.bottom - dy));
+    draggable(handle, (dx, dy, start) => place(start.right - toUiPixels(dx), start.bottom - toUiPixels(dy)));
     fab.addEventListener('click', () => {
       if (dragged) return;
       if (host.classList.contains('shown')) setOpen(true);
@@ -234,11 +259,13 @@ export default defineContentScript({
         e.preventDefault();
         edge.setPointerCapture(e.pointerId);
         const start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
-        const { width, height } = win.getBoundingClientRect();
+        const rect = win.getBoundingClientRect();
+        const width = toUiPixels(rect.width);
+        const height = toUiPixels(rect.height);
         if (frame) frame.style.pointerEvents = 'none'; // the iframe would otherwise swallow the drag
         const move = (m: PointerEvent) => {
-          const dx = m.clientX - start.x;
-          const dy = m.clientY - start.y;
+          const dx = toUiPixels(m.clientX - start.x);
+          const dy = toUiPixels(m.clientY - start.y);
           const w = Math.max(320, width + (dir.includes('l') ? -dx : dir.includes('r') ? dx : 0));
           const h = Math.max(400, height + (dir.includes('t') ? -dy : dir.includes('b') ? dy : 0));
           setSize(w, h);
@@ -249,7 +276,7 @@ export default defineContentScript({
           edge.removeEventListener('pointerup', up);
           if (frame) frame.style.pointerEvents = '';
           const r = win.getBoundingClientRect();
-          void chrome.storage.local.set({ [SIZE_KEY]: { w: Math.round(r.width), h: Math.round(r.height) } });
+          void chrome.storage.local.set({ [SIZE_KEY]: { w: Math.round(toUiPixels(r.width)), h: Math.round(toUiPixels(r.height)) } });
         };
         edge.addEventListener('pointermove', move);
         edge.addEventListener('pointerup', up);
@@ -292,7 +319,15 @@ export default defineContentScript({
       }
       btn.title = btn.ariaLabel = host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen';
     });
-    addEventListener('resize', () => host.classList.contains('max') && here());
+    addEventListener('resize', () => {
+      const sequence = ++zoomSequence;
+      void readTabZoom().then((zoom) => {
+        if (sequence !== zoomSequence) return;
+        if (zoom !== null) setPageZoom(zoom);
+        if (isOpen()) here();
+        else placeBar(barBottom);
+      });
+    });
     root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {

@@ -5,6 +5,8 @@ export const UI_MODE_KEY = 'pangolin.uiMode';
 export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
 /** Floating chat iframe → content script: native-host connection state for the window title. */
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';
+/** Floating content script -> background: the page zoom factor that the floating UI should compensate for. */
+export const GET_TAB_ZOOM = 'pangolin.getTabZoom';
 
 export async function getUiMode(): Promise<UiMode> {
   return (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY] === 'floating' ? 'floating' : 'sidepanel';

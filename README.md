@@ -16,6 +16,8 @@ Status: locally usable on Windows and macOS.
 - **Sessions:** a history list that resumes past chats, renames them, or removes them from the list
   (Claude's own session file is kept). The extension keeps only ids, titles and times; the content comes
   from Claude's own session files.
+- **Multiple tabs:** every floating chat window shares one live host connection, so switching tabs keeps
+  streaming replies, permission cards and queued messages in sync instead of showing a stale copy.
 - **Composer:** image and text attachments (button, paste, drag), shared tabs (the active tab is shared
   by default; the + menu, the tab chip or `@` adds other open tabs' text), `/` for the local Claude Code's
   commands and skills, an element picker, and a model and effort picker. Tabs showing a browser error page

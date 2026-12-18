@@ -1,6 +1,52 @@
-import { getUiMode, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { GET_TAB_ZOOM, getUiMode, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+
+const CHAT_LEADER_KEY = 'pangolin.chatLeader';
+type ChatLeader = { clientId: string; documentId: string };
 
 export default defineBackground(() => {
+  let election = Promise.resolve<unknown>(undefined);
+
+  const electChatLeader = (clientId: string, documentId: string) => {
+    const run = async () => {
+      const saved = (await chrome.storage.local.get(CHAT_LEADER_KEY))[CHAT_LEADER_KEY] as ChatLeader | undefined;
+      if (saved?.documentId === documentId) return { leader: true, leaderId: clientId };
+      if (saved) {
+        const alive = await chrome.runtime.getContexts({ documentIds: [saved.documentId] }).catch(() => []);
+        if (alive.length) return { leader: false, leaderId: saved.clientId };
+      }
+      await chrome.storage.local.set({ [CHAT_LEADER_KEY]: { clientId, documentId } satisfies ChatLeader });
+      return { leader: true, leaderId: clientId };
+    };
+    election = election.then(run, run);
+    return election;
+  };
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg?.type === 'pangolin.elect') {
+      const documentId = sender.documentId;
+      if (!documentId) return;
+      void electChatLeader(String(msg.clientId), documentId).then(sendResponse);
+      return true;
+    }
+    if (msg?.type === 'pangolin.leave') {
+      void chrome.storage.local.get(CHAT_LEADER_KEY).then(async (r) => {
+        const saved = r[CHAT_LEADER_KEY] as ChatLeader | undefined;
+        if (!saved || saved.clientId !== msg.clientId) return;
+        await chrome.storage.local.remove(CHAT_LEADER_KEY);
+        await chrome.runtime.sendMessage({ type: 'pangolin.leaderLeft', leaderId: saved.clientId }).catch(() => {});
+      });
+    }
+    if (msg?.type === GET_TAB_ZOOM) {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) {
+        sendResponse(1);
+        return;
+      }
+      void chrome.tabs.getZoom(tabId).then(sendResponse, () => sendResponse(1));
+      return true;
+    }
+  });
+
   // Side panel mode: the panel is enabled and the toolbar icon opens it. Floating mode: the panel is disabled and we
   // handle the click ourselves, so the floating window and the side panel are never available at the same time.
   const applyMode = async () => {
