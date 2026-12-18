@@ -43,9 +43,39 @@
     for (const m of turn.items) if ('text' in m) void m.text;
     follow = !!viewport && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 8;
   });
+
+  // A partial closing fence (one or two backticks) is parsed as a code line for one frame, so the
+  // answer briefly grows and then shrinks. At the bottom that clamp yanks the whole viewport, which
+  // reads as flicker. Fill the shrink with a tail reserve, and release it as the content grows back.
+  let tail = $state<HTMLElement | null>(null);
+  let stableHeight = 0;
+  let reserve = 0;
+  let width = 0;
   $effect(() => {
-    if (!turn.live) return;
+    if (!turn.live) {
+      if (reserve > 0) {
+        reserve = 0;
+        if (tail) tail.style.height = '0px';
+      }
+      return;
+    }
     for (const m of turn.items) if ('text' in m) void m.text;
+    if (viewport && tail) {
+      // A width change reflows the answer, so the old baseline no longer applies.
+      if (viewport.clientWidth !== width) {
+        width = viewport.clientWidth;
+        stableHeight = 0;
+        reserve = 0;
+        tail.style.height = '0px';
+      }
+      const natural = viewport.scrollHeight - reserve;
+      if (natural > stableHeight) stableHeight = natural;
+      const next = Math.max(0, stableHeight - natural);
+      if (next !== reserve) {
+        reserve = next;
+        tail.style.height = `${next}px`;
+      }
+    }
     if (follow && viewport) scroller.scrollToEnd();
   });
   // The final reply is the answer; everything else sits in the process timeline above it.
@@ -97,4 +127,5 @@
 {/each}
 <MessageScroller.Item style={itemStyle}>
   <TurnStatus user={turn.user} items={turn.items} live={turn.live} {waiting} {onretry} />
+  <div bind:this={tail} class="shrink-0" aria-hidden="true"></div>
 </MessageScroller.Item>
