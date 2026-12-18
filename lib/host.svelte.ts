@@ -25,6 +25,7 @@ export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 const ALWAYS_ASK = 'mcp__browser__evaluate';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 const PROJECT_KEY = 'pangolin.project';
+const USAGE_KEY = 'pangolin.contextUsage';
 const MAX_RECENT_PROJECTS = 8;
 
 export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean; error?: boolean };
@@ -236,7 +237,11 @@ export class HostConnection {
           break;
         case 'done':
           this.#lastUuid = msg.lastUuid ?? this.#lastUuid;
-          if (msg.contextUsage) this.contextUsage = msg.contextUsage;
+          if (msg.contextUsage) {
+            this.contextUsage = msg.contextUsage;
+            // Other tabs' windows restoring this chat read it back instead of waiting for a slow re-measure.
+            if (this.#sessionId) void chrome.storage.local.set({ [USAGE_KEY]: { sessionId: this.#sessionId, usage: $state.snapshot(msg.contextUsage) } });
+          }
           this.#finish(this.#cancelled ? 'interrupted' : 'done');
           this.#sendNext();
           break;
@@ -778,6 +783,10 @@ export class HostConnection {
     if (sessionId !== this.#sessionId || !this.loadingSession) return; // switched away meanwhile
     this.loadingSession = false;
     this.#lastUuid = lastUuid;
+    void chrome.storage.local.get(USAGE_KEY).then((r) => {
+      const saved = r[USAGE_KEY] as { sessionId: string; usage: ContextUsage } | undefined;
+      if (saved?.sessionId === sessionId && sessionId === this.#sessionId && !this.contextUsage) this.contextUsage = saved.usage;
+    });
     if (error) {
       this.error = t('Could not load the chat: {error}', { error });
       return;
