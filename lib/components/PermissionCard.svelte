@@ -24,43 +24,53 @@
   const askEveryTime = $derived((source.server === 'browser' && source.tool === 'evaluate') || Boolean(prompt.askRule));
 </script>
 
-<Item.Root variant="outline" class="message-in border-warning/50 bg-card text-xs" role="alertdialog" aria-label={t('Permission request')}>
-  <Item.Media variant="icon" class="rounded-full bg-warning/15 text-warning">
-    {#if askEveryTime}<WarningIcon class="size-4" />{:else}<ShieldAlert />{/if}
-  </Item.Media>
-  <Item.Content class="min-w-0">
-    <Item.Title class="block w-full line-clamp-none break-words">
-      {t('Allow')} <code class="font-code break-all">{source.tool}</code>{#if source.server}{' ' + t('from') + ' '}<code class="font-code break-all">{source.server}</code>{/if}{t('?')}
-    </Item.Title>
-    <Item.Description class="line-clamp-none break-words">
-      {t('Web page content can steer the agent. Allow this only if it matches what you asked for.')}
-    </Item.Description>
-  </Item.Content>
-  {#if prompt.target !== undefined}
-    <p class="w-full">
-      {#if prompt.target}
-        {t('Target:')} <code class="font-code">&lt;{prompt.target.tag}&gt;</code>
-        {#if prompt.target.text}“{prompt.target.text}”{/if}
-      {:else}
-        {t('No element on the page matches this selector.')}
-      {/if}
-    </p>
-  {/if}
-  {#if source.server === 'browser' && source.tool === 'navigate' && typeof prompt.input.url === 'string'}
-    <p class="w-full break-all">{t('Open:')} <code class="font-code">{prompt.input.url}</code></p>
-  {/if}
-  {#if hasInput}
-    <CodeBlock.Root size="sm" class="w-full">
-      <CodeBlock.Content wrap class="max-h-32" code={preview} />
-    </CodeBlock.Root>
-  {/if}
-  <Item.Actions class="w-full flex-wrap justify-end">
+<Item.Root
+  variant="outline"
+  class="message-in overflow-hidden border-warning/50 bg-card p-0 text-xs"
+  role="alertdialog"
+  aria-label={t('Permission request')}
+>
+  <div class="flex w-full items-start gap-2.5 border-b border-warning/20 bg-warning/5 px-3 py-2.5">
+    <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
+      {#if askEveryTime}<WarningIcon class="size-4" />{:else}<ShieldAlert class="size-4" />{/if}
+    </span>
+    <div class="min-w-0 flex-1">
+      <Item.Title class="block w-full text-sm line-clamp-none break-words">
+        {t('Allow')}
+        <code class="font-code break-all">{source.tool}</code>{#if source.server}{' ' + t('from') + ' '}<code class="font-code break-all">{source.server}</code>{/if}{t('?')}
+      </Item.Title>
+      <Item.Description class="mt-0.5 text-xs line-clamp-none break-words">
+        {t('Web page content can steer the agent. Allow this only if it matches what you asked for.')}
+      </Item.Description>
+    </div>
+  </div>
+  <div class="flex w-full flex-col gap-2 px-3 py-2.5">
+    {#if prompt.target !== undefined}
+      <p>
+        {#if prompt.target}
+          {t('Target:')} <code class="font-code">&lt;{prompt.target.tag}&gt;</code>
+          {#if prompt.target.text}“{prompt.target.text}”{/if}
+        {:else}
+          {t('No element on the page matches this selector.')}
+        {/if}
+      </p>
+    {/if}
+    {#if source.server === 'browser' && source.tool === 'navigate' && typeof prompt.input.url === 'string'}
+      <p class="break-all">{t('Open:')} <code class="font-code">{prompt.input.url}</code></p>
+    {/if}
+    {#if hasInput}
+      <CodeBlock.Root size="sm" class="w-full border-border/70 bg-background/70 shadow-none">
+        <CodeBlock.Content wrap class="max-h-32" code={preview} />
+      </CodeBlock.Root>
+    {/if}
+  </div>
+  <Item.Actions class="w-full flex-wrap justify-end border-t border-border/70 px-3 py-2">
     <Button variant="outline" onclick={() => onanswer(false)}>{t('Deny')}</Button>
     {#if !askEveryTime}
       <Button variant="secondary" title={t('Skip this confirmation for {tool} until you start a new chat', { tool: source.tool })} onclick={() => onanswer(true, true)}>
         {t('Allow for this chat')}
       </Button>
     {/if}
-    <Button onclick={() => onanswer(true)}>{t('Allow once')}</Button>
+    <Button class="min-w-20" onclick={() => onanswer(true)}>{t('Allow once')}</Button>
   </Item.Actions>
 </Item.Root>

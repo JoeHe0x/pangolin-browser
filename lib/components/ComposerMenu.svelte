@@ -6,6 +6,7 @@
   import Globe from '@lucide/svelte/icons/globe';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import SquarePen from '@lucide/svelte/icons/square-pen';
+  import { t } from '../i18n.svelte';
 
   let {
     items,
@@ -40,49 +41,66 @@
   });
 </script>
 
-<ul
-  bind:this={list}
-  role="listbox"
-  class="popover-in absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 origin-bottom overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+<div
+  class="popover-in absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-80 origin-bottom flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
 >
-  {#each items as item, i (item.key)}
-    <!-- mousedown, not click: the textarea must keep focus -->
-    <li
-      role="option"
-      aria-selected={i === active}
-      class="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"
-      onmousedown={(e) => {
-        e.preventDefault();
-        onselect(i);
-      }}
-      onmouseenter={() => onhover(i)}
-    >
-      {#if item.iconUrl && !broken.includes(item.iconUrl)}
-        <img
-          class="size-4 shrink-0 rounded-sm"
-          src={item.iconUrl}
-          alt=""
-          onerror={() => (broken = [...broken, item.iconUrl!])}
-        />
-      {:else if item.icon}
-        <span class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          {#if item.icon === 'new'}
-            <SquarePen class="size-3.5" strokeWidth={1.8} />
-          {:else}
-            <Sparkles class="size-3.5" strokeWidth={1.8} />
-          {/if}
-        </span>
-      {:else}
-        <Globe class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-      {/if}
-      <span class="min-w-0 flex-1 truncate font-medium"
-        >{#each highlight(item.label, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+  <ul bind:this={list} role="listbox" class="min-h-0 flex-1 overflow-y-auto p-1.5">
+    {#each items as item, i (item.key)}
+      <!-- mousedown, not click: the textarea must keep focus -->
+      <li
+        role="option"
+        aria-selected={i === active}
+        class="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"
+        onmousedown={(e) => {
+          e.preventDefault();
+          onselect(i);
+        }}
+        onmouseenter={() => onhover(i)}
       >
-      {#if item.hint}
-        <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground"
-          >{#each highlight(item.hint, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+        {#if item.iconUrl && !broken.includes(item.iconUrl)}
+          <img
+            class="size-4 shrink-0 rounded-sm"
+            src={item.iconUrl}
+            alt=""
+            onerror={() => (broken = [...broken, item.iconUrl!])}
+          />
+        {:else if item.icon}
+          <span class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            {#if item.icon === 'new'}
+              <SquarePen class="size-3.5" strokeWidth={1.8} />
+            {:else}
+              <Sparkles class="size-3.5" strokeWidth={1.8} />
+            {/if}
+          </span>
+        {:else}
+          <Globe class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+        {/if}
+        <span class="min-w-0 flex-1 truncate font-medium"
+          >{#each highlight(item.label, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
         >
-      {/if}
-    </li>
-  {/each}
-</ul>
+        {#if item.hint}
+          <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground"
+            >{#each highlight(item.hint, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+          >
+        {/if}
+      </li>
+    {/each}
+  </ul>
+  <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground/75" aria-hidden="true">
+    <span class="inline-flex items-center gap-1">
+      <kbd class="rounded border border-border/70 bg-muted/50 px-1 leading-4">↑</kbd>
+      <kbd class="rounded border border-border/70 bg-muted/50 px-1 leading-4">↓</kbd>
+      {t('Select')}
+    </span>
+    <span>·</span>
+    <span class="inline-flex items-center gap-1">
+      <kbd class="rounded border border-border/70 bg-muted/50 px-1 leading-4">Enter</kbd>
+      {t('Run')}
+    </span>
+    <span>·</span>
+    <span class="inline-flex items-center gap-1">
+      <kbd class="rounded border border-border/70 bg-muted/50 px-1 leading-4">Esc</kbd>
+      {t('Close')}
+    </span>
+  </div>
+</div>

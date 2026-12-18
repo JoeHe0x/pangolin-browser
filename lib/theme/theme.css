@@ -114,6 +114,12 @@
 @utility step-row {
   @apply -mx-2 rounded-lg px-2 transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
 }
+/* Find maps every match, including rows that content-visibility would otherwise leave unmeasured. */
+@utility find-visible {
+  & [data-slot='message-scroller-item'] {
+    content-visibility: visible;
+  }
+}
 /* The one opening move: the wordmark is drawn in column by column, in pixel steps. */
 @utility pixel-in {
   animation: pixel-in 900ms steps(24, end) both;

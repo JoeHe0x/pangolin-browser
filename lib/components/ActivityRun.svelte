@@ -21,6 +21,22 @@
   const Icon = $derived(activityIcon(items));
   const failed = $derived(failedCount(items));
   const current = $derived(live ? currentCall(items) : undefined);
+  const stats = $derived.by(() => {
+    let done = 0;
+    let running = 0;
+    for (const item of items) {
+      if (item.role === 'thinking') {
+        if (item.endedAt === undefined) running += 1;
+        else done += 1;
+      } else if (item.role === 'tool' || item.role === 'mcp') {
+        if (item.status === 'running') running += 1;
+        else if (item.status === 'done') done += 1;
+      } else if (item.role === 'decision') {
+        done += 1;
+      }
+    }
+    return { done, running };
+  });
 </script>
 
 {#snippet row(m: ChatMessage)}
@@ -45,8 +61,29 @@
         {summary || t('Working…')}
       </span>
       {#if live}<TypingDots />{/if}
-      {#if failed > 0}<span class="shrink-0 rounded-full bg-destructive/10 px-1.5 tabular-nums text-destructive">{t('{n} failed', { n: failed })}</span>{/if}
     </button>
+    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-5 text-xs tabular-nums text-muted-foreground/75">
+      {#if stats.done > 0}
+        <span class="inline-flex items-center gap-1">
+          <span class="size-1.5 rounded-full bg-success" aria-hidden="true"></span>
+          {t('{n} done', { n: stats.done })}
+        </span>
+      {/if}
+      {#if stats.running > 0}
+        <span aria-hidden="true">·</span>
+        <span class="inline-flex items-center gap-1 text-warning">
+          <span class="size-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+          {t('{n} running', { n: stats.running })}
+        </span>
+      {/if}
+      {#if failed > 0}
+        <span aria-hidden="true">·</span>
+        <span class="inline-flex items-center gap-1 text-destructive">
+          <span class="size-1.5 rounded-full bg-destructive" aria-hidden="true"></span>
+          {t('{n} failed', { n: failed })}
+        </span>
+      {/if}
+    </div>
     {#if current}<p class="truncate pl-10 font-code text-meta text-muted-foreground/60">{current}</p>{/if}
     <!-- Kept mounted so opening and closing both spring; inert while closed keeps it out of the tab order. -->
     <div class="step-body" data-open={open || undefined}>

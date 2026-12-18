@@ -8,13 +8,19 @@
 
   const MAX_MATCHES = 500;
 
-  /** `root` is the transcript; `version` changes while it streams so the matches follow. */
-  let { root, version, onclose }: { root: HTMLElement | null; version: string; onclose: () => void } = $props();
+  /** `root` is the transcript; `viewport` is the scroll box; `version` changes while it streams so the matches follow. */
+  let {
+    root,
+    viewport,
+    version,
+    onclose,
+  }: { root: HTMLElement | null; viewport: HTMLElement | null; version: string; onclose: () => void } = $props();
 
   let query = $state('');
   let input = $state<HTMLInputElement | null>(null);
   let ranges = $state.raw<Range[]>([]);
   let index = $state(0);
+  let markers = $state.raw<{ index: number; percent: number }[]>([]);
 
   $effect(() => input?.focus());
 
@@ -42,6 +48,43 @@
     index = Math.min(index, Math.max(0, ranges.length - 1));
   });
 
+  function measure() {
+    if (!viewport || ranges.length === 0) {
+      markers = [];
+      return;
+    }
+    const box = viewport.getBoundingClientRect();
+    const height = Math.max(viewport.scrollHeight, box.height, 1);
+    markers = ranges.map((range, i) => {
+      const rect = range.getBoundingClientRect();
+      const y = rect.top - box.top + viewport.scrollTop + Math.min(rect.height, 24) / 2;
+      return { index: i, percent: Math.max(0, Math.min(100, (y / height) * 100)) };
+    });
+  }
+
+  $effect(() => {
+    void ranges;
+    void viewport;
+    const frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  });
+
+  $effect(() => {
+    if (!viewport) return;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    update();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
+
   // Paint with the CSS Custom Highlight API, so the transcript's DOM is left alone.
   $effect(() => {
     CSS.highlights.set('find', new Highlight(...ranges));
@@ -61,6 +104,18 @@
   function step(delta: number) {
     if (ranges.length === 0) return;
     index = (index + delta + ranges.length) % ranges.length;
+    reveal();
+  }
+
+  function jumpAt(event: MouseEvent) {
+    if (markers.length === 0) return;
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const at = ((event.clientY - box.top) / Math.max(box.height, 1)) * 100;
+    let best = markers[0]!;
+    for (const marker of markers) {
+      if (Math.abs(marker.percent - at) < Math.abs(best.percent - at)) best = marker;
+    }
+    index = best.index;
     reveal();
   }
 
@@ -96,3 +151,21 @@
   <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label={t('Next match')} onclick={() => step(1)}><ChevronDown /></Button>
   <Button variant="ghost" size="icon-xs" class="rounded-full" aria-label={t('Close find')} onclick={onclose}><X /></Button>
 </div>
+
+{#if query && markers.length > 0}
+  <button
+    type="button"
+    class="absolute top-12 right-1.5 bottom-4 z-10 w-3 cursor-pointer border-0 bg-transparent p-0"
+    aria-label={t('Find matches')}
+    title={t('Jump to a match')}
+    onclick={jumpAt}
+  >
+    <span class="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 rounded-full bg-border/35"></span>
+    {#each markers as marker (marker.index)}
+      <span
+        class="absolute left-1/2 -translate-x-1/2 rounded-full {marker.index === index ? 'h-1 w-3 bg-ai' : 'h-0.5 w-2 bg-muted-foreground/55'}"
+        style="top: {marker.percent}%"
+      ></span>
+    {/each}
+  </button>
+{/if}

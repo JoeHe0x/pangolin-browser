@@ -161,7 +161,7 @@
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
       <MessageScroller.Viewport bind:ref={viewport}>
-        <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4">
+        <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4 {finding ? 'find-visible' : ''}">
           {#if host.loadingSession}
             <div class="flex flex-col gap-4 py-2" role="status">
               <span class="sr-only">{t('Loading chat…')}</span>
@@ -205,9 +205,9 @@
         </MessageScroller.Content>
       </MessageScroller.Viewport>
       {#if finding}
-        <FindBar root={transcript} version={contentVersion} onclose={() => (finding = false)} />
+        <FindBar root={transcript} {viewport} version={contentVersion} onclose={() => (finding = false)} />
       {/if}
-      <NewMessagesPill version={contentVersion} />
+      <NewMessagesPill version={contentVersion} count={turns.length} session={host.currentSessionId} />
       <BackToTop hidden={finding} />
       <MessageScroller.Button />
     </MessageScroller.Root>

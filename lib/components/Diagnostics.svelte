@@ -46,11 +46,13 @@
 </script>
 
 <DropdownMenu.Root>
-  <DropdownMenu.Trigger class="relative flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-label={t('Host status and settings')} title={t('Host status and settings')}>
+  <DropdownMenu.Trigger
+    class="relative flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+    aria-label={`${t('Host status and settings')}: ${hint[host.status]}`}
+    title={`${t('Host status and settings')}: ${hint[host.status]}`}
+  >
     <Settings class="size-4.5" strokeWidth={1.8} />
-    {#if host.status !== 'ready'}
-      <span class="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}"></span>
-    {/if}
+    <span class="absolute right-1.5 bottom-1.5 size-2 rounded-full ring-2 ring-background {statusDot[host.status]}" aria-hidden="true"></span>
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="w-72 text-xs">
     <div class="flex items-start gap-2 px-2 py-1.5">
