@@ -37,10 +37,15 @@
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
-    class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-sm', fullAccess ? 'text-warning' : 'text-muted-foreground')}
+    class={cn(
+      buttonVariants({ variant: 'ghost', size: 'sm' }),
+      'shrink min-w-0 rounded-full px-2 text-sm aria-disabled:pointer-events-none aria-disabled:opacity-50',
+      fullAccess ? 'text-warning' : 'text-muted-foreground',
+    )}
     aria-label={t('Permission mode')}
     title={t('Permission mode')}
-    {disabled}
+    aria-disabled={disabled || undefined}
+    tabindex={disabled ? -1 : undefined}
   >
     <ModeIcon class="size-3.5" />
     <span class="truncate">{t(LABELS[mode])}</span>
