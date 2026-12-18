@@ -14,10 +14,12 @@
   import * as InputGroup from '@/lib/components/ui/input-group';
   import { Skeleton } from '@/lib/components/ui/skeleton';
   import { Spinner } from '@/lib/components/ui/spinner';
+  import * as Tabs from '@/lib/components/ui/tabs';
   import type { HostConnection } from '../host.svelte';
   import { folderName } from '../project';
   import type { ConfigChange, ConfigPreview, ConfigScope, ConfigSnapshot, McpServerEntry, McpStatus, SkillDetail as SkillDetailData } from '../protocol';
   import ConfigRow, { type RowState } from './ConfigRow.svelte';
+  import Hint from './Hint.svelte';
   import McpServerForm from './McpServerForm.svelte';
   import McpToolList from './McpToolList.svelte';
   import SkillAddForm from './SkillAddForm.svelte';
@@ -283,48 +285,52 @@
 
 <div class="app-surface flex h-screen flex-col font-ui">
   <header class="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2.5">
-    <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Back')} title={t('Back')} onclick={onclose}>
-      <ArrowLeft />
-    </Button>
+    <Hint content={t('Back')}>
+      <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Back')} onclick={onclose}>
+        <ArrowLeft />
+      </Button>
+    </Hint>
     <div class="min-w-0 flex-1">
       <h1 class="truncate text-base leading-tight font-medium">{t('Extensions')}</h1>
-      <p class="truncate text-xs text-muted-foreground" title={host.project ?? undefined}>
-        {t('Project: {name}', { name: host.project ? folderName(host.project) : t('Home') })}
-      </p>
+      <Hint content={host.project} class="w-full">
+        <p class="truncate text-xs text-muted-foreground">
+          {t('Project: {name}', { name: host.project ? folderName(host.project) : t('Home') })}
+        </p>
+      </Hint>
     </div>
     {#if justSaved}
       <span class="flex shrink-0 items-center gap-1 text-xs text-success" role="status">
         <CheckpointFlag state="saved" class="size-4" />{t('Saved')}
       </span>
     {/if}
-    <Button
-      variant="ghost"
-      size="icon"
-      class="text-muted-foreground"
-      aria-label={t('Refresh')}
-      title={t('Refresh')}
-      disabled={loading || probing || host.status !== 'ready'}
-      onclick={load}
-    >
-      <RatchetGear spinning={loading || probing} class="size-4" />
-    </Button>
+    <Hint content={t('Refresh')}>
+      <Button
+        variant="ghost"
+        size="icon"
+        class="text-muted-foreground"
+        aria-label={t('Refresh')}
+        disabled={loading || probing || host.status !== 'ready'}
+        onclick={load}
+      >
+        <RatchetGear spinning={loading || probing} class="size-4" />
+      </Button>
+    </Hint>
   </header>
 
+  <Tabs.Root
+    value={tab}
+    onValueChange={(value) => (tab = value as typeof tab)}
+    class="min-h-0 flex-1 gap-0"
+  >
   <div class="flex shrink-0 flex-col gap-2 px-4 pb-2">
-    <div class="flex gap-1 rounded-xl bg-muted p-1" role="tablist">
+    <Tabs.List class="w-full">
       {#each [{ id: 'mcp', label: t('MCP servers'), count: snapshot?.mcp.length }, { id: 'skills', label: t('Skills'), count: snapshot?.skills.length }] as item (item.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === item.id}
-          class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-all {tab === item.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => (tab = item.id as typeof tab)}
-        >
+        <Tabs.Trigger value={item.id} class="px-3">
           {item.label}
           {#if item.count !== undefined}<span class="text-xs text-muted-foreground tabular-nums">{item.count}</span>{/if}
-        </button>
+        </Tabs.Trigger>
       {/each}
-    </div>
+    </Tabs.List>
     <div class="flex items-center gap-2">
       <InputGroup.Root class="h-8 min-w-0 flex-1">
         <InputGroup.Addon><Search /></InputGroup.Addon>
@@ -375,7 +381,7 @@
         </p>
       {/if}
 
-      {#if tab === 'mcp'}
+      <Tabs.Content value="mcp" class="outline-none">
         {#if snapshot.mcp.length === 0}
           <Empty.Root class="border border-dashed border-border bg-card">
             <Empty.Header>
@@ -432,7 +438,9 @@
             {/each}
           </div>
         {/if}
-      {:else if snapshot.skills.length === 0}
+      </Tabs.Content>
+      <Tabs.Content value="skills" class="outline-none">
+      {#if snapshot.skills.length === 0}
         <Empty.Root class="border border-dashed border-border bg-card">
           <Empty.Header>
             <Empty.Title>{t('No skills found yet.')}</Empty.Title>
@@ -468,8 +476,10 @@
           {/each}
         </div>
       {/if}
+      </Tabs.Content>
     {/if}
   </main>
+  </Tabs.Root>
 
   <Dialog.Root bind:open={serverFormOpen}>
     <Dialog.Content class="max-h-dvh overflow-y-auto">
@@ -546,7 +556,9 @@
             <Collapsible.Root open={diffOpenByDefault(pending.change)} class="group/diff min-w-0">
               <Collapsible.Trigger class="flex w-full items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                 <ChevronRight class="size-3 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/diff:rotate-90" />
-                <span class="min-w-0 flex-1 truncate font-code text-xs text-foreground" title={file.path}>{file.path}</span>
+                <Hint content={file.path} class="min-w-0 flex-1">
+                  <span class="min-w-0 flex-1 truncate font-code text-xs text-foreground">{file.path}</span>
+                </Hint>
                 {#if counts.add}<span class="shrink-0 font-code text-xs text-success">+{counts.add}</span>{/if}
                 {#if counts.del}<span class="shrink-0 font-code text-xs text-destructive">-{counts.del}</span>{/if}
                 <Badge variant="outline" class="shrink-0">{kindLabel(file.kind)}</Badge>

@@ -29,10 +29,37 @@
 @custom-variant data-closed (&[data-state="closed"]);
 @custom-variant data-checked (&[data-state="checked"]);
 @custom-variant data-unchecked (&[data-state="unchecked"]);
+@custom-variant data-active (&[data-state="active"]);
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
 @source "../../entrypoints";
 @source "../components";
 @source "../markdown-theme.ts";
 @source "../../node_modules/svelte-streamdown/**/*";
+
+/* The transcript keeps its own measurement logic; do not reserve a native scrollbar gutter. */
+[data-slot='message-scroller-viewport'] {
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+}
+
+[data-slot='message-scroller-viewport']::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Generated scroll surfaces request a native thin bar; the overlay replaces it. */
+.scrollbar-thin {
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
 
 /* Inline aliases keep the token variables authoritative at the element.
    Names follow the shadcn semantic scheme so shadcn-svelte and svelte-streamdown work unchanged. */
@@ -113,6 +140,12 @@
 /* One look for the transcript's step rows (tool calls, thinking, run headers): faint until hovered, inset focus ring. */
 @utility step-row {
   @apply -mx-2 rounded-lg px-2 transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
+}
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 /* Find maps every match, including rows that content-visibility would otherwise leave unmeasured. */
 @utility find-visible {

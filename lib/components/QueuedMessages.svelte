@@ -6,6 +6,7 @@
   import { Button } from '@/lib/components/ui/button';
   import type { QueuedMessage } from '../host.svelte';
   import { chipOut } from '../motion';
+  import Hint from './Hint.svelte';
 
   let {
     queue,
@@ -72,7 +73,9 @@
       {/each}
       <li class="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-sm text-muted-foreground" out:chipOut>
         <Clock class="size-3.5 shrink-0" />
-        <span class="min-w-0 flex-1 truncate" title={q.text}>{q.text}</span>
+        <Hint content={q.text} class="min-w-0 flex-1">
+          <span class="min-w-0 flex-1 truncate">{q.text}</span>
+        </Hint>
         <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full" aria-label={t('Remove queued message')} onclick={() => remove(i)}>
           <X />
         </Button>

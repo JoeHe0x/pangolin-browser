@@ -11,6 +11,7 @@
   import { cn } from '@/lib/utils.js';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import type { PermissionMode } from '../protocol';
+  import Hint from './Hint.svelte';
 
   let { mode, disabled = false, onchange }: { mode: PermissionMode; disabled?: boolean; onchange: (mode: PermissionMode) => void } = $props();
 
@@ -36,20 +37,21 @@
 </script>
 
 <DropdownMenu.Root>
-  <DropdownMenu.Trigger
-    class={cn(
-      buttonVariants({ variant: 'ghost', size: 'sm' }),
-      'shrink min-w-0 rounded-full px-2 text-sm aria-disabled:pointer-events-none aria-disabled:opacity-50',
-      fullAccess ? 'text-warning' : 'text-muted-foreground',
-    )}
-    aria-label={t('Permission mode')}
-    title={t('Permission mode')}
-    aria-disabled={disabled || undefined}
-    tabindex={disabled ? -1 : undefined}
-  >
-    <ModeIcon class="size-3.5" />
-    <span class="truncate">{t(LABELS[mode])}</span>
-  </DropdownMenu.Trigger>
+  <Hint content={t('Permission mode')} class="shrink">
+    <DropdownMenu.Trigger
+      class={cn(
+        buttonVariants({ variant: 'ghost', size: 'sm' }),
+        'shrink min-w-0 rounded-full px-2 text-sm aria-disabled:pointer-events-none aria-disabled:opacity-50',
+        fullAccess ? 'text-warning' : 'text-muted-foreground',
+      )}
+      aria-label={t('Permission mode')}
+      aria-disabled={disabled || undefined}
+      tabindex={disabled ? -1 : undefined}
+    >
+      <ModeIcon class="size-3.5" />
+      <span class="truncate">{t(LABELS[mode])}</span>
+    </DropdownMenu.Trigger>
+  </Hint>
   <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="w-44 text-xs">
     <DropdownMenu.RadioGroup class="concertina" value={mode} onValueChange={(value) => onchange(value as PermissionMode)}>
       {#each MODES as item (item)}

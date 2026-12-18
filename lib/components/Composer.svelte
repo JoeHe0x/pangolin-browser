@@ -24,6 +24,7 @@
   import ComposerMenu, { type MenuItem } from './ComposerMenu.svelte';
   import ComposerPlus from './ComposerPlus.svelte';
   import ContextRing from './ContextRing.svelte';
+  import Hint from './Hint.svelte';
   import SharedTabs, { type SharedTab } from './SharedTabs.svelte';
 
   let {
@@ -447,57 +448,58 @@
         {#each picked as el, i (el)}
           <span class="inline-flex min-w-0 max-w-full" out:chipOut>
             {#if el.visual && el.preview}
-              <AttachmentUI.Root size="xs" class="max-w-32 min-w-0 border-border" title={el.text}>
-                <AttachmentUI.Media variant="image" class="size-10">
-                  <img src={el.preview} alt="" />
-                </AttachmentUI.Media>
-                <AttachmentUI.Content>
-                  <AttachmentUI.Title>{el.text || t('Selected element')}</AttachmentUI.Title>
-                </AttachmentUI.Content>
-                <AttachmentUI.Actions>
-                  <AttachmentUI.Action aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
-                    <X />
-                  </AttachmentUI.Action>
-                </AttachmentUI.Actions>
-              </AttachmentUI.Root>
+              <Hint content={el.text}>
+                <AttachmentUI.Root size="xs" class="max-w-32 min-w-0 border-border">
+                  <AttachmentUI.Media variant="image" class="size-10">
+                    <img src={el.preview} alt="" />
+                  </AttachmentUI.Media>
+                  <AttachmentUI.Content>
+                    <AttachmentUI.Title>{el.text || t('Selected element')}</AttachmentUI.Title>
+                  </AttachmentUI.Content>
+                  <AttachmentUI.Actions>
+                    <AttachmentUI.Action aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
+                      <X />
+                    </AttachmentUI.Action>
+                  </AttachmentUI.Actions>
+                </AttachmentUI.Root>
+              </Hint>
             {:else}
-              <Badge
-                variant="outline"
-                class="h-8 max-w-32 justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal"
-                title={el.text}
-              >
-                <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
-                <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
-                <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
-                  <X />
-                </Button>
-              </Badge>
+              <Hint content={el.text}>
+                <Badge
+                  variant="outline"
+                  class="h-8 max-w-32 justify-start gap-2 rounded-full bg-background pr-1.5 pl-3 text-sm font-normal"
+                >
+                  <SquareDashedMousePointer class="size-4 shrink-0 text-muted-foreground" />
+                  <span class="min-w-0 flex-1 truncate">{el.text || t('Selected element')}</span>
+                  <Button variant="ghost" size="icon-xs" class="shrink-0 rounded-full text-muted-foreground" aria-label={t('Remove the selected element')} onclick={() => onclearpicked(i)}>
+                    <X />
+                  </Button>
+                </Badge>
+              </Hint>
             {/if}
           </span>
         {/each}
         {#each otherAttachments as a (a.id)}
           <span class="inline-flex min-w-0 max-w-full" out:chipOut>
-            <AttachmentUI.Root
-              size="xs"
-              class="max-w-32 min-w-0 border-border"
-              title={a.kind === 'file' ? `${a.name} · ${formatSize(a.size)}` : a.name}
-            >
-              {#if a.kind === 'image'}
-                <AttachmentUI.Media variant="image" class="size-10">
-                  <img src={a.preview} alt={a.name} />
-                </AttachmentUI.Media>
-              {:else}
-                <AttachmentUI.Media class="size-10"><FileText /></AttachmentUI.Media>
-              {/if}
-              <AttachmentUI.Content>
-                <AttachmentUI.Title>{a.name}</AttachmentUI.Title>
-              </AttachmentUI.Content>
-              <AttachmentUI.Actions>
-                <AttachmentUI.Action aria-label={t('Remove {name}', { name: a.name })} onclick={() => removeAttachment(a.id)}>
-                  <X />
-                </AttachmentUI.Action>
-              </AttachmentUI.Actions>
-            </AttachmentUI.Root>
+            <Hint content={a.kind === 'file' ? `${a.name} · ${formatSize(a.size)}` : a.name}>
+              <AttachmentUI.Root size="xs" class="max-w-32 min-w-0 border-border">
+                {#if a.kind === 'image'}
+                  <AttachmentUI.Media variant="image" class="size-10">
+                    <img src={a.preview} alt={a.name} />
+                  </AttachmentUI.Media>
+                {:else}
+                  <AttachmentUI.Media class="size-10"><FileText /></AttachmentUI.Media>
+                {/if}
+                <AttachmentUI.Content>
+                  <AttachmentUI.Title>{a.name}</AttachmentUI.Title>
+                </AttachmentUI.Content>
+                <AttachmentUI.Actions>
+                  <AttachmentUI.Action aria-label={t('Remove {name}', { name: a.name })} onclick={() => removeAttachment(a.id)}>
+                    <X />
+                  </AttachmentUI.Action>
+                </AttachmentUI.Actions>
+              </AttachmentUI.Root>
+            </Hint>
           </span>
         {/each}
       </div>
@@ -535,9 +537,11 @@
           onnew();
         }}
       />
-      <InputGroup.Button size="icon-sm" variant="ghost" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} title={t('Attach images or text files')} onclick={() => fileInput?.click()}>
-        <Paperclip class="size-4.5" strokeWidth={1.8} />
-      </InputGroup.Button>
+      <Hint content={t('Attach images or text files')}>
+        <InputGroup.Button size="icon-sm" variant="ghost" class="rounded-full text-muted-foreground" aria-label={t('Attach files')} onclick={() => fileInput?.click()}>
+          <Paperclip class="size-4.5" strokeWidth={1.8} />
+        </InputGroup.Button>
+      </Hint>
       <input
         bind:this={fileInput}
         type="file"
@@ -549,17 +553,18 @@
         }}
       />
       {#if tab && isReadableUrl(tab.url) && !tab.error}
-        <InputGroup.Button
-          size="icon-sm"
-          variant="ghost"
-          class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
-          aria-pressed={picking}
-          aria-label={picking ? t('Cancel selection') : t('Select an element on the page')}
-          title={picking ? t('Click one or more elements, adjust with the toolbar, confirm to add, or Esc to cancel') : t('Select an element on the page')}
-          onclick={picking ? oncancelpick : onpick}
-        >
-          <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
-        </InputGroup.Button>
+        <Hint content={picking ? t('Click one or more elements, adjust with the toolbar, confirm to add, or Esc to cancel') : t('Select an element on the page')}>
+          <InputGroup.Button
+            size="icon-sm"
+            variant="ghost"
+            class="rounded-full text-muted-foreground {picking ? 'bg-accent text-foreground' : ''}"
+            aria-pressed={picking}
+            aria-label={picking ? t('Cancel selection') : t('Select an element on the page')}
+            onclick={picking ? oncancelpick : onpick}
+          >
+            <SquareDashedMousePointer class="size-4.5" strokeWidth={1.8} />
+          </InputGroup.Button>
+        </Hint>
       {/if}
       {@render leftTools?.()}
     </div>
@@ -568,22 +573,25 @@
       <ContextRing usage={contextUsage} />
     <span class="relative inline-flex">
     {#if busy && !canSend}
-      <InputGroup.Button size="icon-sm" variant="default" class="size-7.5 rounded-full p-0" aria-label={t('Stop')} title={t('Stop')} onclick={oncancel}>
-        <Square class="size-4 fill-current" />
-      </InputGroup.Button>
+      <Hint content={t('Stop')}>
+        <InputGroup.Button size="icon-sm" variant="default" class="size-7.5 rounded-full p-0" aria-label={t('Stop')} onclick={oncancel}>
+          <Square class="size-4 fill-current" />
+        </InputGroup.Button>
+      </Hint>
     {:else}
       <!-- aria-disabled, not disabled: a disabled control inside the group would grey the whole composer. -->
-      <InputGroup.Button
-        size="icon-sm"
-        variant="default"
-        class="group/send size-7.5 rounded-full p-0 duration-300 ease-spring hover:-translate-y-px active:translate-y-0 active:scale-90 active:duration-75 aria-disabled:pointer-events-none aria-disabled:bg-send-standby aria-disabled:text-send-standby-mark"
-        aria-label={busy ? t('Queue') : t('Send')}
-        title={busy ? t('Queue for after this run') : t('Send')}
-        aria-disabled={!canSend}
-        onclick={submit}
-      >
-        <ArrowUp class="size-4.5 transition-transform duration-300 ease-spring group-active/send:-translate-y-1 group-active/send:scale-110" strokeWidth={1.8} />
-      </InputGroup.Button>
+      <Hint content={busy ? t('Queue for after this run') : t('Send')}>
+        <InputGroup.Button
+          size="icon-sm"
+          variant="default"
+          class="group/send size-7.5 rounded-full p-0 duration-300 ease-spring hover:-translate-y-px active:translate-y-0 active:scale-90 active:duration-75 aria-disabled:pointer-events-none aria-disabled:bg-send-standby aria-disabled:text-send-standby-mark"
+          aria-label={busy ? t('Queue') : t('Send')}
+          aria-disabled={!canSend}
+          onclick={submit}
+        >
+          <ArrowUp class="size-4.5 transition-transform duration-300 ease-spring group-active/send:-translate-y-1 group-active/send:scale-110" strokeWidth={1.8} />
+        </InputGroup.Button>
+      </Hint>
     {/if}
     {#if plane}
       {#key plane}

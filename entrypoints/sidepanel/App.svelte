@@ -11,6 +11,7 @@
   import ConfigPage from '../../lib/components/ConfigPage.svelte';
   import ErrorNotice from '../../lib/components/ErrorNotice.svelte';
   import FindBar from '../../lib/components/FindBar.svelte';
+  import Hint from '../../lib/components/Hint.svelte';
   import ModelPicker from '../../lib/components/ModelPicker.svelte';
   import NewMessagesPill from '../../lib/components/NewMessagesPill.svelte';
   import PageSuggestions from '../../lib/components/PageSuggestions.svelte';
@@ -20,8 +21,10 @@
   import Turn from '../../lib/components/Turn.svelte';
   import QueuedMessages from '../../lib/components/QueuedMessages.svelte';
   import ProjectPicker from '../../lib/components/ProjectPicker.svelte';
+  import ScrollbarOverlay from '../../lib/components/ScrollbarOverlay.svelte';
   import SessionList from '../../lib/components/SessionList.svelte';
   import { Skeleton } from '@/lib/components/ui/skeleton';
+  import * as Tooltip from '@/lib/components/ui/tooltip';
   import WarningIcon from '../../lib/components/WarningIcon.svelte';
   import Welcome from '../../lib/components/Welcome.svelte';
   import type { Attachment } from '../../lib/attachments';
@@ -113,9 +116,14 @@
   }}
 />
 
+<ScrollbarOverlay />
+
 {#if showConfig}
-  <ConfigPage {host} onclose={() => (showConfig = false)} />
+  <Tooltip.Provider delayDuration={400}>
+    <ConfigPage {host} onclose={() => (showConfig = false)} />
+  </Tooltip.Provider>
 {:else}
+<Tooltip.Provider delayDuration={400}>
 <main class="app-surface flex h-screen flex-col font-ui">
   <header class="flex shrink-0 items-center justify-end gap-1 border-b border-border px-3.5 py-0">
     <ProjectPicker
@@ -135,30 +143,32 @@
       onrename={(id, title) => host.renameSession(id, title)}
       ondelete={(id) => host.deleteSession(id)}
     />
-    <Button
-      variant="ghost"
-      size="icon"
-      class="text-muted-foreground"
-      aria-label={t('New chat')}
-      title={t('New chat')}
-      disabled={landing}
-      onclick={() => {
-        host.newChat();
-        composer?.reset();
-      }}
-    >
-      <Plus />
-    </Button>
-    <Button
-      variant="ghost"
-      size="icon"
-      class="text-muted-foreground"
-      aria-label={t('Extensions')}
-      title={t('Extensions')}
-      onclick={() => (showConfig = true)}
-    >
-      <Blocks />
-    </Button>
+    <Hint content={t('New chat')}>
+      <Button
+        variant="ghost"
+        size="icon"
+        class="text-muted-foreground"
+        aria-label={t('New chat')}
+        disabled={landing}
+        onclick={() => {
+          host.newChat();
+          composer?.reset();
+        }}
+      >
+        <Plus />
+      </Button>
+    </Hint>
+    <Hint content={t('Extensions')}>
+      <Button
+        variant="ghost"
+        size="icon"
+        class="text-muted-foreground"
+        aria-label={t('Extensions')}
+        onclick={() => (showConfig = true)}
+      >
+        <Blocks />
+      </Button>
+    </Hint>
     <Diagnostics {host} />
   </header>
   <MessageScroller.Provider autoScroll>
@@ -266,4 +276,5 @@
     </Composer>
   </footer>
 </main>
+</Tooltip.Provider>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { resolvedLanguage, t } from '../i18n.svelte';
   import Check from '@lucide/svelte/icons/check';
   import History from '@lucide/svelte/icons/history';
@@ -7,9 +8,11 @@
   import X from '@lucide/svelte/icons/x';
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
+  import { Input } from '@/lib/components/ui/input';
   import { Skeleton } from '@/lib/components/ui/skeleton';
   import { folderName } from '../project';
   import type { SessionRecord } from '../sessions.svelte';
+  import Hint from './Hint.svelte';
 
   let {
     sessions,
@@ -57,12 +60,16 @@
   // Rename and remove happen in the row itself: a native prompt or confirm would pop over the side panel.
   let editing = $state<string | null>(null);
   let confirming = $state<string | null>(null);
+  let renameInput = $state<HTMLInputElement | null>(null);
   let draft = $state('');
 
-  function startRename(s: SessionRecord) {
+  async function startRename(s: SessionRecord) {
     confirming = null;
     draft = s.title;
     editing = s.id;
+    await tick();
+    renameInput?.focus();
+    renameInput?.select();
   }
 
   function saveRename(s: SessionRecord) {
@@ -71,18 +78,16 @@
     if (title && title !== s.title) onrename(s.id, title);
   }
 
-  function focusAndSelect(node: HTMLInputElement) {
-    node.focus();
-    node.select();
-  }
 </script>
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <Button {...props} variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Chat history')} title={t('Chat history')}>
-        <History />
-      </Button>
+      <Hint content={t('Chat history')}>
+        <Button {...props} variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Chat history')}>
+          <History />
+        </Button>
+      </Hint>
     {/snippet}
   </DropdownMenu.Trigger>
 
@@ -105,11 +110,11 @@
       {#each group.items as s (s.id)}
         {#if editing === s.id}
           <div class="flex items-center gap-1 rounded-xl bg-accent/60 p-1.5">
-            <input
-              use:focusAndSelect
+            <Input
+              bind:ref={renameInput}
               bind:value={draft}
               aria-label={t('Rename chat')}
-              class="min-w-0 flex-1 rounded-lg border border-input bg-background px-2 py-1 text-xs outline-none focus-visible:border-ring"
+              class="h-7 min-w-0 flex-1 px-2 py-0 text-xs"
               onkeydown={(e) => {
                 e.stopPropagation(); // the menu would treat letters as type-ahead
                 if (e.key === 'Enter' && !e.isComposing) saveRename(s);
@@ -131,7 +136,9 @@
         {:else}
           <DropdownMenu.Item class="group/session gap-1 py-1.5 {s.id === current ? 'bg-accent' : ''}" onSelect={() => onopen(s.id)}>
             <span class="min-w-0 flex-1">
-              <span class="block truncate" title={s.title}>{s.title}</span>
+              <Hint content={s.title} class="flex w-full">
+                <span class="block truncate">{s.title}</span>
+              </Hint>
               <span class="block truncate text-muted-foreground">
                 {ago(s.updatedAt)}{s.cwd ? ` · ${folderName(s.cwd)}` : ''}
               </span>
@@ -141,7 +148,7 @@
                 type="button"
                 class="rounded p-1 text-muted-foreground hover:text-foreground"
                 aria-label={t('Rename chat')}
-                onclick={(e) => { e.stopPropagation(); startRename(s); }}
+                onclick={(e) => { e.stopPropagation(); void startRename(s); }}
               ><Pencil class="size-3.5" /></button>
               <button
                 type="button"

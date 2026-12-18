@@ -55,6 +55,8 @@ export default defineContentScript({
         .tool:hover { background: var(--line); color: var(--fg); }
         .tool.on { background: var(--fg); color: var(--bg); }
         .tool.on svg { fill: currentColor; }
+        :host(.max) .win { width: calc(100vw - 24px); height: calc(100vh - 24px); }
+        :host(.max) .edge { display: none; }
         .frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 20px 20px; background: #fff; }
         .edge { position: absolute; touch-action: none; }
         .e-l, .e-r { top: 34px; bottom: 40px; width: 8px; cursor: ew-resize; }
@@ -71,7 +73,7 @@ export default defineContentScript({
       </style>
       <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
       <div class="win">
-        <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool pin" aria-label="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -102,15 +104,9 @@ export default defineContentScript({
     const APPEARANCE_KEY = 'pangolin.appearance';
     const osDark = matchMedia('(prefers-color-scheme: dark)');
     let theme = 'system';
-    const statusLabel: Record<'connecting' | 'ready' | 'disconnected', string> = {
-      connecting: 'Connecting',
-      ready: 'Connected',
-      disconnected: 'Not connected',
-    };
     const setStatus = (value: unknown) => {
       const next = value === 'ready' || value === 'disconnected' ? value : 'connecting';
       status.dataset.status = next;
-      status.title = statusLabel[next];
     };
     const applyTheme = () => host.classList.toggle('dark', theme === 'dark' || (theme === 'system' && osDark.matches));
     osDark.addEventListener('change', applyTheme);
@@ -265,6 +261,18 @@ export default defineContentScript({
     pin.addEventListener('click', () => {
       setPinned(!pinned);
       void chrome.storage.local.set({ [PIN_KEY]: pinned });
+    });
+    // Fullscreen fills the viewport; the previous spot is restored when toggled back.
+    let beforeMax = { right: 12, bottom: 12 };
+    root.querySelector('.max')!.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLElement;
+      if (host.classList.toggle('max')) {
+        beforeMax = { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
+        place(12, 12);
+      } else {
+        place(beforeMax.right, beforeMax.bottom);
+      }
+      btn.setAttribute('aria-label', host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
     });
     root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.

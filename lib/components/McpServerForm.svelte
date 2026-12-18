@@ -5,9 +5,12 @@
   import X from '@lucide/svelte/icons/x';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
+  import * as Select from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
+  import * as ToggleGroup from '@/lib/components/ui/toggle-group';
   import type { ConfigChange, ConfigScope, ConfigValueEntry, McpServerEntry, McpServerInput, McpStatus, McpTransport } from '../protocol';
   import { Spinner } from '@/lib/components/ui/spinner';
+  import Hint from './Hint.svelte';
   import FieldCheck from './FieldCheck.svelte';
 
   type Row = { key: string; value: string; originalKey?: string; hadValue: boolean };
@@ -55,6 +58,11 @@
   const initial = untrack(() => server ?? preset);
   let name = $state(initial?.name ?? '');
   let scope = $state<ConfigScope>(initial?.scope ?? 'user');
+  const scopeItems = $derived([
+    { value: 'user', label: t('User (all projects)') },
+    { value: 'project', label: t('Project (.mcp.json)') },
+    { value: 'local', label: t('Local (this project)') },
+  ] satisfies { value: ConfigScope; label: string }[]);
   let transport = $state<McpTransport>(initial?.transport ?? 'stdio');
   let command = $state(initial?.command ?? '');
   let argsText = $state((initial?.args ?? []).join('\n'));
@@ -74,6 +82,11 @@
     }
   });
   const urlState = $derived(!url.trim() ? 'idle' : urlValid ? 'ok' : 'typing');
+  function keepSelected(event: MouseEvent | KeyboardEvent, value: string) {
+    if (transport !== value) return;
+    if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+  }
   let shake = $state<'name' | 'command' | 'url' | null>(null);
   let shakeTimer: ReturnType<typeof setTimeout> | undefined;
   function shakeField(field: 'name' | 'command' | 'url') {
@@ -184,27 +197,45 @@
       </label>
       <label class="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Scope')}
-        <select
-          bind:value={scope}
-          class="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+        <Select.Root
+          type="single"
+          value={scope}
+          items={scopeItems}
+          onValueChange={(value) => (scope = value as ConfigScope)}
         >
-          <option value="user">{t('User (all projects)')}</option>
-          <option value="project">{t('Project (.mcp.json)')}</option>
-          <option value="local">{t('Local (this project)')}</option>
-        </select>
+          <Select.Trigger class="w-full">
+            <Select.Value />
+          </Select.Trigger>
+          <Select.Content>
+            {#each scopeItems as item (item.value)}
+              <Select.Item value={item.value} label={item.label}>{item.label}</Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
       </label>
       <div class="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground">
         {t('Connection')}
-        <div class="flex gap-1 rounded-lg bg-muted p-0.5" role="group" aria-label={t('Connection')}>
+        <ToggleGroup.Root
+          type="single"
+          value={transport}
+          onValueChange={(value) => {
+            if (value) transport = value as McpTransport;
+          }}
+          class="w-full gap-1 rounded-lg bg-muted p-0.5"
+          aria-label={t('Connection')}
+        >
           {#each TRANSPORTS as option (option.value)}
-            <button
-              type="button"
-              aria-pressed={transport === option.value}
-              class="flex-1 rounded-md px-2 py-1 text-xs transition-colors {transport === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
-              onclick={() => (transport = option.value)}
-            >{option.label}</button>
+            <ToggleGroup.Item
+              value={option.value}
+              size="sm"
+              onclick={(event) => keepSelected(event, option.value)}
+              onkeydown={(event) => keepSelected(event, option.value)}
+              class="h-6 flex-1 rounded-md px-2 text-xs data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+            >
+              {option.label}
+            </ToggleGroup.Item>
           {/each}
-        </div>
+        </ToggleGroup.Root>
       </div>
     </div>
 
@@ -308,7 +339,13 @@
         <p class="mt-1 text-muted-foreground">{t('{count} tools', { count: tools.length })}</p>
         {#if tools.length}
           <ul class="mt-1.5 flex max-h-28 flex-col gap-0.5 overflow-y-auto font-code text-foreground">
-            {#each tools as tool (tool.name)}<li class="truncate" title={tool.description}>{tool.name}</li>{/each}
+            {#each tools as tool (tool.name)}
+              <li class="truncate">
+                <Hint content={tool.description} class="w-full">
+                  <span class="block truncate">{tool.name}</span>
+                </Hint>
+              </li>
+            {/each}
           </ul>
         {/if}
       {:else if shownTest?.status?.state === 'needs-auth'}
@@ -333,9 +370,11 @@
   {/if}
 
   <div class="flex shrink-0 items-center gap-2">
-    <Button variant="outline" size="sm" onclick={runTest} disabled={busy || testing} title={transport === 'stdio' ? t('Starts this command on your computer to check it.') : undefined}>
-      {testing ? t('Testing…') : t('Test connection')}
-    </Button>
+    <Hint content={transport === 'stdio' ? t('Starts this command on your computer to check it.') : null}>
+      <Button variant="outline" size="sm" onclick={runTest} disabled={busy || testing}>
+        {testing ? t('Testing…') : t('Test connection')}
+      </Button>
+    </Hint>
     <div class="ml-auto flex gap-2">
       <Button variant="ghost" size="sm" onclick={oncancel} disabled={busy}>{t('Cancel')}</Button>
       <Button size="sm" onclick={review} disabled={busy}>{busy ? t('Preparing diff…') : t('Review changes')}</Button>

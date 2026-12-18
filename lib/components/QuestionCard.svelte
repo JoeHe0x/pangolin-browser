@@ -5,6 +5,7 @@
   import { Input } from '@/lib/components/ui/input';
   import * as Item from '@/lib/components/ui/item';
   import type { AgentQuestion } from '../protocol';
+  import Hint from './Hint.svelte';
 
   let { questions, onanswer }: { questions: AgentQuestion[]; onanswer: (answers: Record<string, string> | null) => void } = $props();
 
@@ -32,9 +33,11 @@
       <p><span class="mr-1.5 rounded-sm bg-muted px-1.5 py-0.5 text-muted-foreground">{q.header}</span>{q.question}</p>
       <div class="flex flex-wrap gap-1.5">
         {#each q.options as o (o.label)}
-          <Button variant={picked[i]?.includes(o.label) ? 'default' : 'outline'} size="sm" title={o.description} onclick={() => toggle(i, o.label, q.multiSelect)}>
-            {o.label}
-          </Button>
+          <Hint content={o.description}>
+            <Button variant={picked[i]?.includes(o.label) ? 'default' : 'outline'} size="sm" onclick={() => toggle(i, o.label, q.multiSelect)}>
+              {o.label}
+            </Button>
+          </Hint>
         {/each}
       </div>
       <Input placeholder={t('Or type your own answer')} bind:value={() => typed[i] ?? '', (v) => (typed[i] = v)} onkeydown={(e) => e.key === 'Enter' && complete && submit()} />

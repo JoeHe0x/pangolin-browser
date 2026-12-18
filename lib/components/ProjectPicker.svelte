@@ -6,6 +6,7 @@
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import { folderName as nameOf } from '../project';
+  import Hint from './Hint.svelte';
 
   let {
     project,
@@ -43,10 +44,12 @@
 <DropdownMenu.Root bind:open onOpenChange={(isOpen) => isOpen && (error = null)}>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <Button {...props} variant="ghost" size="sm" class="mr-auto max-w-48 min-w-0 gap-1.5 px-2 text-muted-foreground" title={project ?? t('Home folder')} aria-label={t('Project folder')}>
-        <Folder />
-        <span class="truncate">{project ? nameOf(project) : t('Home')}</span>
-      </Button>
+      <Hint content={project ?? t('Home folder')} class="mr-auto">
+        <Button {...props} variant="ghost" size="sm" class="max-w-48 min-w-0 gap-1.5 px-2 text-muted-foreground" aria-label={t('Project folder')}>
+          <Folder />
+          <span class="truncate">{project ? nameOf(project) : t('Home')}</span>
+        </Button>
+      </Hint>
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="max-h-80 w-72 text-xs">

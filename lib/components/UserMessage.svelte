@@ -9,6 +9,7 @@
   import * as Message from '@/lib/components/ui/message';
   import { Textarea } from '@/lib/components/ui/textarea';
   import type { UserItem } from '../host.svelte';
+  import Hint from './Hint.svelte';
 
   /** `onedit` is absent while the chat cannot be rewound (a run is open). */
   let { item, onedit }: { item: UserItem; onedit?: (text: string) => void } = $props();
@@ -85,29 +86,39 @@
     {#if item.elements?.length || item.attachments?.length || item.sharedTab}
       <div class="flex max-w-full flex-wrap justify-end gap-1.5">
         {#if item.sharedTab}
-          <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground" title={item.sharedTab.url}>
-            <Globe class="size-3.5 shrink-0" />
-            <span class="truncate">{item.sharedTab.name}</span>
-          </span>
+          <Hint content={item.sharedTab.url}>
+            <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground">
+              <Globe class="size-3.5 shrink-0" />
+              <span class="truncate">{item.sharedTab.name}</span>
+            </span>
+          </Hint>
         {/if}
         {#each item.elements ?? [] as el, i (i)}
           {#if el.visual && el.preview}
-            <img class="max-h-20 max-w-48 rounded-lg border bg-background object-contain" src={el.preview} alt={el.text} title={el.text || t('Selected element')} />
+            <Hint content={el.text || t('Selected element')}>
+              <img class="max-h-20 max-w-48 rounded-lg border bg-background object-contain" src={el.preview} alt={el.text} />
+            </Hint>
           {:else}
-            <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground" title={el.text}>
-              <Crosshair class="size-3.5 shrink-0" />
-              <span class="truncate">{el.text || t('Selected element')}</span>
-            </span>
+            <Hint content={el.text}>
+              <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground">
+                <Crosshair class="size-3.5 shrink-0" />
+                <span class="truncate">{el.text || t('Selected element')}</span>
+              </span>
+            </Hint>
           {/if}
         {/each}
         {#each item.attachments ?? [] as a (a.id)}
           {#if a.kind === 'image'}
-            <img class="size-16 rounded-lg object-cover" src={a.preview} alt={a.name} title={a.name} />
+            <Hint content={a.name}>
+              <img class="size-16 rounded-lg object-cover" src={a.preview} alt={a.name} />
+            </Hint>
           {:else}
-            <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground" title={a.kind === 'tab' ? a.url : a.name}>
-              {#if a.kind === 'tab'}<Globe class="size-3.5 shrink-0" />{:else}<FileText class="size-3.5 shrink-0" />{/if}
-              <span class="truncate">{a.name}</span>
-            </span>
+            <Hint content={a.kind === 'tab' ? a.url : a.name}>
+              <span class="flex h-6 max-w-full items-center gap-1 rounded-full border bg-background px-2 text-xs text-muted-foreground">
+                {#if a.kind === 'tab'}<Globe class="size-3.5 shrink-0" />{:else}<FileText class="size-3.5 shrink-0" />{/if}
+                <span class="truncate">{a.name}</span>
+              </span>
+            </Hint>
           {/if}
         {/each}
       </div>
@@ -132,16 +143,17 @@
       <!-- Reserve the edit button's row while a run is open, so enabling edit at the end does not shift the reply below. -->
       <div class="flex h-6 items-center">
         {#if onedit}
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-6 text-muted-foreground opacity-0 transition-opacity group-hover/user:opacity-100 focus-visible:opacity-100"
-            aria-label={t('Edit and resend')}
-            title={t('Edit and resend from here')}
-            onclick={start}
-          >
-            <Pencil />
-          </Button>
+          <Hint content={t('Edit and resend from here')}>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-6 text-muted-foreground opacity-0 transition-opacity group-hover/user:opacity-100 focus-visible:opacity-100"
+              aria-label={t('Edit and resend')}
+              onclick={start}
+            >
+              <Pencil />
+            </Button>
+          </Hint>
         {/if}
       </div>
     {/if}

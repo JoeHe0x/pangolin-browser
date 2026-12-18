@@ -2,6 +2,8 @@
   import { t } from '../i18n.svelte';
   import type { McpTool, ToolRules } from '../protocol';
   import { toolState } from '../tool-permission';
+  import * as Select from '@/lib/components/ui/select';
+  import Hint from './Hint.svelte';
 
   type Mode = 'default' | 'allow' | 'ask';
 
@@ -21,6 +23,12 @@
     resetKey: number;
     onchange: (tool: McpTool, mode: Mode) => void;
   } = $props();
+
+  const modeItems = $derived([
+    { value: 'default', label: t('Default') },
+    { value: 'allow', label: t('Always allow') },
+    { value: 'ask', label: t('Always ask') },
+  ] satisfies { value: Mode; label: string }[]);
 </script>
 
 <ul class="flex flex-col gap-2">
@@ -28,24 +36,37 @@
     {@const state = toolState(rules, server, tool.name)}
     <li class="min-w-0 text-xs">
       <div class="flex items-center gap-2">
-        <span class="min-w-0 flex-1 truncate font-code text-foreground" title={tool.name}>{tool.name}</span>
+        <Hint content={tool.name} class="min-w-0 flex-1">
+          <span class="min-w-0 flex-1 truncate font-code text-foreground">{tool.name}</span>
+        </Hint>
         {#if tool.readOnly}<span class="shrink-0 text-muted-foreground">{t('read-only')}</span>{/if}
         {#if tool.destructive}<span class="shrink-0 text-destructive">{t('destructive')}</span>{/if}
         {#if state.mode === 'deny'}
-          <span class="shrink-0 text-destructive" title={t('Blocked by a deny rule in your Claude settings.')}>{t('Blocked')}</span>
+          <Hint content={t('Blocked by a deny rule in your Claude settings.')}>
+            <span class="shrink-0 text-destructive">{t('Blocked')}</span>
+          </Hint>
         {:else}
           {#key `${resetKey}:${state.mode}`}
-            <select
-              class="h-6 shrink-0 rounded-md border border-input bg-transparent px-1 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-              aria-label={t('Permission for {name}', { name: tool.name })}
-              disabled={busy}
+            <Select.Root
+              type="single"
               value={state.mode}
-              onchange={(event) => onchange(tool, event.currentTarget.value as Mode)}
+              items={modeItems}
+              disabled={busy}
+              onValueChange={(value) => onchange(tool, value as Mode)}
             >
-              <option value="default">{t('Default')}</option>
-              <option value="allow">{t('Always allow')}</option>
-              <option value="ask">{t('Always ask')}</option>
-            </select>
+              <Select.Trigger
+                size="sm"
+                class="shrink-0 text-xs"
+                aria-label={t('Permission for {name}', { name: tool.name })}
+              >
+                <Select.Value />
+              </Select.Trigger>
+              <Select.Content side="bottom" align="end" class="min-w-32">
+                {#each modeItems as item (item.value)}
+                  <Select.Item value={item.value} label={item.label}>{item.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
           {/key}
         {/if}
       </div>

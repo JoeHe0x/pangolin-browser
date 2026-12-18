@@ -12,6 +12,7 @@
   import { Button } from '@/lib/components/ui/button';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import { chipOut } from '../motion';
+  import Hint from './Hint.svelte';
 
   let {
     tabs,
@@ -47,7 +48,6 @@
   <Badge
     variant="outline"
     class="h-8 w-full justify-start gap-2 rounded-full bg-card pr-1.5 pl-3 text-sm font-normal {row.error ? 'border-destructive' : ''}"
-    title={row.url}
   >
     {#if row.error}
       <DropdownMenu.Root>
@@ -63,12 +63,14 @@
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     {:else}
-      {#if row.icon && !broken.includes(row.icon)}
-        <img class="size-4 shrink-0 rounded-sm" src={row.icon} alt="" onerror={() => (broken = [...broken, row.icon!])} />
-      {:else}
-        <Globe class="size-4 shrink-0 text-muted-foreground" />
-      {/if}
-      <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
+      <Hint content={row.url} class="min-w-0 flex-1 gap-2">
+        {#if row.icon && !broken.includes(row.icon)}
+          <img class="size-4 shrink-0 rounded-sm" src={row.icon} alt="" onerror={() => (broken = [...broken, row.icon!])} />
+        {:else}
+          <Globe class="size-4 shrink-0 text-muted-foreground" />
+        {/if}
+        <span class="min-w-0 flex-1 truncate">{t('Sharing “{label}”', { label: row.name })}</span>
+      </Hint>
     {/if}
     {#if i === 0 && tabs.length > 1 && (expanded || hiddenCount > 0)}
       <button
@@ -81,16 +83,17 @@
         {expanded ? t('Collapse') : `+${hiddenCount}`}
       </button>
     {/if}
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      class="shrink-0 rounded-full text-muted-foreground"
-      aria-label={t('Stop sharing {name}', { name: row.name })}
-      title={t('Stop sharing {name}', { name: row.name })}
-      onclick={() => onremove(row.id)}
-    >
-      <X />
-    </Button>
+    <Hint content={t('Stop sharing {name}', { name: row.name })}>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        class="shrink-0 rounded-full text-muted-foreground"
+        aria-label={t('Stop sharing {name}', { name: row.name })}
+        onclick={() => onremove(row.id)}
+      >
+        <X />
+      </Button>
+    </Hint>
   </Badge>
   </div>
 {/each}

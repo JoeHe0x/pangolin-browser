@@ -3,6 +3,7 @@
   import Search from '@lucide/svelte/icons/search';
   import { t } from '../i18n.svelte';
   import ModelIcon from './ModelIcon.svelte';
+  import Hint from './Hint.svelte';
   import { modelProvider, shortModelName } from '../model-brand';
   import { buttonVariants } from '@/lib/components/ui/button/button.svelte';
   import { cn } from '@/lib/utils.js';
@@ -171,17 +172,18 @@
         <span class="w-16 shrink-0 truncate text-sm font-medium">{stopName(effort)}</span>
         <div role="radiogroup" aria-label={t('Effort')} class="relative flex h-8 min-w-0 flex-1 rounded-full bg-muted p-1">
           {#each stops as level, i (level ?? 'default')}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={i === stopIndex}
-              aria-label={stopName(level)}
-              title={stopName(level)}
-              class="group flex flex-1 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onclick={() => chooseEffort(level, i)}
-            >
-              <span class="size-1.5 rounded-full bg-muted-foreground/50 transition-all group-hover:size-2.5 group-hover:bg-muted-foreground"></span>
-            </button>
+            <Hint content={stopName(level)} class="h-full flex-1">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={i === stopIndex}
+                aria-label={stopName(level)}
+                class="group flex h-full w-full items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onclick={() => chooseEffort(level, i)}
+              >
+                <span class="size-1.5 rounded-full bg-muted-foreground/50 transition-all group-hover:size-2.5 group-hover:bg-muted-foreground"></span>
+              </button>
+            </Hint>
           {/each}
           <!-- One 24px capsule follows the stop centers; left/right animate separately, so it stretches like a worm. -->
           <span

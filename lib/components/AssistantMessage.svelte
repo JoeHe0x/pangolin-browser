@@ -5,6 +5,7 @@
   import { Button } from '@/lib/components/ui/button';
   import * as Message from '@/lib/components/ui/message';
   import type { AssistantItem } from '../host.svelte';
+  import Hint from './Hint.svelte';
   import Markdown from './Markdown.svelte';
 
   let { item, copyable = false, muted = false }: { item: AssistantItem; copyable?: boolean; muted?: boolean } = $props();
@@ -22,18 +23,19 @@
     <Markdown content={item.text} class={muted ? 'text-sm text-muted-foreground' : 'text-base'} />
     {#if copyable}
       <span class="relative inline-flex">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="size-6 w-fit text-muted-foreground opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100"
-          aria-label={copied ? t('Copied') : t('Copy reply')}
-          title={copied ? t('Copied') : t('Copy reply')}
-          onclick={copy}
-        >
-          <span class="roll-swap" data-done={copied || undefined} aria-hidden="true">
-            <Copy /><Check />
-          </span>
-        </Button>
+        <Hint content={copied ? t('Copied') : t('Copy reply')}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-6 w-fit text-muted-foreground opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+            aria-label={copied ? t('Copied') : t('Copy reply')}
+            onclick={copy}
+          >
+            <span class="roll-swap" data-done={copied || undefined} aria-hidden="true">
+              <Copy /><Check />
+            </span>
+          </Button>
+        </Hint>
         {#if copied}<span class="copy-tip" role="status">{t('Copied')}</span>{/if}
       </span>
     {/if}

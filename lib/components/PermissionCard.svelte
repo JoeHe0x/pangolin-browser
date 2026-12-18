@@ -5,6 +5,7 @@
   import * as CodeBlock from '@/lib/components/ui/code-block';
   import * as Item from '@/lib/components/ui/item';
   import type { PermissionPrompt } from '../host.svelte';
+  import Hint from './Hint.svelte';
   import WarningIcon from './WarningIcon.svelte';
 
   let { prompt, onanswer }: { prompt: PermissionPrompt; onanswer: (allow: boolean, forChat?: boolean) => void } = $props();
@@ -67,9 +68,11 @@
   <Item.Actions class="w-full flex-wrap justify-end border-t border-border/70 px-3 py-2">
     <Button variant="outline" onclick={() => onanswer(false)}>{t('Deny')}</Button>
     {#if !askEveryTime}
-      <Button variant="secondary" title={t('Skip this confirmation for {tool} until you start a new chat', { tool: source.tool })} onclick={() => onanswer(true, true)}>
-        {t('Allow for this chat')}
-      </Button>
+      <Hint content={t('Skip this confirmation for {tool} until you start a new chat', { tool: source.tool })}>
+        <Button variant="secondary" onclick={() => onanswer(true, true)}>
+          {t('Allow for this chat')}
+        </Button>
+      </Hint>
     {/if}
     <Button class="min-w-20" onclick={() => onanswer(true)}>{t('Allow once')}</Button>
   </Item.Actions>

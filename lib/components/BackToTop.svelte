@@ -2,6 +2,7 @@
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import { t } from '../i18n.svelte';
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
+  import Hint from './Hint.svelte';
 
   let { hidden = false }: { hidden?: boolean } = $props();
 
@@ -28,8 +29,10 @@
 </script>
 
 {#if !hidden}
-  <MessageScroller.Button direction="start" {behavior} onclick={shoot} title={t('Back to top')}>
-    <span bind:this={arrow} class="relative flex"><ArrowDown class="size-4" /></span>
-    <span class="sr-only">{t('Back to top')}</span>
-  </MessageScroller.Button>
+  <Hint content={t('Back to top')}>
+    <MessageScroller.Button direction="start" {behavior} onclick={shoot}>
+      <span bind:this={arrow} class="relative flex"><ArrowDown class="size-4" /></span>
+      <span class="sr-only">{t('Back to top')}</span>
+    </MessageScroller.Button>
+  </Hint>
 {/if}

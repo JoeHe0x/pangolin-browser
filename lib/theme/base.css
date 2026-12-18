@@ -18,6 +18,49 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Native bars reserve layout space; ScrollbarOverlay draws them over the surface instead. */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.overlay-scrollbar-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.overlay-scrollbar-thumb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: none;
+  border-radius: var(--scrollbar-radius);
+  background: var(--scrollbar-thumb);
+  pointer-events: auto;
+  touch-action: none;
+  will-change: transform;
+}
+
+.overlay-scrollbar-thumb[data-axis='y'] {
+  width: var(--scrollbar-size);
+}
+
+.overlay-scrollbar-thumb[data-axis='x'] {
+  height: var(--scrollbar-size);
+}
+
+.overlay-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -13,6 +13,7 @@
   import type { Attachment } from '../attachments';
   import { isReadableUrl } from '../page-tools';
   import { commandKind, type CommandInfo, type CommandKind } from '../protocol';
+  import Hint from './Hint.svelte';
 
   type WindowTab = { id: number; title: string; url: string; favIconUrl?: string; active: boolean };
 
@@ -116,24 +117,27 @@
 </script>
 
 <DropdownMenu.Root bind:open>
-  <DropdownMenu.Trigger
-    class={cn(buttonVariants({ variant: 'secondary', size: 'icon' }), 'rounded-full text-muted-foreground', open && 'text-foreground')}
-    aria-label={t('More')}
-    title={t('More')}
-  >
-    <Plus class="size-4.5 transition-transform {open ? 'rotate-45' : ''}" strokeWidth={2.4} />
-  </DropdownMenu.Trigger>
+  <Hint content={t('More')}>
+    <DropdownMenu.Trigger
+      class={cn(buttonVariants({ variant: 'secondary', size: 'icon' }), 'rounded-full text-muted-foreground', open && 'text-foreground')}
+      aria-label={t('More')}
+    >
+      <Plus class="size-4.5 transition-transform {open ? 'rotate-45' : ''}" strokeWidth={2.4} />
+    </DropdownMenu.Trigger>
+  </Hint>
   <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="concertina w-80">
     <DropdownMenu.Group>
       <DropdownMenu.GroupHeading>{t('Tabs')}</DropdownMenu.GroupHeading>
       {#each visibleTabs as item (item.id)}
-        <DropdownMenu.Item class="gap-2 py-1.5" closeOnSelect={false} onSelect={() => toggleTab(item)} title={item.url}>
+        <DropdownMenu.Item class="gap-2 py-1.5" closeOnSelect={false} onSelect={() => toggleTab(item)}>
           {#if icon(item)}
             <img class="size-4 shrink-0 rounded-sm" src={icon(item)} alt="" onerror={() => markBroken(icon(item)!)} />
           {:else}
             <Globe class="text-muted-foreground" />
           {/if}
-          <span class="min-w-0 flex-1 truncate">{label(item)}</span>
+          <Hint content={item.url} class="min-w-0 flex-1">
+            <span class="min-w-0 flex-1 truncate">{label(item)}</span>
+          </Hint>
           {#if item.active}<span class="shrink-0 text-xs text-muted-foreground">{t('Current tab')}</span>{/if}
           {#if checked(item)}<Check class="text-muted-foreground" />{/if}
         </DropdownMenu.Item>

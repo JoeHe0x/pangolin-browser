@@ -6,6 +6,7 @@
   import { Skeleton } from '@/lib/components/ui/skeleton';
   import type { HostConnection } from '../host.svelte';
   import type { SkillDetail, SkillScope } from '../protocol';
+  import Hint from './Hint.svelte';
 
   let { host, name, scope, disabled, onedit }: { host: HostConnection; name: string; scope: SkillScope; disabled: boolean; onedit: (detail: SkillDetail) => void } = $props();
 
@@ -41,7 +42,13 @@
       <div class="text-xs text-muted-foreground">
         <p class="mb-0.5">{t('Other files')}</p>
         <ul class="flex flex-col font-code text-foreground">
-          {#each detail.files as file (file)}<li class="truncate" title={file}>{file}</li>{/each}
+          {#each detail.files as file (file)}
+            <li class="truncate">
+              <Hint content={file} class="w-full">
+                <span class="block truncate">{file}</span>
+              </Hint>
+            </li>
+          {/each}
         </ul>
       </div>
     {/if}

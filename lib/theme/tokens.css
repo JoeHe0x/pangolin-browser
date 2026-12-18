@@ -177,9 +177,10 @@
   --chat-sticky-offset: 0px;
   --lane-summary-width: 520px;
   --lane-detail-width: 820px;
-  --zuri-scrollbar-size: 4px;
-  --zuri-scrollbar-radius: 2px;
-  --zuri-scrollbar-thumb: color-mix(in srgb, var(--border) 72%, transparent);
+  --scrollbar-size: 3px;
+  --scrollbar-radius: var(--radius-pill);
+  --scrollbar-thumb: color-mix(in srgb, var(--text-muted) 34%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-muted) 58%, transparent);
 
   --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
   --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
