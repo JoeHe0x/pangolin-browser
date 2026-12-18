@@ -1,10 +1,18 @@
 <script lang="ts" module>
-  export type MenuItem = { key: string; label: string; hint?: string; iconUrl?: string; icon?: 'command' | 'new' };
+  export type MenuItem = {
+    key: string;
+    label: string;
+    hint?: string;
+    description?: string;
+    meta?: string;
+    iconUrl?: string;
+    icon?: 'skill' | 'new';
+  };
 </script>
 
 <script lang="ts">
+  import Box from '@lucide/svelte/icons/box';
   import Globe from '@lucide/svelte/icons/globe';
-  import Sparkles from '@lucide/svelte/icons/sparkles';
   import SquarePen from '@lucide/svelte/icons/square-pen';
   import { t } from '../i18n.svelte';
 
@@ -50,7 +58,7 @@
       <li
         role="option"
         aria-selected={i === active}
-        class="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"
+        class="flex min-h-8 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"
         onmousedown={(e) => {
           e.preventDefault();
           onselect(i);
@@ -69,20 +77,28 @@
             {#if item.icon === 'new'}
               <SquarePen class="size-3.5" strokeWidth={1.8} />
             {:else}
-              <Sparkles class="size-3.5" strokeWidth={1.8} />
+              <Box class="size-3.5" strokeWidth={1.8} />
             {/if}
           </span>
         {:else}
           <Globe class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
         {/if}
-        <span class="min-w-0 flex-1 truncate font-medium"
-          >{#each highlight(item.label, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
-        >
-        {#if item.hint}
-          <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground"
-            >{#each highlight(item.hint, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
-          >
-        {/if}
+        <span class="min-w-0 flex-1">
+          <span class="flex min-w-0 items-center gap-2">
+            <span class="min-w-0 flex-1 truncate font-medium"
+              >{#each highlight(item.label, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+            >
+            {#if item.meta}<span class="shrink-0 text-xs text-muted-foreground">{item.meta}</span>{/if}
+            {#if item.hint}
+              <span class="max-w-40 shrink-0 truncate text-xs text-muted-foreground"
+                >{#each highlight(item.hint, query) as part, k (k)}{#if part.hit}<mark class="bg-transparent font-semibold text-ai">{part.text}</mark>{:else}{part.text}{/if}{/each}</span
+              >
+            {/if}
+          </span>
+          {#if item.description}
+            <span class="mt-0.5 block line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.description}</span>
+          {/if}
+        </span>
       </li>
     {/each}
   </ul>

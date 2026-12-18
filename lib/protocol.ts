@@ -67,8 +67,16 @@ export type HistoryItem =
   | { role: 'mcp'; name: string; status: 'done' | 'error'; input?: string; detail?: string };
 
 export type PromptImage = { mimeType: string; data: string };
-/** A slash command the local Claude Code offers (skills, built-ins). */
-export type CommandInfo = { name: string; description: string; argumentHint: string };
+/** A skill the local Claude Code offers, including built-in, plugin and MCP-provided skills. */
+export type CommandInfo = { name: string; description: string; argumentHint: string; builtin?: boolean };
+export type CommandKind = 'skill' | 'mcp' | 'plugin' | 'builtin';
+
+export function commandKind(command: CommandInfo): CommandKind {
+  if (command.builtin) return 'builtin';
+  if (/^mcp(?:__|:|\/)/i.test(command.name) || /\s*\(mcp\)\s*$/i.test(command.name)) return 'mcp';
+  if (command.name.includes(':')) return 'plugin';
+  return 'skill';
+}
 /** Current context-window use reported after a completed run. `percent` may exceed 100 when the window is over limit. */
 export type ContextUsage = { tokens: number; limit: number; percent: number };
 

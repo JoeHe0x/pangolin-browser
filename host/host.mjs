@@ -91,7 +91,13 @@ function loadModels(cwd) {
       const q = query({ prompt: idle, options: { abortController: abort, cwd, tools: [], ...claudeOptions() } });
       try {
         const commands = await q.supportedCommands().then(
-          (list) => list.map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
+          (list) =>
+            list.map((c) => ({
+              name: c.name,
+              description: c.description,
+              argumentHint: c.argumentHint,
+              builtin: c.builtin === true,
+            })),
           () => [], // commands are a convenience; the model list is what matters
         );
         account = await q.accountInfo().then(

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import Box from '@lucide/svelte/icons/box';
   import SquareDashedMousePointer from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import Square from '@lucide/svelte/icons/square';
   import FileText from '@lucide/svelte/icons/file-text';
@@ -13,7 +14,7 @@
   import type { PickedElement } from '../element-picker';
   import { attachFile, attachTab, MAX_ATTACHMENTS, type Attachment } from '../attachments';
   import type { PageTab } from '../host.svelte';
-  import type { CommandInfo, ContextUsage } from '../protocol';
+  import { commandKind, type CommandInfo, type CommandKind, type ContextUsage } from '../protocol';
   import { isReadableUrl } from '../page-tools';
   import { chipOut } from '../motion';
   import * as AttachmentUI from '@/lib/components/ui/attachment';
@@ -81,7 +82,8 @@
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
   let plane = $state(0);
   let planeTimer: ReturnType<typeof setTimeout> | undefined;
-  const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0));
+  let selectedCommand = $state<CommandInfo | null>(null);
+  const canSend = $derived(!disabled && (draft.trim().length > 0 || attachments.length > 0 || selectedCommand !== null));
   const sharedTabs = $derived.by((): SharedTab[] => {
     const rows: SharedTab[] = [];
     if (tab && isReadableUrl(tab.url) && sharing) {
@@ -103,10 +105,18 @@
   });
   const canShare = $derived(Boolean(tab && isReadableUrl(tab.url) && !sharing));
   const otherAttachments = $derived(attachments.filter((a) => a.kind !== 'tab'));
-  const hasTop = $derived(Boolean(canShare || sharedTabs.length > 0 || picked.length > 0 || otherAttachments.length > 0 || attachError));
+  const hasTop = $derived(
+    Boolean(selectedCommand || canShare || sharedTabs.length > 0 || picked.length > 0 || otherAttachments.length > 0 || attachError),
+  );
 
   // --- "/" commands and "@" tab mentions: a menu over the token before the caret ---
   const LOCAL_COMMANDS: CommandInfo[] = [{ name: 'new', description: t('Start a new chat'), argumentHint: '' }];
+  const KIND_LABEL: Record<CommandKind, string> = {
+    skill: 'Skill',
+    mcp: 'MCP',
+    plugin: 'Plugin',
+    builtin: 'Built-in',
+  };
   let caret = $state(0);
   let active = $state(0);
   let dismissed = $state(false);
@@ -131,8 +141,9 @@
         .map((c) => ({
           key: c.name,
           label: `/${c.name}`,
-          hint: c.argumentHint ? `${c.argumentHint} ${c.description}` : c.description,
-          icon: c.name === 'new' ? ('new' as const) : ('command' as const),
+          description: c.description,
+          meta: c.name === 'new' ? undefined : kindLabel(c),
+          icon: c.name === 'new' ? ('new' as const) : ('skill' as const),
         }));
     }
     return tabs
@@ -160,6 +171,10 @@
     caret = textarea?.selectionStart ?? draft.length;
   }
 
+  function kindLabel(command: CommandInfo) {
+    return t(KIND_LABEL[commandKind(command)]);
+  }
+
   function oninput() {
     dismissed = false;
     active = 0;
@@ -174,7 +189,14 @@
       if (item.key === 'new') {
         reset();
         onnew();
-      } else draft = `/${item.key} ${rest}`;
+      } else {
+        const command = commands.find((c) => c.name === item.key);
+        if (command) {
+          selectedCommand = command;
+          draft = rest.trimStart();
+          caret = draft.length;
+        }
+      }
     } else {
       const tab = tabs.find((t) => String(t.id) === item.key);
       draft = draft.slice(0, token.start) + rest;
@@ -187,18 +209,22 @@
   }
 
   function useCommand(name: string) {
+    const command = commands.find((c) => c.name === name);
+    if (!command) return;
     const rest = draft.trimStart().replace(/^\/\S*\s*/, '');
-    draft = rest ? `/${name} ${rest}` : `/${name} `;
+    selectedCommand = command;
+    draft = rest;
     caret = draft.length;
     requestAnimationFrame(() => {
       textarea?.focus();
-      textarea?.setSelectionRange(caret, caret);
+      textarea?.setSelectionRange(draft.length, draft.length);
     });
   }
 
   /** Empty the draft and attachments; the panel header's New chat calls this too. */
   export function reset() {
     draft = '';
+    selectedCommand = null;
     attachments = [];
     attachError = null;
   }
@@ -327,7 +353,8 @@
 
   function submit() {
     if (!canSend) return;
-    const text = draft.trim();
+    const body = draft.trim();
+    const text = selectedCommand ? `/${selectedCommand.name}${body ? ` ${body}` : ''}` : body;
     const sent = $state.snapshot(attachments);
     if (text.startsWith('/') && sent.some((a) => a.kind === 'image')) {
       attachError = t('Images cannot be sent with a / command.');
@@ -391,6 +418,30 @@
       }}
       {onshare}
     />
+    {#if selectedCommand}
+      <div class="w-full" out:chipOut>
+        <Badge
+          variant="outline"
+          class="h-8 max-w-full justify-start gap-2 rounded-full border-border bg-subtle pr-1 pl-2.5 text-sm font-normal"
+        >
+          <Box class="shrink-0 text-muted-foreground" strokeWidth={1.8} />
+          <span class="min-w-0 flex-1 truncate font-code text-foreground">/{selectedCommand.name}</span>
+          <span class="shrink-0 text-xs text-muted-foreground">{kindLabel(selectedCommand)}</span>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            class="shrink-0 rounded-full text-muted-foreground"
+            aria-label={t('Remove {name}', { name: `/${selectedCommand.name}` })}
+            onclick={() => {
+              selectedCommand = null;
+              requestAnimationFrame(() => textarea?.focus());
+            }}
+          >
+            <X />
+          </Button>
+        </Badge>
+      </div>
+    {/if}
     {#each picked as el, i (el)}
       <div class="w-full" out:chipOut>
         <Badge
