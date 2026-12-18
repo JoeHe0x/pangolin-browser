@@ -1,7 +1,7 @@
 /* Shared visual tokens. Light and dark values remain the product skin contract. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* Canvas pairs with a cool bottom glow; white surfaces (cards, composer) sit above it. */
   --bg-primary: #f3f2ee;
