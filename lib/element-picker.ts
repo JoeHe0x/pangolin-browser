@@ -144,7 +144,7 @@ function pickerScript(timeoutMs: number, labels: PickerLabels): Promise<RawPicke
       cancel: labels.cancel,
     };
     hintEl.textContent = labels.pick;
-    for (const btn of buttons) btn.textContent = btn.title = buttonText[btn.dataset.act ?? ''] ?? '';
+    for (const btn of buttons) btn.textContent = buttonText[btn.dataset.act ?? ''] ?? '';
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const cursorStyle = document.createElement('style');
     cursorStyle.textContent = 'html, html * { cursor: crosshair !important; }';
@@ -438,13 +438,21 @@ function setFloatingVisibility(hidden: boolean): void {
   else floating?.style.removeProperty('visibility');
 }
 
-/** Crop the visible tab to the picked element. Best-effort: a failed capture leaves just the text chip. */
-async function capturePreview(tabId: number, rect: PickedRect): Promise<string | undefined> {
+/** One screenshot of the visible tab, shared by every pick (captureVisibleTab is slow and rate-limited). */
+async function captureTab(tabId: number): Promise<ImageBitmap | undefined> {
   try {
     const tab = await chrome.tabs.get(tabId);
     if (!tab.active) return;
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-    const image = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    return await createImageBitmap(await (await fetch(dataUrl)).blob());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Crop the screenshot to the picked element. Best-effort: a failed crop leaves just the text chip. */
+async function capturePreview(image: ImageBitmap, rect: PickedRect): Promise<string | undefined> {
+  try {
     const scale = image.width / rect.viewportWidth;
     const outScale = Math.min(1, PREVIEW_MAX_W / (rect.width * scale), PREVIEW_MAX_H / (rect.height * scale));
     const canvas = new OffscreenCanvas(Math.max(1, Math.round(rect.width * scale * outScale)), Math.max(1, Math.round(rect.height * scale * outScale)));
@@ -470,9 +478,11 @@ export async function pickElement(tabId: number, labels: PickerLabels): Promise<
     const raws = injection?.result as RawPicked[] | null | undefined;
     if (!raws || !raws.length) return null;
     await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS)); // let the picker overlay disappear before capturing
+    const image = raws.some((r) => r.rect) ? await captureTab(tabId) : undefined;
+    await setHidden(false); // the screenshot is taken; bring the window back before the slower crops
     const out: PickedElement[] = [];
     for (const { selector, tag, text, visual, rect } of raws) {
-      const preview = rect ? await capturePreview(tabId, rect) : undefined;
+      const preview = rect && image ? await capturePreview(image, rect) : undefined;
       out.push({ selector, tag, text, ...(visual && { visual }), ...(preview && { preview }) });
     }
     return out;
