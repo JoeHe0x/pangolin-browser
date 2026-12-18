@@ -488,6 +488,13 @@ const PREVIEW_DELAY_MS = 80; // let the picker outline disappear before capturin
 const PREVIEW_MAX_W = 320;
 const PREVIEW_MAX_H = 240;
 
+/** Hide the floating chat while picking so the page below is visible, selectable, and captured without the overlay. */
+function setFloatingVisibility(hidden: boolean): void {
+  const floating = document.querySelector<HTMLElement>('[data-pangolin-floating]');
+  if (hidden) floating?.style.setProperty('visibility', 'hidden', 'important');
+  else floating?.style.removeProperty('visibility');
+}
+
 /** Crop the visible tab to the picked element. Best-effort: a failed capture leaves just the text chip. */
 async function capturePreview(tabId: number, rect: PickedRect): Promise<string | undefined> {
   try {
@@ -510,16 +517,25 @@ async function capturePreview(tabId: number, rect: PickedRect): Promise<string |
 
 /** Let the user select one or more elements on the tab; picking ends on confirm. `null` means cancelled. */
 export async function pickElement(tabId: number, labels: PickerLabels): Promise<PickedElement[] | null> {
-  const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: pickerScript, args: [PICK_TIMEOUT_MS, labels] });
-  const raws = injection?.result as RawPicked[] | null | undefined;
-  if (!raws || !raws.length) return null;
-  await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS)); // let the picker overlay disappear before capturing
-  const out: PickedElement[] = [];
-  for (const { selector, tag, text, visual, rect } of raws) {
-    const preview = rect ? await capturePreview(tabId, rect) : undefined;
-    out.push({ selector, tag, text, ...(visual && { visual }), ...(preview && { preview }) });
+  const setHidden = (hidden: boolean) =>
+    chrome.scripting
+      .executeScript({ target: { tabId }, func: setFloatingVisibility, args: [hidden] })
+      .catch(() => {}); // the page may have navigated or closed
+  await setHidden(true);
+  try {
+    const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: pickerScript, args: [PICK_TIMEOUT_MS, labels] });
+    const raws = injection?.result as RawPicked[] | null | undefined;
+    if (!raws || !raws.length) return null;
+    await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS)); // let the picker overlay disappear before capturing
+    const out: PickedElement[] = [];
+    for (const { selector, tag, text, visual, rect } of raws) {
+      const preview = rect ? await capturePreview(tabId, rect) : undefined;
+      out.push({ selector, tag, text, ...(visual && { visual }), ...(preview && { preview }) });
+    }
+    return out;
+  } finally {
+    await setHidden(false);
   }
-  return out;
 }
 
 export async function cancelPick(tabId: number): Promise<void> {
