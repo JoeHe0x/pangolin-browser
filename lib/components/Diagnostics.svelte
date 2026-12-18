@@ -1,8 +1,5 @@
 <script lang="ts">
-  import Check from '@lucide/svelte/icons/check';
-  import Copy from '@lucide/svelte/icons/copy';
   import Settings from '@lucide/svelte/icons/settings';
-  import Odometer from './Odometer.svelte';
   import SyncIcon from './SyncIcon.svelte';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import { appearance, setLanguage, setTheme, type Theme } from '../appearance.svelte';
@@ -24,25 +21,9 @@
   void getUiMode().then((m) => (uiMode = m));
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
 
-  /** `Key: value` lines of the diagnostics text, as rows; the copy button still copies the plain text. */
-  const rows = $derived(
-    host
-      .diagnostics()
-      .split('\n')
-      .map((line) => {
-        const at = line.indexOf(': ');
-        const key = at < 0 ? '' : line.slice(0, at);
-        const value = at < 0 ? line : line.slice(at + 2);
-        return { key, value, parts: value.split(/(\d+)/) };
-      }),
-  );
-
-  let copied = $state(false);
-  async function copy() {
-    await navigator.clipboard.writeText(host.diagnostics());
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
-  }
+  const account = $derived(host.info?.account);
+  const version = $derived(host.info?.claudeCodeVersion);
+  const source = $derived(host.info?.claudeCodeSource === 'local' ? t('Local') : t('Bundled'));
 </script>
 
 <DropdownMenu.Root>
@@ -62,27 +43,25 @@
       {/if}
       <p class="whitespace-pre-line">{hint[host.status]}</p>
     </div>
-    <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-2 pb-1.5">
-      {#each rows as row, i (i)}
-        {#if row.key}
-          <dt class="text-muted-foreground">{row.key}</dt>
-          <dd class="min-w-0 break-words text-right font-code">
-            {#each row.parts as part}{#if /^\d+$/.test(part)}<Odometer value={part} />{:else}{part}{/if}{/each}
-          </dd>
-        {:else}
-          <dd class="col-span-2 break-words font-code">
-            {#each row.parts as part}{#if /^\d+$/.test(part)}<Odometer value={part} />{:else}{part}{/if}{/each}
-          </dd>
-        {/if}
-      {/each}
-    </dl>
-    <DropdownMenu.Item class="gap-2" closeOnSelect={false} onSelect={copy}>
-      <span class="sr-only">{copied ? t('Copied') : t('Copy diagnostics')}</span>
-      <span class="roll-swap" data-done={copied || undefined} aria-hidden="true"><Copy /><Check /></span>
-      <span class="roll-swap" data-done={copied || undefined} aria-hidden="true">
-        <span>{t('Copy diagnostics')}</span><span>{t('Copied')}</span>
-      </span>
-    </DropdownMenu.Item>
+    {#if host.status === 'ready'}
+      <div class="mx-2 mb-1.5 divide-y divide-border rounded-lg border border-border">
+        <div class="flex items-center justify-between gap-3 px-2.5 py-2">
+          <span class="text-muted-foreground">{t('Claude Code')}</span>
+          <span class="font-code">{version ? `v${version}` : '—'}<span class="text-muted-foreground"> · {source}</span></span>
+        </div>
+        <div class="flex items-center justify-between gap-3 px-2.5 py-2">
+          <span class="text-muted-foreground">{t('Account')}</span>
+          <span class="flex items-center gap-1.5">
+            <span class="size-1.5 rounded-full {account?.signedIn ? 'bg-success' : 'bg-warning'}"></span>
+            {account?.signedIn ? (account.plan ?? t('Signed in')) : t('Not signed in')}
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-3 px-2.5 py-2">
+          <span class="text-muted-foreground">{t('Models')}</span>
+          <span>{host.modelsError ? t('Failed to load') : t('{n} available', { n: host.models.length })}</span>
+        </div>
+      </div>
+    {/if}
     <DropdownMenu.Separator />
     <div class="flex items-center justify-between gap-3 px-2 py-1.5">
       <span class="text-muted-foreground">{t('Theme')}</span>
