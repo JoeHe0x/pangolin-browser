@@ -12,6 +12,7 @@
   import { cn } from '@/lib/utils.js';
   import type { Attachment } from '../attachments';
   import { isReadableUrl } from '../page-tools';
+  import { queryBrowserTabs } from '../ui-mode';
   import { commandKind, type CommandInfo, type CommandKind } from '../protocol';
   import Hint from './Hint.svelte';
 
@@ -51,8 +52,7 @@
     const id = ++request;
     showAllTabs = false;
     showAllSkills = false;
-    void chrome.tabs
-      .query({ currentWindow: true })
+    void queryBrowserTabs()
       .then((all) => {
         if (id !== request) return;
         tabs = all

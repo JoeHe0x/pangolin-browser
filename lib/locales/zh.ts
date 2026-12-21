@@ -249,6 +249,7 @@ const zh: Record<string, string> = {
   Window: '窗口',
   'Side panel': '侧边栏',
   Floating: '浮窗',
+  Standalone: '独立窗口',
   Auto: '自动',
   'Extensions': '扩展',
   'Back': '返回',

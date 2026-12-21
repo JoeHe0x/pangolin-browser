@@ -18,7 +18,7 @@
     disconnected: t('Not connected. Install the local host, then reload the extension.'),
   });
   const themes: [Theme, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
-  const modes: [UiMode, string][] = [['sidepanel', 'Side panel'], ['floating', 'Floating']];
+  const modes: [UiMode, string][] = [['sidepanel', 'Side panel'], ['floating', 'Floating'], ['window', 'Standalone']];
   let uiMode = $state<UiMode>('sidepanel');
   void getUiMode().then((m) => (uiMode = m));
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];

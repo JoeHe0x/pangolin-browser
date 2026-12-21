@@ -1,6 +1,7 @@
 import { GET_TAB_ZOOM, getUiMode, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
+const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
 type ChatLeader = { clientId: string; documentId: string };
 
 export default defineBackground(() => {
@@ -47,12 +48,46 @@ export default defineBackground(() => {
     }
   });
 
-  // Side panel mode: the panel is enabled and the toolbar icon opens it. Floating mode: the panel is disabled and we
-  // handle the click ourselves, so the floating window and the side panel are never available at the same time.
+  // The standalone chat window is the side panel page in a popup window of its own. Without the `tabs` permission
+  // Chrome hides extension page URLs from windows/tabs, so find it through the extension's own page contexts.
+  const chatUrl = () => `${chrome.runtime.getURL('/sidepanel.html')}#window`;
+  const chatWindows = async () => {
+    const url = chrome.runtime.getURL('/sidepanel.html');
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
+    const ids = new Set(contexts.filter((c) => c.documentUrl?.startsWith(url) && c.windowId >= 0).map((c) => c.windowId));
+    const windows = await Promise.all([...ids].map((id) => chrome.windows.get(id).catch(() => null)));
+    return windows.filter((w) => w?.type === 'popup') as chrome.windows.Window[];
+  };
+  const openChatWindow = async () => {
+    const [existing] = await chatWindows();
+    if (existing?.id !== undefined) {
+      await chrome.windows.update(existing.id, { focused: true, state: existing.state === 'minimized' ? 'normal' : undefined });
+      return;
+    }
+    const created = await chrome.windows.create({ url: chatUrl(), type: 'popup', width: 440, height: 760 });
+    if (created?.id !== undefined) await chrome.storage.local.set({ [CHAT_WINDOW_KEY]: created.id });
+  };
+  // Reloading or updating the extension makes Chrome turn the chat window's page into a New Tab; put the chat back.
+  // The id is only trusted within one browser session (window ids restart), so it is dropped at startup.
+  const restoreChatWindow = async () => {
+    if ((await getUiMode()) !== 'window') return;
+    const id = (await chrome.storage.local.get(CHAT_WINDOW_KEY))[CHAT_WINDOW_KEY];
+    if (typeof id !== 'number') return;
+    const win = await chrome.windows.get(id, { populate: true }).catch(() => null);
+    const tab = win?.type === 'popup' && win.tabs?.length === 1 ? win.tabs[0] : undefined;
+    if (tab?.id !== undefined) await chrome.tabs.update(tab.id, { url: chatUrl() });
+  };
+  chrome.runtime.onInstalled.addListener(() => void restoreChatWindow());
+  chrome.runtime.onStartup.addListener(() => void chrome.storage.local.remove(CHAT_WINDOW_KEY));
+
+  // Side panel mode: the panel is enabled and the toolbar icon opens it. Floating and standalone modes: the panel is
+  // disabled and we handle the click ourselves, so only one of the three is ever available.
   const applyMode = async () => {
-    const sidepanel = (await getUiMode()) === 'sidepanel';
+    const mode = await getUiMode();
+    const sidepanel = mode === 'sidepanel';
     await chrome.sidePanel.setOptions({ path: 'sidepanel.html', enabled: sidepanel });
     await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: sidepanel });
+    if (mode !== 'window') await Promise.allSettled((await chatWindows()).map((w) => chrome.windows.remove(w.id!)));
     if (sidepanel) return;
     // Disabling only takes it out of the picker; close a panel Chrome restored or one open before the switch.
     const windows = await chrome.windows.getAll();
@@ -69,9 +104,11 @@ export default defineBackground(() => {
     await Promise.allSettled(tabs.map((t) => chrome.scripting.executeScript({ target: { tabId: t.id! }, files: ['content-scripts/floating.js'] })));
   });
 
-  chrome.action.onClicked.addListener((tab) => {
-    // Side panel mode opens the panel via openPanelOnActionClick. In floating mode only pages that accept content
-    // scripts can show the window; chrome://, the Web Store and the PDF viewer have no Pangolin UI there.
+  chrome.action.onClicked.addListener(async (tab) => {
+    // Side panel mode opens the panel via openPanelOnActionClick. The standalone window works on any page.
+    if ((await getUiMode()) === 'window') return void openChatWindow();
+    // In floating mode only pages that accept content scripts can show the window; chrome://, the Web Store and
+    // the PDF viewer have no Pangolin UI there.
     if (tab.id === undefined || !tab.url?.startsWith('http')) return;
     const tabId = tab.id;
     const toggle = () => chrome.tabs.sendMessage(tabId, { type: TOGGLE_FLOATING });

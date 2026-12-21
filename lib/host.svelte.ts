@@ -3,6 +3,7 @@ import { contextBlocks, imageBlocks, largeFiles, sharedTabBlock, type Attachment
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
+import { queryBrowserTabs } from './ui-mode';
 import { cleanTitle, loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type ContextUsage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
@@ -697,7 +698,7 @@ export class HostConnection {
     let known: { key: string; error: boolean } | null = null;
     const refresh = async () => {
       const id = ++sequence;
-      const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const [t] = await queryBrowserTabs({ active: true });
       if (id !== sequence) return;
       if (t?.id === undefined) {
         this.tab = null;
@@ -728,12 +729,16 @@ export class HostConnection {
     const onUpdated = (_id: number, _info: chrome.tabs.OnUpdatedInfo, t: chrome.tabs.Tab) => {
       if (t.active) void refresh();
     };
+    // Switching between browser windows activates no tab; the standalone chat window follows the window in front.
+    const onFocusChanged = () => void refresh();
     chrome.tabs.onActivated.addListener(onActivated);
     chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.windows.onFocusChanged.addListener(onFocusChanged);
     void refresh();
     return () => {
       chrome.tabs.onActivated.removeListener(onActivated);
       chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.windows.onFocusChanged.removeListener(onFocusChanged);
     };
   }
 
@@ -803,7 +808,7 @@ export class HostConnection {
   }
 
   async #captureTarget(): Promise<SendTarget> {
-    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [active] = await queryBrowserTabs({ active: true });
     return {
       sharing: this.sharing,
       tab: active?.id === undefined

@@ -1,4 +1,4 @@
-export type UiMode = 'sidepanel' | 'floating';
+export type UiMode = 'sidepanel' | 'floating' | 'window';
 
 export const UI_MODE_KEY = 'pangolin.uiMode';
 /** background → content script: toolbar icon clicked in floating mode. */
@@ -9,7 +9,19 @@ export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 export const GET_TAB_ZOOM = 'pangolin.getTabZoom';
 
 export async function getUiMode(): Promise<UiMode> {
-  return (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY] === 'floating' ? 'floating' : 'sidepanel';
+  const mode = (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY];
+  return mode === 'floating' || mode === 'window' ? mode : 'sidepanel';
+}
+
+/**
+ * The standalone chat window is a browser window of its own, so there `currentWindow` is the chat itself and holds no
+ * page. Resolve the browser window the user was last in instead; in the side panel and the floating iframe
+ * `currentWindow` is already the right one.
+ */
+export async function queryBrowserTabs(info: chrome.tabs.QueryInfo = {}): Promise<chrome.tabs.Tab[]> {
+  if ((await chrome.windows.getCurrent()).type !== 'popup') return chrome.tabs.query({ ...info, currentWindow: true });
+  const browser = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  return browser?.id === undefined ? [] : chrome.tabs.query({ ...info, windowId: browser.id });
 }
 
 export function setUiMode(mode: UiMode) {

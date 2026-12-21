@@ -16,6 +16,7 @@
   import type { PageTab } from '../host.svelte';
   import { commandKind, type CommandInfo, type CommandKind, type ContextUsage } from '../protocol';
   import { isReadableUrl } from '../page-tools';
+  import { queryBrowserTabs } from '../ui-mode';
   import { chipOut } from '../motion';
   import * as AttachmentUI from '@/lib/components/ui/attachment';
   import { Badge } from '@/lib/components/ui/badge';
@@ -157,7 +158,7 @@
   $effect(() => {
     // Opening an "@" mention lists the window's readable tabs.
     if (token?.kind !== 'tab') return;
-    void chrome.tabs.query({ currentWindow: true }).then((all) => {
+    void queryBrowserTabs().then((all) => {
       tabs = all.flatMap((t) =>
         t.id !== undefined && isReadableUrl(t.url) ? [{ id: t.id, title: t.title ?? '', url: t.url!, favIconUrl: t.favIconUrl }] : [],
       );

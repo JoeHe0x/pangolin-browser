@@ -32,6 +32,9 @@
   import { groupTurns } from '../../lib/turns';
   import { FLOATING_INBOX_KEY, HOST_STATUS_KEY, type FloatingInbox } from '../../lib/ui-mode';
 
+  // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
+  if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
+
   const host = new HostConnection();
   const ready = $derived(host.status === 'ready');
   const landing = $derived(host.messages.length === 0 && !host.error && !host.loadingSession);

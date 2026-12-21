@@ -16,6 +16,10 @@ Status: locally usable on Windows and macOS.
 - **Sessions:** a history list that resumes past chats, renames them, or removes them from the list
   (Claude's own session file is kept). The extension keeps only ids, titles and times; the content comes
   from Claude's own session files.
+- **Window modes:** Settings → Window switches between the side panel, a floating window inside the page, and a
+  standalone window. The standalone window is a browser window of its own that does not belong to any tab: it
+  follows the active tab of the browser window you used last, and clicking the toolbar icon again brings it
+  forward. It is an ordinary window, so the browser window can cover it.
 - **Multiple tabs:** every floating chat window shares one live host connection, so switching tabs keeps
   streaming replies, permission cards and queued messages in sync instead of showing a stale copy.
 - **Composer:** image and text attachments (button, paste, drag), shared tabs (the active tab is shared
