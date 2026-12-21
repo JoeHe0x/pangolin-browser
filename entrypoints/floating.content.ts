@@ -98,8 +98,6 @@ export default defineContentScript({
     const POS_KEY = 'pangolin.floatingPos';
     const SIZE_KEY = 'pangolin.floatingSize';
     const PIN_KEY = 'pangolin.floatingPinned';
-    const OPEN_KEY = 'pangolin.floatingOpen';
-    let sharedOpen = false;
     const PEEK = 18; // px of the logo left visible while tucked away
     const DOCK_RIGHT = 0; // the logo always hugs the right edge of the page
     const DOCK_BOTTOM = 20;
@@ -172,12 +170,11 @@ export default defineContentScript({
 
     // Coming back from open (or a click elsewhere) tucks the logo away again.
     const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
-    const setOpen = (open: boolean, persist = true) => {
+    const setOpen = (open: boolean) => {
       host.classList.toggle('open', open);
       setShown(open);
       if (open) here();
       else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
-      if (persist) void chrome.storage.local.set({ [OPEN_KEY]: open });
       if (open && !frame) {
         frame = document.createElement('iframe');
         frame.className = 'frame';
@@ -290,23 +287,11 @@ export default defineContentScript({
       pin.title = value ? 'Unpin' : 'Pin';
       pin.setAttribute('aria-pressed', String(value));
     };
-    // A pinned window stays open when the user switches tabs. Follow the shared state only while this tab is visible;
-    // hidden tabs wait for visibilitychange so they do not build iframes in the background.
-    const applySharedOpen = () => {
-      if (!pinned || document.visibilityState !== 'visible') return;
-      setOpen(sharedOpen, false);
-    };
-    void chrome.storage.local.get([PIN_KEY, OPEN_KEY]).then((r) => {
-      setPinned(r[PIN_KEY] === true);
-      sharedOpen = r[OPEN_KEY] === true;
-      applySharedOpen();
-    });
+    void chrome.storage.local.get(PIN_KEY).then((r) => setPinned(r[PIN_KEY] === true));
     pin.addEventListener('click', () => {
-      const next = !pinned;
-      setPinned(next);
-      void chrome.storage.local.set({ [PIN_KEY]: next, [OPEN_KEY]: isOpen() });
+      setPinned(!pinned);
+      void chrome.storage.local.set({ [PIN_KEY]: pinned });
     });
-    document.addEventListener('visibilitychange', applySharedOpen);
     // Fullscreen fills the viewport; the previous spot is restored when toggled back.
     let beforeMax = { right: 12, bottom: 12 };
     root.querySelector('.max')!.addEventListener('click', (e) => {
@@ -347,16 +332,6 @@ export default defineContentScript({
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
       if (HOST_STATUS_KEY in changes) setStatus(changes[HOST_STATUS_KEY]?.newValue);
-      let sharedChanged = false;
-      if (PIN_KEY in changes) {
-        setPinned(changes[PIN_KEY]?.newValue === true);
-        sharedChanged = true;
-      }
-      if (OPEN_KEY in changes) {
-        sharedOpen = changes[OPEN_KEY]?.newValue === true;
-        sharedChanged = true;
-      }
-      if (sharedChanged) applySharedOpen();
       const next = (changes[APPEARANCE_KEY]?.newValue as { theme?: string } | undefined)?.theme;
       if (next) {
         theme = next;
