@@ -1,7 +1,7 @@
 export type UiMode = 'sidepanel' | 'floating' | 'window';
 
 export const UI_MODE_KEY = 'pangolin.uiMode';
-/** background → content script: toolbar icon clicked in floating mode. */
+/** background → content script: toolbar icon clicked in floating mode (toggle), or floating mode just picked (`open: true`). */
 export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
 /** Floating chat iframe → content script: native-host connection state for the window title. */
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';

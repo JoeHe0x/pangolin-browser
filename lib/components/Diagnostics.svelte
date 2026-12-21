@@ -6,7 +6,7 @@
   import { appearance, setLanguage, setTheme, type Theme } from '../appearance.svelte';
   import type { HostConnection } from '../host.svelte';
   import { language, t, type Language } from '../i18n.svelte';
-  import { getUiMode, setUiMode, type UiMode } from '../ui-mode';
+  import { getUiMode, queryBrowserTabs, setUiMode, type UiMode } from '../ui-mode';
   import Hint from './Hint.svelte';
 
   let { host }: { host: HostConnection } = $props();
@@ -21,6 +21,19 @@
   const modes: [UiMode, string][] = [['sidepanel', 'Side panel'], ['floating', 'Floating'], ['window', 'Standalone']];
   let uiMode = $state<UiMode>('sidepanel');
   void getUiMode().then((m) => (uiMode = m));
+  // A picked mode opens right away (background.ts opens the floating and standalone windows). The side panel can only
+  // open from this click's user gesture, so it is opened here, before the switch closes the window we are in.
+  async function pickMode(mode: UiMode) {
+    uiMode = mode;
+    if (mode === 'sidepanel') {
+      const [tab] = await queryBrowserTabs({ active: true });
+      if (tab) {
+        await chrome.sidePanel.setOptions({ path: 'sidepanel.html', enabled: true });
+        await chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+      }
+    }
+    await setUiMode(mode);
+  }
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
 
   const account = $derived(host.info?.account);
@@ -102,9 +115,7 @@
         type="single"
         value={uiMode}
         onValueChange={(value) => {
-          if (!value) return;
-          uiMode = value as UiMode;
-          void setUiMode(uiMode);
+          if (value) void pickMode(value as UiMode);
         }}
         class="gap-0.5 rounded-lg bg-muted p-0.5"
         aria-label={t('Window')}

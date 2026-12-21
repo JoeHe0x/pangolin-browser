@@ -322,7 +322,7 @@ export default defineContentScript({
       setOpen(false);
     }, true);
     chrome.runtime.onMessage.addListener((msg) => {
-      if (msg?.type === TOGGLE_FLOATING) setOpen(!isOpen());
+      if (msg?.type === TOGGLE_FLOATING) setOpen(typeof msg.open === 'boolean' ? msg.open : !isOpen());
     });
 
     const sync = async () => {

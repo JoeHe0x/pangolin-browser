@@ -94,8 +94,32 @@ export default defineBackground(() => {
     await Promise.allSettled(windows.map((w) => chrome.sidePanel.close?.({ windowId: w.id! })));
   };
   void applyMode();
+
+  // In floating mode only pages that accept content scripts can show the window; chrome://, the Web Store and
+  // the PDF viewer have no Pangolin UI there. Without `open` the window toggles.
+  const showFloating = (tab: chrome.tabs.Tab, open?: boolean) => {
+    if (tab.id === undefined || !tab.url?.startsWith('http')) return;
+    const tabId = tab.id;
+    const send = () => chrome.tabs.sendMessage(tabId, { type: TOGGLE_FLOATING, open });
+    // A page opened before the extension was (re)loaded has no content script yet: inject it, then retry.
+    void send().catch(async () => {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['content-scripts/floating.js'] });
+      await send();
+    }).catch((e) => console.warn('Pangolin floating window unavailable on this page', e));
+  };
+
+  // Picking a mode in settings opens it right away on the page in front. The side panel can only open from the
+  // click's user gesture, so the settings page opens that one itself.
+  const openPickedMode = async () => {
+    const mode = await getUiMode();
+    if (mode === 'window') return openChatWindow();
+    if (mode !== 'floating') return;
+    const browser = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+    const [tab] = browser?.id === undefined ? [] : await chrome.tabs.query({ active: true, windowId: browser.id });
+    if (tab) showFloating(tab, true);
+  };
   chrome.storage.onChanged.addListener((changes) => {
-    if (UI_MODE_KEY in changes) void applyMode();
+    if (UI_MODE_KEY in changes) void applyMode().then(openPickedMode);
   });
 
   // Open pages keep the previous version's (now disconnected) content script after an install, update or reload; put the current one in.
@@ -107,15 +131,6 @@ export default defineBackground(() => {
   chrome.action.onClicked.addListener(async (tab) => {
     // Side panel mode opens the panel via openPanelOnActionClick. The standalone window works on any page.
     if ((await getUiMode()) === 'window') return void openChatWindow();
-    // In floating mode only pages that accept content scripts can show the window; chrome://, the Web Store and
-    // the PDF viewer have no Pangolin UI there.
-    if (tab.id === undefined || !tab.url?.startsWith('http')) return;
-    const tabId = tab.id;
-    const toggle = () => chrome.tabs.sendMessage(tabId, { type: TOGGLE_FLOATING });
-    // A page opened before the extension was (re)loaded has no content script yet: inject it, then retry.
-    void toggle().catch(async () => {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['content-scripts/floating.js'] });
-      await toggle();
-    }).catch((e) => console.warn('Pangolin floating window unavailable on this page', e));
+    showFloating(tab);
   });
 });
