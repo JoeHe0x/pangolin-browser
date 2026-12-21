@@ -111,6 +111,7 @@ export default defineContentScript({
     const POS_KEY = 'pangolin.floatingPos';
     const SIZE_KEY = 'pangolin.floatingSize';
     const PIN_KEY = 'pangolin.floatingPinned';
+    const PINNED_OPEN_KEY = 'pangolin.floatingPinnedOpen'; // while pinned, whether the window is open, for every tab
     const PEEK = 18; // px of the logo left visible while tucked away
     const DOCK_RIGHT = 0; // the logo always hugs the right edge of the page
     const DOCK_BOTTOM = 20;
@@ -206,9 +207,10 @@ export default defineContentScript({
     // Every tab's chat iframe holds its own copy of the chat. One left in a background tab with its window closed only
     // costs memory: drop it after a while, and reopening loads it again. Never the leader's, which holds the host
     // connection and may be in the middle of a reply. Rescheduled whenever the window or the tab's visibility changes.
+    // A pinned window follows the user from tab to tab, so the tabs left behind count as closed.
     const UNLOAD_AFTER = 10 * 60_000;
     let unloadTimer: ReturnType<typeof setTimeout> | undefined;
-    const idle = () => !!frame && !isOpen() && host.isConnected && document.visibilityState === 'hidden';
+    const idle = () => !!frame && (!isOpen() || pinned) && host.isConnected && document.visibilityState === 'hidden';
     const scheduleUnload = () => {
       clearTimeout(unloadTimer);
       if (!idle()) return;
@@ -216,6 +218,7 @@ export default defineContentScript({
         if (!idle() || !chrome.runtime?.id) return; // after an extension reload this script is dead
         if (await chrome.runtime.sendMessage({ type: IS_LEADER_TAB }).catch(() => true)) return;
         if (!idle()) return;
+        if (isOpen()) setOpen(false, false); // pinned: it opens again when the tab comes back to the front
         frame!.remove();
         frame = undefined;
       }, UNLOAD_AFTER);
@@ -257,6 +260,18 @@ export default defineContentScript({
       markSeen();
       // Remember it for this tab, so it is still open on the next page the tab goes to.
       if (changed && chrome.runtime?.id) void chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN, open }).catch(() => {});
+      // Pinned, opening or closing it in the tab in front decides it for the other tabs too.
+      if (changed && pinned && document.visibilityState === 'visible' && chrome.runtime?.id) {
+        void chrome.storage.local.set({ [PINNED_OPEN_KEY]: open });
+      }
+    };
+    // A pinned window goes along to whichever tab comes to the front, opened or closed as it was last left.
+    const followPinned = async () => {
+      if (!host.isConnected || document.visibilityState !== 'visible' || !chrome.runtime?.id) return;
+      const r = await chrome.storage.local.get([PIN_KEY, PINNED_OPEN_KEY]);
+      if (r[PIN_KEY] !== true || !host.isConnected) return;
+      const open = r[PINNED_OPEN_KEY] === true;
+      if (open !== isOpen()) setOpen(open, false);
     };
 
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
@@ -364,7 +379,7 @@ export default defineContentScript({
     void chrome.storage.local.get(PIN_KEY).then((r) => setPinned(r[PIN_KEY] === true));
     pin.addEventListener('click', () => {
       setPinned(!pinned);
-      void chrome.storage.local.set({ [PIN_KEY]: pinned });
+      void chrome.storage.local.set({ [PIN_KEY]: pinned, ...(pinned ? { [PINNED_OPEN_KEY]: isOpen() } : {}) });
     });
     // Fullscreen fills the viewport; the previous spot is restored when toggled back.
     let beforeMax = { right: 12, bottom: 12 };
@@ -399,6 +414,7 @@ export default defineContentScript({
     document.addEventListener('visibilitychange', () => {
       scheduleUnload();
       markSeen();
+      void followPinned();
     });
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
@@ -439,5 +455,6 @@ export default defineContentScript({
     await sync();
     // A link (or reload) in a tab whose window was open: carry on with it open, as if the page had not changed.
     if (host.isConnected && !isOpen() && (await chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN }).catch(() => false)) === true) setOpen(true, false);
+    await followPinned();
   },
 });
