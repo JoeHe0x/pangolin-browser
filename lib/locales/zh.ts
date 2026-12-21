@@ -181,6 +181,14 @@ const zh: Record<string, string> = {
   Select: '选择',
   Run: '执行',
   Close: '关闭',
+  // floating window shell
+  'Ask Pangolin…': '问问 Pangolin…',
+  'Open Pangolin': '打开 Pangolin',
+  Move: '移动',
+  Fullscreen: '全屏',
+  'Exit fullscreen': '退出全屏',
+  Pin: '固定',
+  Unpin: '取消固定',
   // model
   Default: '默认',
   Model: '模型',

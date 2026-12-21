@@ -1,3 +1,4 @@
+import zh from '../lib/locales/zh';
 import { FLOATING_INBOX_KEY, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
 
 /**
@@ -88,6 +89,8 @@ export default defineContentScript({
     const fab = root.querySelector<HTMLElement>('.fab')!;
     const handle = root.querySelector<HTMLElement>('.handle')!;
     const pin = root.querySelector<HTMLElement>('.pin')!;
+    const maxButton = root.querySelector<HTMLElement>('.max')!;
+    const closeButton = root.querySelector<HTMLElement>('.close')!;
     const status = root.querySelector<HTMLElement>('.status')!;
     const frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
@@ -122,10 +125,26 @@ export default defineContentScript({
       host.style.zoom = String(uiScale());
     };
 
-    // Follow the app's Theme setting (same storage key as lib/appearance.svelte.ts; `system` follows the OS).
+    // Follow the app's Theme and Language settings (same storage key as lib/appearance.svelte.ts; `system` follows
+    // the OS, `auto` the browser language, like lib/i18n.svelte.ts).
     const APPEARANCE_KEY = 'pangolin.appearance';
+    type Appearance = { theme?: string; language?: string } | undefined;
     const osDark = matchMedia('(prefers-color-scheme: dark)');
     let theme = 'system';
+    let language = 'auto';
+    const t = (text: string) =>
+      language === 'zh' || (language === 'auto' && navigator.language.toLowerCase().startsWith('zh')) ? (zh[text] ?? text) : text;
+    const label = (el: HTMLElement, text: string) => {
+      el.title = el.ariaLabel = t(text);
+    };
+    const applyLanguage = () => {
+      ask.placeholder = t('Ask Pangolin…');
+      fab.ariaLabel = t('Open Pangolin');
+      handle.ariaLabel = t('Move');
+      label(maxButton, host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
+      label(pin, pinned ? 'Unpin' : 'Pin');
+      label(closeButton, 'Close');
+    };
     const setStatus = (value: unknown) => {
       const next = value === 'ready' || value === 'disconnected' ? value : 'connecting';
       status.dataset.status = next;
@@ -133,8 +152,11 @@ export default defineContentScript({
     const applyTheme = () => host.classList.toggle('dark', theme === 'dark' || (theme === 'system' && osDark.matches));
     osDark.addEventListener('change', applyTheme);
     void chrome.storage.local.get(APPEARANCE_KEY).then((r) => {
-      theme = (r[APPEARANCE_KEY] as { theme?: string } | undefined)?.theme ?? 'system';
+      const saved = r[APPEARANCE_KEY] as Appearance;
+      theme = saved?.theme ?? 'system';
+      language = saved?.language ?? 'auto';
       applyTheme();
+      applyLanguage();
     });
     applyTheme();
 
@@ -283,8 +305,7 @@ export default defineContentScript({
     const setPinned = (value: boolean) => {
       pinned = value;
       pin.classList.toggle('on', value);
-      pin.setAttribute('aria-label', value ? 'Unpin' : 'Pin');
-      pin.title = value ? 'Unpin' : 'Pin';
+      label(pin, value ? 'Unpin' : 'Pin');
       pin.setAttribute('aria-pressed', String(value));
     };
     void chrome.storage.local.get(PIN_KEY).then((r) => setPinned(r[PIN_KEY] === true));
@@ -294,15 +315,14 @@ export default defineContentScript({
     });
     // Fullscreen fills the viewport; the previous spot is restored when toggled back.
     let beforeMax = { right: 12, bottom: 12 };
-    root.querySelector('.max')!.addEventListener('click', (e) => {
-      const btn = e.currentTarget as HTMLElement;
+    maxButton.addEventListener('click', () => {
       if (host.classList.toggle('max')) {
         beforeMax = { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
         place(12, 12);
       } else {
         place(beforeMax.right, beforeMax.bottom);
       }
-      btn.title = btn.ariaLabel = host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen';
+      label(maxButton, host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
     });
     // The page zoom only changes together with devicePixelRatio. Plain resizes just keep the UI inside the viewport,
     // without asking (and waking) the background for every event while the browser window is dragged.
@@ -322,7 +342,7 @@ export default defineContentScript({
         });
       }, 150);
     });
-    root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
+    closeButton.addEventListener('click', () => setOpen(false));
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
       // Picking a page element happens outside the window by design; keep the window open until the pick ends.
@@ -345,10 +365,12 @@ export default defineContentScript({
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
       if (HOST_STATUS_KEY in changes) setStatus(changes[HOST_STATUS_KEY]?.newValue);
-      const next = (changes[APPEARANCE_KEY]?.newValue as { theme?: string } | undefined)?.theme;
+      const next = changes[APPEARANCE_KEY]?.newValue as Appearance;
       if (next) {
-        theme = next;
+        theme = next.theme ?? 'system';
+        language = next.language ?? 'auto';
         applyTheme();
+        applyLanguage();
       }
     });
     await sync();
