@@ -619,7 +619,7 @@ async function dispatch(name: ToolName, tabId: number | null, args: ToolArgs, se
 
   const tab = await workingTab(tabId);
   if (ACTS_ON_PAGE.has(name) && !(await isAgentTab(tab))) {
-    throw new Error('This tab belongs to the user, so it can only be read. Use open_tab to open the page in your own tab, or ask the user to drag this tab into the "Pangolin" tab group.');
+    throw new Error('This tab belongs to the user, so it can only be read. Do not end your turn with a text reply. Call AskUserQuestion to let the user choose: drag this tab into the "Pangolin" tab group (then retry), do it themselves, or let you act in a new tab opened with open_tab (which may not be signed in as them).');
   }
   if (name === 'get_page') return getPage(tab);
   if (name === 'screenshot') return screenshot(tab);

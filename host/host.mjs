@@ -621,7 +621,7 @@ async function runPrompt(req, attempt = 1) {
                   hookSpecificOutput: {
                     hookEventName: 'UserPromptSubmit',
                     additionalContext:
-                      'When you need values or a choice from the user (for example required fields that a tool reports missing), call AskUserQuestion instead of asking in a chat reply. Offer likely values as options; the user can also type their own.',
+                      'When you need values or a choice from the user (for example required fields that a tool reports missing), or a tool is blocked and the user must pick how to proceed, call AskUserQuestion instead of asking or offering options in a chat reply. Offer likely values or ways forward as options; the user can also type their own.',
                   },
                 }),
               ],
