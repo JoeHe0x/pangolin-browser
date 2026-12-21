@@ -90,6 +90,16 @@ export default defineBackground(() => {
       await chrome.windows.update(existing.id, { focused: true, state: existing.state === 'minimized' ? 'normal' : undefined });
       return;
     }
+    // Not loaded as a chat page (still opening, or blanked by an extension reload): reuse the remembered window
+    // instead of opening a second one.
+    const savedId = (await chrome.storage.local.get(CHAT_WINDOW_KEY))[CHAT_WINDOW_KEY];
+    const saved = typeof savedId === 'number' ? await chrome.windows.get(savedId, { populate: true }).catch(() => null) : null;
+    const savedTab = saved?.type === 'popup' && saved.tabs?.length === 1 ? saved.tabs[0] : undefined;
+    if (saved?.id !== undefined && savedTab?.id !== undefined) {
+      await chrome.tabs.update(savedTab.id, { url: chatUrl() });
+      await chrome.windows.update(saved.id, { focused: true, state: saved.state === 'minimized' ? 'normal' : undefined });
+      return;
+    }
     const created = await chrome.windows.create({ url: chatUrl(), type: 'popup', width: 440, height: 760 });
     if (created?.id !== undefined) await chrome.storage.local.set({ [CHAT_WINDOW_KEY]: created.id });
   };
