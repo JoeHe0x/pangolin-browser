@@ -71,7 +71,23 @@ type HostState = {
   lastUuid?: string;
   firstPrompt: string;
   allowedTools: string[];
+  /** One per entry of `messages` / `queue`: which of the leader's objects it is. */
+  messageIds: string[];
+  queueIds: string[];
 };
+
+/** Bring `target` to `source` in place, writing only the fields that changed. */
+function patch(target: object, source: object) {
+  const to = target as Record<string, unknown>;
+  const from = source as Record<string, unknown>;
+  for (const key of Object.keys(to)) if (!(key in from)) delete to[key];
+  for (const [key, value] of Object.entries(from)) {
+    const old = to[key];
+    if (old === value) continue;
+    if (typeof old === 'object' && old !== null && typeof value === 'object' && value !== null && JSON.stringify(old) === JSON.stringify(value)) continue;
+    to[key] = value;
+  }
+}
 
 type RemoteMethod =
   | 'send'
@@ -185,6 +201,11 @@ export class HostConnection {
   #syncRoot: (() => void) | null = null;
   #syncTimer: ReturnType<typeof setTimeout> | null = null;
   #rpcPending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  /**
+   * Ids of the message and queue objects. The leader keeps one object per entry and edits it in place, and the
+   * transcript is keyed by those objects; with the ids, the other pages keep theirs the same way.
+   */
+  #itemIds = new WeakMap<object, string>();
 
   /** Whether this page holds the host connection; the other chat pages mirror it. */
   get leader() {
@@ -513,7 +534,41 @@ export class HostConnection {
       lastUuid: this.#lastUuid,
       firstPrompt: this.#firstPrompt,
       allowedTools: [...this.#allowedTools],
+      messageIds: this.#idsOf(this.messages),
+      queueIds: this.#idsOf(this.queue),
     };
+  }
+
+  #idsOf(items: readonly object[]): string[] {
+    return items.map((item) => {
+      let id = this.#itemIds.get(item);
+      if (!id) this.#itemIds.set(item, (id = crypto.randomUUID()));
+      return id;
+    });
+  }
+
+  /** The leader's list, using this page's own object wherever it already has one with that id, updated in place. */
+  #reuse<T extends object>(current: T[], next: T[], ids: string[]): T[] {
+    const known = new Map<string, T>();
+    for (const item of current) {
+      const id = this.#itemIds.get(item);
+      if (id) known.set(id, item);
+    }
+    return next.map((item, i) => {
+      const id = ids[i];
+      const kept = id === undefined ? undefined : known.get(id);
+      if (!kept) return item;
+      patch(kept, item);
+      return kept;
+    });
+  }
+
+  /** Remember the ids of a list just taken from the leader (its new entries are proxies only once assigned). */
+  #tag(items: readonly object[], ids: string[]) {
+    items.forEach((item, i) => {
+      const id = ids[i];
+      if (id !== undefined) this.#itemIds.set(item, id);
+    });
   }
 
   #schedulePublish() {
@@ -538,7 +593,9 @@ export class HostConnection {
     this.#leaderId = state.leaderId;
     this.status = state.status;
     this.error = state.error;
-    this.messages = state.messages;
+    // Keep the objects already shown: swapping in fresh copies would rebuild every turn on each streamed update.
+    this.messages = this.#reuse(this.messages, state.messages, state.messageIds);
+    this.#tag(this.messages, state.messageIds);
     this.busy = state.busy;
     this.permission = state.permission;
     this.question = state.question;
@@ -559,7 +616,8 @@ export class HostConnection {
     this.sessionsLoaded = state.sessionsLoaded;
     this.currentSessionId = state.currentSessionId;
     this.loadingSession = state.loadingSession;
-    this.queue = state.queue;
+    this.queue = this.#reuse(this.queue, state.queue, state.queueIds);
+    this.#tag(this.queue, state.queueIds);
     this.#sessionId = state.sessionId;
     this.#lastUuid = state.lastUuid;
     this.#firstPrompt = state.firstPrompt;
