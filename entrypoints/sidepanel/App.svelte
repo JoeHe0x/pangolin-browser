@@ -32,7 +32,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FOCUS_FLOATING, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -95,6 +95,7 @@
       if (message?.type === FOCUS_FLOATING && message.frameId === frameId) composer?.focus();
     };
     chrome.runtime.onMessage.addListener(onmessage);
+    void chrome.runtime.sendMessage({ type: FLOATING_READY, frameId }).catch(() => {});
     return () => chrome.runtime.onMessage.removeListener(onmessage);
   });
   let inbox = $state<string[]>([]);

@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -118,7 +118,7 @@ export default defineContentScript({
     const badge = root.querySelector<HTMLElement>('.badge')!;
     let frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
-    let frameLoaded = false;
+    let frameReady = false;
     let focusOnLoad = false;
     let pinned = false;
     let activity: ChatActivity | undefined;
@@ -320,11 +320,7 @@ export default defineContentScript({
     // The chat iframe is created when the logo is revealed or hovered, before the window opens, so its app, leader
     // election and initial snapshot are already loading by the time the user clicks.
     function requestFrameFocus() {
-      if (!isOpen() || !frame) return;
-      if (!frameLoaded) {
-        focusOnLoad = true;
-        return;
-      }
+      if (!isOpen() || !frame || !frameReady || !focusOnLoad) return;
       focusOnLoad = false;
       if (!chrome.runtime?.id) return;
       void chrome.runtime.sendMessage({ type: FOCUS_FLOATING, frameId }).catch(() => {});
@@ -334,16 +330,11 @@ export default defineContentScript({
       // A new id for every iframe: background lets only the first frame that shows it run the chat.
       frameId = crypto.randomUUID();
       const id = frameId;
-      frameLoaded = false;
+      frameReady = false;
       focusOnLoad = false;
       const created = (frame = document.createElement('iframe'));
       created.className = 'frame';
       created.allow = 'clipboard-read; clipboard-write';
-      created.addEventListener('load', () => {
-        if (frame !== created) return;
-        frameLoaded = true;
-        if (isOpen() && focusOnLoad) requestFrameFocus();
-      });
       handle.after(created);
       // Load it once background knows the id, or the chat would find itself unannounced and stay blank.
       void chrome.runtime.sendMessage({ type: FLOATING_FRAME, frameId: id }).then(
@@ -375,7 +366,7 @@ export default defineContentScript({
         if (isOpen()) setOpen(false, { animate: false }); // pinned: it opens again when the tab comes back to the front
         frame!.remove();
         frame = undefined;
-        frameLoaded = false;
+        frameReady = false;
         focusOnLoad = false;
       }, UNLOAD_AFTER);
     };
@@ -419,10 +410,12 @@ export default defineContentScript({
       else if (open) place(winPos?.right ?? parseFloat(host.style.right), winPos?.bottom ?? parseFloat(host.style.bottom));
       else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
       if (open) {
+        if (changed || focus) focusOnLoad = focus;
         ensureFrame();
-        if (focus) requestFrameFocus();
-      } else if (restoreFocus) {
-        restorePageFocus();
+        requestFrameFocus();
+      } else {
+        focusOnLoad = false;
+        if (restoreFocus) restorePageFocus();
       }
       scheduleUnload();
       markSeen();
@@ -459,9 +452,6 @@ export default defineContentScript({
       ask.blur();
       setOpen(true);
       void chrome.storage.local.set({ [FLOATING_INBOX_KEY]: { to: frameId, text, n: Date.now() } satisfies FloatingInbox });
-    });
-    ask.addEventListener('focus', () => {
-      if (!host.classList.contains('shown') && !isOpen()) setShown(true);
     });
 
     // The logo slides only along the right edge; the window moves freely by its top handle.
@@ -631,6 +621,10 @@ export default defineContentScript({
       setOpen(false);
     }, true);
     chrome.runtime.onMessage.addListener((msg) => {
+      if (msg?.type === FLOATING_READY && msg.frameId === frameId && frame) {
+        frameReady = true;
+        requestFrameFocus();
+      }
       if (msg?.type === TOGGLE_FLOATING) {
         const open = typeof msg.open === 'boolean' ? msg.open : !isOpen();
         setOpen(open, { restoreFocus: !open && msg.restoreFocus !== false });

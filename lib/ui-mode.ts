@@ -9,6 +9,8 @@ export const UI_MODE_KEY = 'pangolin.uiMode';
 export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
 /** Floating content script → background → chat iframe: focus the message input after its window opens. */
 export const FOCUS_FLOATING = 'pangolin.focusFloating';
+/** Floating chat iframe → background → content script: the chat app has mounted and can receive FOCUS_FLOATING. */
+export const FLOATING_READY = 'pangolin.floatingReady';
 /** Floating chat iframe → content script: native-host connection state for the window title. */
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 /** Floating content script -> background: the page zoom factor that the floating UI should compensate for. */

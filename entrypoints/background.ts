@@ -1,4 +1,4 @@
-import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -101,6 +101,14 @@ export default defineBackground(() => {
     // The page opened its floating window; hand the request to the one chat iframe with that id.
     if (msg?.type === FOCUS_FLOATING && typeof msg.frameId === 'string') {
       void chrome.runtime.sendMessage({ type: FOCUS_FLOATING, frameId: msg.frameId }).catch(() => {});
+    }
+    if (
+      msg?.type === FLOATING_READY &&
+      typeof msg.frameId === 'string' &&
+      sender.tab?.id !== undefined &&
+      sender.url?.startsWith(chrome.runtime.getURL('/'))
+    ) {
+      void chrome.tabs.sendMessage(sender.tab.id, { type: FLOATING_READY, frameId: msg.frameId }, { frameId: 0 }).catch(() => {});
     }
     if (msg?.type === FLOATING_SHOWN) void closeStandIn();
     if (msg?.type === IS_LEADER_TAB) {
