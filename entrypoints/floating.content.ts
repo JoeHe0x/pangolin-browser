@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { FLOATING_INBOX_KEY, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_INBOX_KEY, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -27,9 +27,16 @@ export default defineContentScript({
         .ask { width: 0; height: 48px; padding: 0; margin-right: 0; border: 1px solid var(--line); border-radius: 24px; outline: 0; background: var(--bg); color: var(--fg); font-size: 15px; opacity: 0; transition: width .15s, padding .15s, margin .15s, opacity .15s; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
         .ask::placeholder { color: var(--muted); }
         :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .38s; } /* wait for the logo to finish sliding out */
-        .fab { touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 40px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); transition: transform .3s var(--spring), box-shadow .2s ease; }
+        .fab { position: relative; touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 40px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); transition: transform .3s var(--spring), box-shadow .2s ease; }
         .fab:hover { transform: scale(1.06); }
         .fab:active { transform: scale(.92); transition-duration: .12s; }
+        /* On the logo's left corner, which stays in view while it is tucked away. */
+        .badge { position: absolute; top: -4px; left: -4px; display: none; width: 12px; height: 12px; border: 2px solid var(--bg); border-radius: 50%; }
+        .badge[data-state="waiting"] { display: block; background: #a86f18; animation: ping 1.6s ease-out infinite; }
+        .badge[data-state="done"] { display: block; background: #24845d; }
+        :host(.dark) .badge[data-state="waiting"] { background: #d7a95d; }
+        :host(.dark) .badge[data-state="done"] { background: #75c79b; }
+        @keyframes ping { from { box-shadow: 0 0 0 0 rgb(168 111 24 / .6); } to { box-shadow: 0 0 0 10px rgb(168 111 24 / 0); } }
         /* The window grows up and to the left from the anchor corner; place() keeps it fully inside the viewport. */
         .win { position: relative; display: none; flex-direction: column; width: min(var(--w, 400px), calc(var(--vw, 100vw) - 24px)); height: min(var(--h, 640px), calc(var(--vh, 100vh) - 24px)); border-radius: 20px; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / .25), 0 0 0 1px var(--line); transform-origin: 100% 100%; }
         :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); --spring: linear(0, 0.006, 0.024 2.4%, 0.093 5.1%, 0.253 10.6%, 0.478 16.5%, 0.699 22.7%, 0.871 29.3%, 0.984 36.5%, 1.046 44.5%, 1.06 50.4%, 1.048 58%, 1.013 72%, 1.001 88%, 1); }
@@ -70,10 +77,10 @@ export default defineContentScript({
         .e-tr { top: -4px; right: -4px; cursor: nesw-resize; } .e-bl { bottom: -4px; left: -4px; cursor: nesw-resize; }
         @media (prefers-reduced-motion: reduce) {
           .bar, .ask, .tool, .fab { transition: none; }
-          :host(.open) .win { animation: none; }
+          :host(.open) .win, .badge[data-state] { animation: none; }
         }
       </style>
-      <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"></button></div>
+      <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"><span class="badge"></span></button></div>
       <div class="win">
         <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
@@ -93,9 +100,11 @@ export default defineContentScript({
     const maxButton = root.querySelector<HTMLElement>('.max')!;
     const closeButton = root.querySelector<HTMLElement>('.close')!;
     const status = root.querySelector<HTMLElement>('.status')!;
+    const badge = root.querySelector<HTMLElement>('.badge')!;
     const frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
     let pinned = false;
+    let activity: ChatActivity | undefined;
     let pageZoom = 1;
     let zoomSequence = 0;
 
@@ -140,7 +149,9 @@ export default defineContentScript({
     };
     const applyLanguage = () => {
       ask.placeholder = t('Ask Pangolin…');
-      fab.ariaLabel = t('Open Pangolin');
+      const note = activity === 'waiting' ? 'Pangolin is waiting for your confirmation' : activity === 'done' ? 'Pangolin finished replying' : '';
+      fab.ariaLabel = note ? t(note) : t('Open Pangolin');
+      fab.title = note ? t(note) : '';
       handle.ariaLabel = t('Move');
       label(maxButton, host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
       label(pin, pinned ? 'Unpin' : 'Pin');
@@ -212,6 +223,22 @@ export default defineContentScript({
 
     // Coming back from open (or a click elsewhere) tucks the logo away again.
     const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
+
+    // While the window is closed the logo tells what the chat needs: a confirmation (it also slides out, since the
+    // agent is stuck until then) or a reply that finished. Seeing the open window in a shown tab clears "finished".
+    const markSeen = () => {
+      if (activity === 'done' && isOpen() && host.isConnected && document.visibilityState === 'visible' && chrome.runtime?.id) {
+        void chrome.storage.local.remove(CHAT_ACTIVITY_KEY);
+      }
+    };
+    const setActivity = (value: unknown) => {
+      activity = value === 'waiting' || value === 'done' ? value : undefined;
+      if (activity) badge.dataset.state = activity;
+      else delete badge.dataset.state;
+      applyLanguage();
+      if (activity === 'waiting' && !isOpen()) setShown(true);
+      markSeen();
+    };
     const setOpen = (open: boolean, animate = true) => {
       const changed = open !== isOpen();
       host.classList.toggle('instant', !animate);
@@ -227,6 +254,7 @@ export default defineContentScript({
         handle.after(frame);
       }
       scheduleUnload();
+      markSeen();
       // Remember it for this tab, so it is still open on the next page the tab goes to.
       if (changed && chrome.runtime?.id) void chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN, open }).catch(() => {});
     };
@@ -243,9 +271,10 @@ export default defineContentScript({
 
     // The logo slides only along the right edge; the window moves freely by its top handle.
     // Read the saved spot before the logo is attached, so it doesn't appear at the default and then jump.
-    const saved = await chrome.storage.local.get([POS_KEY, HOST_STATUS_KEY]);
+    const saved = await chrome.storage.local.get([POS_KEY, HOST_STATUS_KEY, CHAT_ACTIVITY_KEY]);
     const savedPos = saved[POS_KEY] as { bottom?: number } | undefined;
     setStatus(saved[HOST_STATUS_KEY]);
+    setActivity(saved[CHAT_ACTIVITY_KEY]);
     barBottom = savedPos?.bottom ?? DOCK_BOTTOM; // placed once attached, when the page zoom is known
     let dragged = false;
     const draggable = (
@@ -367,7 +396,10 @@ export default defineContentScript({
       }, 150);
     });
     closeButton.addEventListener('click', () => setOpen(false));
-    document.addEventListener('visibilitychange', scheduleUnload);
+    document.addEventListener('visibilitychange', () => {
+      scheduleUnload();
+      markSeen();
+    });
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
       // Picking a page element happens outside the window by design; keep the window open until the pick ends.
@@ -393,6 +425,7 @@ export default defineContentScript({
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
       if (HOST_STATUS_KEY in changes) setStatus(changes[HOST_STATUS_KEY]?.newValue);
+      if (CHAT_ACTIVITY_KEY in changes) setActivity(changes[CHAT_ACTIVITY_KEY]?.newValue);
       // Only the flag is shared: pinning in one tab never opens or closes the window in another.
       if (PIN_KEY in changes) setPinned(changes[PIN_KEY]?.newValue === true);
       const next = changes[APPEARANCE_KEY]?.newValue as Appearance;

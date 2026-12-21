@@ -184,6 +184,8 @@ const zh: Record<string, string> = {
   // floating window shell
   'Ask Pangolin…': '问问 Pangolin…',
   'Open Pangolin': '打开 Pangolin',
+  'Pangolin is waiting for your confirmation': 'Pangolin 在等你确认',
+  'Pangolin finished replying': 'Pangolin 已回复完成',
   Move: '移动',
   Fullscreen: '全屏',
   'Exit fullscreen': '退出全屏',

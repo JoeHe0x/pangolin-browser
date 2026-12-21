@@ -175,7 +175,7 @@ export class HostConnection {
   /** Tools the user allowed for the rest of this chat. Cleared by a new chat; never persisted. */
   #allowedTools = new Set<string>();
   #id = crypto.randomUUID();
-  #leader = false;
+  #leader = $state(false);
   #leaderId: string | null = null;
   #onRuntimeMessage: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | null = null;
   #electTimer: ReturnType<typeof setInterval> | null = null;
@@ -184,6 +184,11 @@ export class HostConnection {
   #syncRoot: (() => void) | null = null;
   #syncTimer: ReturnType<typeof setTimeout> | null = null;
   #rpcPending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+
+  /** Whether this page holds the host connection; the other chat pages mirror it. */
+  get leader() {
+    return this.#leader;
+  }
 
   connect(): () => void {
     const stopWatching = this.#watchTab();

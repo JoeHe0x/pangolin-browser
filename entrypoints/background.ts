@@ -1,4 +1,4 @@
-import { FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -25,7 +25,8 @@ export default defineBackground(() => {
   const dropChatLeader = async (isLeader: (leader: ChatLeader) => boolean) => {
     const saved = (await chrome.storage.local.get(CHAT_LEADER_KEY))[CHAT_LEADER_KEY] as ChatLeader | undefined;
     if (!saved || !isLeader(saved)) return;
-    await chrome.storage.local.remove(CHAT_LEADER_KEY);
+    // A turn the leader was running ends with it; the next leader writes the chat's state again.
+    await chrome.storage.local.remove([CHAT_LEADER_KEY, CHAT_ACTIVITY_KEY]);
     await chrome.runtime.sendMessage({ type: 'pangolin.leaderLeft', leaderId: saved.clientId }).catch(() => {});
   };
   // A tab Chrome discards to save memory, or one that closes without running pagehide, never says goodbye; without
@@ -103,7 +104,8 @@ export default defineBackground(() => {
     if (tab?.id !== undefined) await chrome.tabs.update(tab.id, { url: chatUrl() });
   };
   chrome.runtime.onInstalled.addListener(() => void restoreChatWindow());
-  chrome.runtime.onStartup.addListener(() => void chrome.storage.local.remove(CHAT_WINDOW_KEY));
+  // Likewise a chat state left behind when the browser quit mid-turn.
+  chrome.runtime.onStartup.addListener(() => void chrome.storage.local.remove([CHAT_WINDOW_KEY, CHAT_ACTIVITY_KEY]));
 
   // Side panel mode: the panel is enabled and the toolbar icon opens it. Floating and standalone modes: the panel is
   // disabled and we handle the click ourselves, so only one of the three is ever available.

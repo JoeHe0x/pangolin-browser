@@ -35,6 +35,13 @@ export function setUiMode(mode: UiMode) {
   return chrome.storage.local.set({ [UI_MODE_KEY]: mode });
 }
 
+/**
+ * Floating chat iframe (the leader only) → content script: what the chat is doing, for the logo while the window is
+ * closed. `done` is a finished reply nobody has looked at yet; a tab showing the open window clears it.
+ */
+export const CHAT_ACTIVITY_KEY = 'pangolin.chatActivity';
+export type ChatActivity = 'busy' | 'waiting' | 'done';
+
 /** Floating bar → chat iframe: `{ to: <frame id>, text, n }`. Extension storage can't be written by web pages, unlike postMessage. */
 export const FLOATING_INBOX_KEY = 'pangolin.floatingInbox';
 export type FloatingInbox = { to: string; text: string; n: number };

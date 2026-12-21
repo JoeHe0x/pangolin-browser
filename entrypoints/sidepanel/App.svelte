@@ -30,7 +30,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { FLOATING_INBOX_KEY, HOST_STATUS_KEY, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, FLOATING_INBOX_KEY, HOST_STATUS_KEY, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -72,6 +72,17 @@
   let inbox = $state<string[]>([]);
   $effect(() => {
     if (frameId) void chrome.storage.local.set({ [HOST_STATUS_KEY]: host.status });
+  });
+  // The floating logo shows when the chat is waiting for the user, or has finished a reply, while its window is closed. Only the leader
+  // writes it, so the tabs' copies of the chat don't race each other.
+  let activity: ChatActivity | 'idle' | undefined;
+  $effect(() => {
+    const next = host.permission || host.question ? 'waiting' : host.busy ? 'busy' : 'idle';
+    const was = activity;
+    activity = next;
+    if (!frameId || !host.leader || next === was) return;
+    if (next !== 'idle') void chrome.storage.local.set({ [CHAT_ACTIVITY_KEY]: next });
+    else if (was) void chrome.storage.local.set({ [CHAT_ACTIVITY_KEY]: 'done' });
   });
   onMount(() => {
     if (!frameId) return;
