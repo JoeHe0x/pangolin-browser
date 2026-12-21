@@ -179,6 +179,7 @@ export class HostConnection {
   #leaderId: string | null = null;
   #onRuntimeMessage: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | null = null;
   #electTimer: ReturnType<typeof setInterval> | null = null;
+  #releaseLeaderLock: (() => void) | null = null;
   #stopped = false;
   #syncRoot: (() => void) | null = null;
   #syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -232,6 +233,8 @@ export class HostConnection {
     this.#electTimer = null;
     this.#syncRoot?.();
     this.#syncRoot = null;
+    this.#releaseLeaderLock?.();
+    this.#releaseLeaderLock = null;
     if (this.#onRuntimeMessage && alive) chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
     this.#onRuntimeMessage = null;
     for (const pending of this.#rpcPending.values()) {
@@ -268,6 +271,9 @@ export class HostConnection {
     if (this.#leader) return;
     this.#leader = true;
     this.#leaderId = this.#id;
+    // Chrome does not freeze a background page that holds a Web Lock. A frozen leader would stall every chat window
+    // until its tab is shown again, so hold one for as long as this page leads. The name is ours alone: nothing waits.
+    void navigator.locks.request(`pangolin.chatLeader.${this.#id}`, () => new Promise<void>((resolve) => (this.#releaseLeaderLock = resolve)));
     if (this.busy) {
       const turn = this.messages.findLast((m) => m.role === 'user');
       if (turn?.role === 'user' && turn.endedAt === undefined) {
