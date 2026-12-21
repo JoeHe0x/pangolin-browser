@@ -9,6 +9,11 @@ export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 export const GET_TAB_ZOOM = 'pangolin.getTabZoom';
 /** Floating content script -> background: whether the chat leader (the one holding the host connection) is in this tab. */
 export const IS_LEADER_TAB = 'pangolin.isLeaderTab';
+/**
+ * Floating content script -> background: `{ open }` records whether this tab's window is open; without `open` it
+ * asks, so a window left open stays open when the tab goes on to another page.
+ */
+export const FLOATING_TAB_OPEN = 'pangolin.floatingTabOpen';
 
 export async function getUiMode(): Promise<UiMode> {
   const mode = (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY];

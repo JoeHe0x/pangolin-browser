@@ -1,4 +1,4 @@
-import { GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -35,6 +35,10 @@ export default defineBackground(() => {
   });
   chrome.tabs.onRemoved.addListener((tabId) => void dropChatLeader((leader) => leader.tabId === tabId));
 
+  // Tabs whose floating window is open, one session-storage key each (no read-modify-write races between tabs).
+  const floatingOpenKey = (tabId: number) => `pangolin.floatingOpen.${tabId}`;
+  chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove(floatingOpenKey(tabId)));
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type === 'pangolin.elect') {
       const documentId = sender.documentId;
@@ -43,6 +47,17 @@ export default defineBackground(() => {
       return true;
     }
     if (msg?.type === 'pangolin.leave') void dropChatLeader((leader) => leader.clientId === msg.clientId);
+    if (msg?.type === FLOATING_TAB_OPEN) {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) return;
+      const key = floatingOpenKey(tabId);
+      if (typeof msg.open === 'boolean') {
+        void (msg.open ? chrome.storage.session.set({ [key]: true }) : chrome.storage.session.remove(key));
+        return;
+      }
+      void chrome.storage.session.get(key).then((r) => sendResponse(r[key] === true), () => sendResponse(false));
+      return true;
+    }
     if (msg?.type === IS_LEADER_TAB) {
       void chrome.storage.local.get(CHAT_LEADER_KEY).then((r) => sendResponse((r[CHAT_LEADER_KEY] as ChatLeader | undefined)?.tabId === sender.tab?.id));
       return true;

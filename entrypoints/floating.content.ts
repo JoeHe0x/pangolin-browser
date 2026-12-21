@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { FLOATING_INBOX_KEY, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
+import { FLOATING_INBOX_KEY, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -35,6 +35,7 @@ export default defineContentScript({
         :host { --bg: #fbfaf7; --fg: #1b1a17; --muted: #6b675d; --line: rgba(27, 26, 23, 0.12); --spring: linear(0, 0.006, 0.024 2.4%, 0.093 5.1%, 0.253 10.6%, 0.478 16.5%, 0.699 22.7%, 0.871 29.3%, 0.984 36.5%, 1.046 44.5%, 1.06 50.4%, 1.048 58%, 1.013 72%, 1.001 88%, 1); }
         :host(.dark) { --bg: #1b1a17; --fg: #ece6d8; --muted: #9d978a; --line: rgba(236, 230, 216, 0.11); }
         :host(.open) .win { display: flex; animation: win-in .34s var(--spring); }
+        :host(.instant) .win { animation: none; } /* reopened after the tab moved to another page: no opening to show */
         :host(.open) .bar { display: none; }
         /* Opens from the docked corner, like the logo unfolding into the chat. */
         @keyframes win-in { from { transform: translate(10px, 14px) scale(.96); } }
@@ -211,7 +212,9 @@ export default defineContentScript({
 
     // Coming back from open (or a click elsewhere) tucks the logo away again.
     const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
-    const setOpen = (open: boolean) => {
+    const setOpen = (open: boolean, animate = true) => {
+      const changed = open !== isOpen();
+      host.classList.toggle('instant', !animate);
       host.classList.toggle('open', open);
       setShown(open);
       if (open) here();
@@ -224,6 +227,8 @@ export default defineContentScript({
         handle.after(frame);
       }
       scheduleUnload();
+      // Remember it for this tab, so it is still open on the next page the tab goes to.
+      if (changed && chrome.runtime?.id) void chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN, open }).catch(() => {});
     };
 
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
@@ -367,7 +372,10 @@ export default defineContentScript({
     document.addEventListener('pointerdown', (e) => {
       // Picking a page element happens outside the window by design; keep the window open until the pick ends.
       if (document.documentElement.hasAttribute('data-pangolin-picking')) return;
-      if (e.composedPath().includes(host) || (pinned && isOpen())) return;
+      const path = e.composedPath();
+      if (path.includes(host) || (pinned && isOpen())) return;
+      // Following a link is not dismissing the window: it stays open, and on the page the link leads to.
+      if (path.some((node) => node instanceof HTMLAnchorElement && node.hasAttribute('href'))) return;
       setOpen(false);
     }, true);
     chrome.runtime.onMessage.addListener((msg) => {
@@ -396,5 +404,7 @@ export default defineContentScript({
       }
     });
     await sync();
+    // A link (or reload) in a tab whose window was open: carry on with it open, as if the page had not changed.
+    if (host.isConnected && !isOpen() && (await chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN }).catch(() => false)) === true) setOpen(true, false);
   },
 });
