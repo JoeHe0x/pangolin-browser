@@ -100,9 +100,20 @@ export type McpServerEntry = {
 };
 
 export type SkillEntry = { name: string; scope: SkillScope; description: string; enabled: boolean };
+/** An installed Claude Code marketplace plugin, as recorded in `installed_plugins.json` and the merged settings. */
+export type PluginEntry = {
+  /** `name@marketplace`, the key Claude Code uses in `enabledPlugins`. */
+  id: string;
+  name: string;
+  scope: ConfigScope;
+  version: string;
+  description: string;
+  author?: string;
+  enabled: boolean;
+};
 /** `mcp__<server>__<tool>` rules from the Claude settings files; the host sends no other kind of rule. */
 export type ToolRules = { allow: string[]; ask: string[]; deny: string[] };
-export type ConfigSnapshot = { mcp: McpServerEntry[]; skills: SkillEntry[]; toolRules: ToolRules };
+export type ConfigSnapshot = { mcp: McpServerEntry[]; skills: SkillEntry[]; plugins: PluginEntry[]; toolRules: ToolRules };
 
 export type McpTool = { name: string; description?: string; readOnly?: boolean; destructive?: boolean };
 /** Live state of one configured server, as a real run would see it. `error` is clipped and never carries config values. */
@@ -145,6 +156,7 @@ export type ConfigChange =
   /** `default` removes the rule. Written to Claude's permission settings, so the CLI applies it itself. */
   | { kind: 'mcp_tool_permission'; name: string; scope: ConfigScope; tool: string; mode: 'default' | 'allow' | 'ask' }
   | { kind: 'skill_toggle'; name: string; scope: SkillScope; enabled: boolean }
+  | { kind: 'plugin_toggle'; id: string; enabled: boolean }
   | { kind: 'skill_save'; scope: SkillScope; name: string; content: string }
   | { kind: 'skill_add'; scope: SkillScope; name: string; files: { path: string; contentBase64: string }[] }
   | { kind: 'skill_delete'; name: string; scope: SkillScope };

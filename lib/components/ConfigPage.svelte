@@ -34,7 +34,7 @@
     { name: 'context7', scope: 'user', transport: 'http', url: 'https://mcp.context7.com/mcp', enabled: true },
   ];
 
-  let tab = $state<'mcp' | 'skills'>('mcp');
+  let tab = $state<'mcp' | 'skills' | 'plugins'>('mcp');
   let snapshot = $state<ConfigSnapshot | null>(null);
   let loading = $state(false);
   let loaded = $state(false);
@@ -71,7 +71,9 @@
     loading = true;
     error = null;
     try {
-      snapshot = await host.readConfig();
+      const next = await host.readConfig();
+      // An older host has no plugin list; keep the rest of the page usable until the host is updated.
+      snapshot = { ...next, plugins: next.plugins ?? [] };
       void probe();
     } catch (err) {
       error = messageOf(err);
@@ -241,6 +243,7 @@
 
   const mcpGroups = $derived(groupByScope(snapshot?.mcp ?? [], (server) => `${server.name} ${summarize(server)}`));
   const skillGroups = $derived(groupByScope(snapshot?.skills ?? [], (skill) => `${skill.name} ${skill.description}`));
+  const pluginGroups = $derived(groupByScope(snapshot?.plugins ?? [], (plugin) => `${plugin.name} ${plugin.id} ${plugin.description}`));
 
   function describe(change: ConfigChange) {
     switch (change.kind) {
@@ -248,6 +251,8 @@
         return change.enabled ? t('Enable MCP server “{name}”', { name: change.name }) : t('Disable MCP server “{name}”', { name: change.name });
       case 'skill_toggle':
         return change.enabled ? t('Enable skill “{name}”', { name: change.name }) : t('Disable skill “{name}”', { name: change.name });
+      case 'plugin_toggle':
+        return change.enabled ? t('Enable plugin “{name}”', { name: change.id }) : t('Disable plugin “{name}”', { name: change.id });
       case 'mcp_delete':
         return t('Delete MCP server “{name}”', { name: change.name });
       case 'mcp_tool_permission':
@@ -324,7 +329,7 @@
   >
   <div class="flex shrink-0 flex-col gap-2 px-4 pb-2">
     <Tabs.List class="w-full">
-      {#each [{ id: 'mcp', label: t('MCP servers'), count: snapshot?.mcp.length }, { id: 'skills', label: t('Skills'), count: snapshot?.skills.length }] as item (item.id)}
+      {#each [{ id: 'mcp', label: t('MCP servers'), count: snapshot?.mcp.length }, { id: 'skills', label: t('Skills'), count: snapshot?.skills.length }, { id: 'plugins', label: t('Plugins'), count: snapshot?.plugins.length }] as item (item.id)}
         <Tabs.Trigger value={item.id} class="px-3">
           {item.label}
           {#if item.count !== undefined}<span class="text-xs text-muted-foreground tabular-nums">{item.count}</span>{/if}
@@ -334,11 +339,16 @@
     <div class="flex items-center gap-2">
       <InputGroup.Root class="h-8 min-w-0 flex-1">
         <InputGroup.Addon><Search /></InputGroup.Addon>
-        <InputGroup.Input class="text-sm" bind:value={query} placeholder={tab === 'mcp' ? t('Search servers') : t('Search skills')} aria-label={t('Search')} />
+        <InputGroup.Input
+          class="text-sm"
+          bind:value={query}
+          placeholder={tab === 'mcp' ? t('Search servers') : tab === 'skills' ? t('Search skills') : t('Search plugins')}
+          aria-label={t('Search')}
+        />
       </InputGroup.Root>
       {#if tab === 'mcp'}
         <Button size="sm" onclick={addServer} disabled={busy || !snapshot}><Plus /> {t('Add server')}</Button>
-      {:else}
+      {:else if tab === 'skills'}
         <Button size="sm" onclick={openSkillForm} disabled={busy || !snapshot}><Plus /> {t('Add skill')}</Button>
       {/if}
     </div>
@@ -471,6 +481,38 @@
                     <SkillDetail {host} name={skill.name} scope={skill.scope} disabled={busy} onedit={editSkill} />
                   {/key}
                 </ConfigRow>
+              {/each}
+            </section>
+          {/each}
+        </div>
+      {/if}
+      </Tabs.Content>
+      <Tabs.Content value="plugins" class="outline-none">
+      {#if snapshot.plugins.length === 0}
+        <Empty.Root class="border border-dashed border-border bg-card">
+          <Empty.Header>
+            <Empty.Title>{t('No plugins installed.')}</Empty.Title>
+            <Empty.Description>{t('Install plugins in Claude Code, then enable or disable them here.')}</Empty.Description>
+          </Empty.Header>
+        </Empty.Root>
+      {:else if pluginGroups.length === 0}
+        <p class="py-10 text-center text-sm text-muted-foreground">{t('No matches.')}</p>
+      {:else}
+        <div class="flex flex-col gap-4">
+          {#each pluginGroups as group (group.scope)}
+            <section class="flex flex-col gap-1.5">
+              <h2 class="px-1 text-xs font-medium text-muted-foreground">{scopeLabel(group.scope)} · {group.items.length}</h2>
+              {#each group.items as plugin (plugin.id)}
+                <ConfigRow
+                  name={plugin.name}
+                  enabled={plugin.enabled}
+                  badge={plugin.version || undefined}
+                  summary={plugin.description}
+                  meta={plugin.author ? `${plugin.id} · ${plugin.author}` : plugin.id}
+                  {busy}
+                  resetKey={toggleReset}
+                  ontoggle={(enabled) => void propose({ kind: 'plugin_toggle', id: plugin.id, enabled })}
+                />
               {/each}
             </section>
           {/each}

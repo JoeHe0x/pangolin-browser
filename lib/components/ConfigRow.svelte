@@ -50,7 +50,7 @@
     resetKey: number;
     ontoggle: (enabled: boolean) => void;
     onedit?: () => void;
-    ondelete: () => void;
+    ondelete?: () => void;
     /** Extra content shown below the row once expanded. Rendered outside the toggle button, so it may hold controls. */
     children?: Snippet;
   } = $props();
@@ -105,21 +105,25 @@
       />
     {/key}
 
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <Button {...props} variant="ghost" size="icon-xs" class="text-muted-foreground" aria-label={t('More actions')} disabled={busy}>
-            <Ellipsis />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} class="w-32 text-xs">
-        {#if onedit}
-          <DropdownMenu.Item onSelect={onedit}><Pencil /> {t('Edit')}</DropdownMenu.Item>
-        {/if}
-        <DropdownMenu.Item variant="destructive" onSelect={ondelete}><Trash2 /> {t('Delete')}</DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    {#if onedit || ondelete}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="ghost" size="icon-xs" class="text-muted-foreground" aria-label={t('More actions')} disabled={busy}>
+              <Ellipsis />
+            </Button>
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} class="w-32 text-xs">
+          {#if onedit}
+            <DropdownMenu.Item onSelect={onedit}><Pencil /> {t('Edit')}</DropdownMenu.Item>
+          {/if}
+          {#if ondelete}
+            <DropdownMenu.Item variant="destructive" onSelect={ondelete}><Trash2 /> {t('Delete')}</DropdownMenu.Item>
+          {/if}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
   </div>
   {#if expanded && children}
     <div class="mt-2 border-t border-border pt-2 pl-4">{@render children()}</div>

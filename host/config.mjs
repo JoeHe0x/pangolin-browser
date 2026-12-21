@@ -1,4 +1,4 @@
-// Reads and writes Claude Code's own skill and MCP configuration files for the Side Panel.
+// Reads and writes Claude Code's own skill, MCP and plugin configuration files for the Side Panel.
 // Every write is planned first so the panel can show a diff; secrets are never returned or logged.
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 // The project is the folder the agent runs in (host/host.mjs passes the same cwd). It defaults to the home folder.
 // Exported functions take it as `cwd`; everything below is synchronous, so a module variable is safe for the call.
@@ -38,6 +38,8 @@ const localSettingsPath = () => join(projectDir(), '.claude', 'settings.local.js
 const projectMcpPath = () => join(projectDir(), '.mcp.json');
 const userSkillsDir = () => join(homedir(), '.claude', 'skills');
 const projectSkillsDir = () => join(projectDir(), '.claude', 'skills');
+const pluginsRoot = () => process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join(homedir(), '.claude', 'plugins');
+const installedPluginsPath = () => join(pluginsRoot(), 'installed_plugins.json');
 
 const MAX_SKILL_BYTES = 512_000;
 const MAX_SKILL_FILES = 100;
@@ -187,6 +189,124 @@ function effectiveSkillOverrides() {
   return merged;
 }
 
+// --- plugins ---
+const PLUGIN_SCOPES = ['local', 'project', 'user']; // highest precedence first
+
+/**
+ * Settings files Claude Code merges `enabledPlugins` from, highest precedence first. When the project is the home
+ * folder, its project settings file is the user settings file and is only counted once, as user settings.
+ */
+function pluginSettingsFiles() {
+  const userPath = userSettingsPath();
+  const files = [];
+  const seen = new Set();
+  const add = (scope, path) => {
+    const key = resolve(path);
+    if (seen.has(key)) return;
+    seen.add(key);
+    files.push({ scope, path });
+  };
+  add('local', localSettingsPath());
+  const projectPath = join(projectDir(), '.claude', 'settings.json');
+  if (resolve(projectPath) !== resolve(userPath)) add('project', projectPath);
+  add('user', userPath);
+  return files;
+}
+
+/** Where a plugin's enabled state currently comes from, or null when no settings file mentions it. */
+function pluginSettingFor(id) {
+  for (const { scope, path } of pluginSettingsFiles()) {
+    if (!existsSync(path)) continue;
+    const plugins = jsonOnDisk(path).enabledPlugins;
+    if (isPlainObject(plugins) && Object.hasOwn(plugins, id)) return { scope, enabled: plugins[id] === true };
+  }
+  return null;
+}
+
+function sameProjectPath(a, b) {
+  const normalize = (value) => {
+    const full = resolve(value);
+    return process.platform === 'win32' ? full.toLowerCase() : full;
+  };
+  return normalize(a) === normalize(b);
+}
+
+function installRecords(record) {
+  if (Array.isArray(record)) return record.filter(isPlainObject);
+  return isPlainObject(record) ? [record] : [];
+}
+
+function validInstallRecord(record) {
+  if (!['user', 'project', 'local'].includes(record.scope)) return false;
+  if (typeof record.installPath !== 'string' || !isAbsolute(record.installPath)) return false;
+  // A project or local install belongs to one folder; without a path it cannot be matched to this project.
+  if (record.scope !== 'user') return typeof record.projectPath === 'string' && sameProjectPath(record.projectPath, projectDir());
+  return true;
+}
+
+/** Installed marketplace plugins for this project, one entry per id (highest-precedence install record wins). */
+function installedPluginsNow() {
+  const path = installedPluginsPath();
+  if (!existsSync(path)) return [];
+  let data;
+  try {
+    data = jsonOnDisk(path);
+  } catch {
+    return []; // a broken install ledger must not take the whole configuration page down
+  }
+  if (!isPlainObject(data.plugins)) return [];
+  const out = [];
+  for (const [id, raw] of Object.entries(data.plugins)) {
+    if (typeof id !== 'string' || !id) continue;
+    const records = installRecords(raw).filter(validInstallRecord);
+    if (records.length === 0) continue;
+    records.sort((a, b) => PLUGIN_SCOPES.indexOf(a.scope) - PLUGIN_SCOPES.indexOf(b.scope));
+    out.push({ id, record: records[0] });
+  }
+  return out;
+}
+
+function readPluginManifest(installPath) {
+  try {
+    const data = JSON.parse(readFileSync(join(installPath, '.claude-plugin', 'plugin.json'), 'utf8'));
+    return isPlainObject(data) ? data : null;
+  } catch {
+    return null; // plugins without a manifest still load from the standard layout
+  }
+}
+
+function pluginAuthor(author) {
+  if (typeof author === 'string') return author.trim();
+  if (isPlainObject(author) && typeof author.name === 'string') return author.name.trim();
+  return '';
+}
+
+function readPluginsNow() {
+  const out = [];
+  for (const { id, record } of installedPluginsNow()) {
+    const manifest = readPluginManifest(record.installPath);
+    const baseName = id.includes('@') ? id.slice(0, id.lastIndexOf('@')) : id;
+    const displayName = typeof manifest?.displayName === 'string' ? manifest.displayName.trim() : '';
+    const version =
+      (typeof record.version === 'string' && record.version.trim()) ||
+      (typeof manifest?.version === 'string' && manifest.version.trim()) ||
+      '';
+    const state = pluginSettingFor(id);
+    const author = pluginAuthor(manifest?.author);
+    out.push({
+      id,
+      name: displayName || baseName,
+      scope: record.scope,
+      version,
+      description: typeof manifest?.description === 'string' ? manifest.description : '',
+      ...(author ? { author } : {}),
+      enabled: state?.enabled === true,
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return out;
+}
+
 const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk', 'auto']);
 /** Modes that project and local settings cannot select on their own; Claude Code ignores them there. */
 const USER_ONLY_MODES = new Set(['bypassPermissions', 'auto']);
@@ -316,7 +436,7 @@ function readConfigNow() {
   }
   skills.sort((a, b) => a.name.localeCompare(b.name));
 
-  return { mcp, skills, toolRules: readToolRules() };
+  return { mcp, skills, plugins: readPluginsNow(), toolRules: readToolRules() };
 }
 
 // --- writing plan ---
@@ -825,6 +945,25 @@ function planSkillToggle(state, change) {
   overrides[name] = enabled ? 'on' : 'off';
 }
 
+function planPluginToggle(state, change) {
+  const { id, enabled } = change;
+  if (typeof id !== 'string' || !id || id.length > 256 || /[\0\r\n]/.test(id)) throw new Error('Invalid plugin.');
+  if (typeof enabled !== 'boolean') throw new Error('Invalid plugin state.');
+  const installed = installedPluginsNow().find((entry) => entry.id === id);
+  if (!installed) throw new Error(`Plugin "${id}" is not installed for this project.`);
+  const current = pluginSettingFor(id);
+  if ((current?.enabled === true) === enabled) return; // already in that state
+
+  // Follow Claude Code's precedence (local > project > user) while keeping shared project settings untouched:
+  // overriding a project-level setting goes to this project's local settings file.
+  const scope = current ? (current.scope === 'user' ? 'user' : 'local') : installed.record.scope === 'user' ? 'user' : 'local';
+  const path = scope === 'user' ? userSettingsPath() : localSettingsPath();
+  const file = loadJsonFile(state, path);
+  file.touched = true;
+  const plugins = ensureObject(file.data, 'enabledPlugins');
+  plugins[id] = enabled;
+}
+
 /** Find every file the change would touch, without writing anything. */
 function plan(change) {
   if (!isPlainObject(change) || typeof change.kind !== 'string') throw new Error('Invalid configuration change.');
@@ -853,6 +992,9 @@ function plan(change) {
       break;
     case 'skill_toggle':
       planSkillToggle(state, change);
+      break;
+    case 'plugin_toggle':
+      planPluginToggle(state, change);
       break;
     default:
       throw new Error('Unknown configuration change.');

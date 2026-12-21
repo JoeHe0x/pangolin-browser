@@ -20,7 +20,7 @@ Pangolin Browser 只做一层"皮"：把本地 Agent（首个目标是 Claude Co
 1. 在 Chrome 侧边栏里与本地 Claude Code 对话，流式显示。
 2. 保留旧项目的 UI 观感、**选取页面元素**、**模型选择**。
 3. 让 Agent 通过浏览器工具读取和操作用户当前标签页，且每个有副作用的操作可被用户确认。
-4. 提供**本地 Agent 的 skill 与 MCP 手动配置**界面。
+4. 提供**本地 Agent 的 skill 与 MCP 手动配置**界面，并可查看、启停已安装插件。
 5. 代码量保持小：扩展 UI + 一个本地 host，不自建 Agent loop。
 
 ### 非目标
@@ -141,16 +141,17 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 页面内容属于不可信输入。界面上标注哪些内容来自网页，确认卡片显示将要执行的具体操作。
 - 在 UI 里放开 Bash 或文件工具时，要有明确的风险提示。
 
-### 4.6 Skill 与 MCP 配置（P1，已实现）
+### 4.6 Skill、MCP 与插件配置（P1，已实现）
 
 作用对象是**本地 Agent 的配置**，扩展不自建存储：
 
-- 列出 Claude Code 已有的 skill 与 MCP server（用户级、项目级）。
+- 列出 Claude Code 已有的 skill、MCP server（用户级、项目级）与已安装的 marketplace 插件。
 - 手动添加、编辑、删除、启用或停用 MCP server（命令、参数、环境变量，或 URL）。
 - 手动添加 skill：选择目录或粘贴 `SKILL.md`。
 - 查看与编辑 skill：展开 skill 行只读查看 `SKILL.md` 全文和附带文件列表；可编辑 `SKILL.md`（只替换该文件，校验规则同添加：frontmatter、`name` 与目录名一致、有 `description`、不超过 500 KB；超过上限时不显示也不允许编辑，避免截断后保存丢内容）。
 - MCP 连接状态：配置加载后由 host 启动已配置的 server（经 SDK 的 `mcpServerStatus()`，空闲 query，`cwd` 同真实对话），返回连接状态、截断后的错误信息和工具列表（名称、描述、只读/破坏性标记）；不返回 env、请求头等配置值。面板用状态点区分已连接、失败、需登录、检测中、已停用。
 - 测试连接：MCP 表单可在保存前单独启动表单里的 server（`strictMcpConfig`，只启动这一个）并显示结果；编辑时"保持不变"的密钥由 host 从已保存配置读取。stdio 会在本机真的启动所填命令，由用户点击按钮触发。
+- 查看与启停插件：从 `~/.claude/plugins/installed_plugins.json` 读取已安装的 marketplace 插件（项目级/本地级只列出属于当前项目文件夹的记录），显示名称、描述、版本、作者和安装作用域；展开可看完整描述与插件 ID。启停按 Claude Code 的 `enabledPlugins` 规则计算生效状态（`local > project > user`，未提及视为停用）：生效设置来自用户级（或用户级安装且尚未被设置提及）时写 `~/.claude/settings.json`，其余写当前项目的 `.claude/settings.local.json`，不改共享的 `.claude/settings.json`。只支持启停，不在扩展内安装、更新或卸载插件；`@synced` 与 Claude Code 内置插件不在此列表。
 - MCP 工具权限：MCP 行展开后按工具列出，每个工具可设"默认 / 始终允许 / 始终询问"。写入 Claude 自己的 `permissions.allow` / `permissions.ask`（规则 `mcp__<server>__<tool>`），由 Claude Code 原生执行，host 的确认回调不变；用户级 server 写 `~/.claude/settings.json`，项目级与本地 server 写项目的 `.claude/settings.local.json`，写入前先从这两个个人文件里移除同一条规则，不改共享的项目 `settings.json`。host 只回传 `mcp__` 开头的规则，不回传 Bash 等其他规则。被 `deny` 规则禁止的工具只显示"已禁止"，不可改；整服务器规则（`mcp__server`、`mcp__server__*`）会在界面上标注。"始终允许"会让该工具不经确认运行，确认弹窗里明确写出这一点；这是用户主动放宽、写进 Claude 设置的，不属于绕过确认。
 - 列表支持搜索、按作用域（用户/项目/本地）分组；操作收进行内菜单；确认弹窗先用一句话说明更改，diff 按文件折叠（添加与编辑默认展开）。确认步骤不省略。
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
@@ -285,7 +286,7 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
 
 状态说明（2026-12-17）：
 
-- M4：会话列表与恢复（§4.7）与 Skill 与 MCP 配置页（§4.6）已实现。配置页可列出、添加、编辑、删除、启用或停用
+- M4：会话列表与恢复（§4.7）与 Skill、MCP 与插件配置页（§4.6）已实现。配置页可列出、添加、编辑、删除、启用或停用
   用户/项目/本地 MCP server 与 skill；写入前由 host 生成 diff 并经用户确认，密钥值不回显（编辑时留空保留原值，
   diff 仅显示脱敏指纹）。已在 Chrome 中使用 360px 侧边栏宽度和临时 HOME 验证增删改、启停、粘贴与文件夹添加 skill、
   取消与确认写入（当时项目级配置只能指向 home，现已支持选择项目文件夹，见 §4.6）。
@@ -296,6 +297,8 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
   普通浏览器里用 360px 宽度点过：加载构建产物，配合模拟的 `chrome.*` 与假 host（只按协议回复）。
   **尚未在真实 Chrome 侧边栏、真实 host 的系统文件夹对话框和英文界面下逐项复核。**
 - M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
+  之后又加入插件列表与启停（见 §4.6）：用临时 HOME 在命令行驱动 host 验证读取 `installed_plugins.json`、插件元数据、
+  `user > project > local` 覆盖规则、diff 预览/应用，以及只写个人设置而不改共享项目设置。
   安装流程在临时目录里按发布包完整走过一遍（解压、安装依赖、注册、按 Chrome 的方式启动 host、卸载），
   **尚未在没有 Node、没有登录 Claude 的干净 Windows 机器上验证**；扩展仍需手动"加载已解压的扩展程序"。
   macOS 已支持源码方式注册 host（`npm run host:install`，生成 `host/host.sh`），发布安装包仍只支持 Windows。
