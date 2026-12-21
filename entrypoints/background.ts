@@ -1,4 +1,4 @@
-import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -40,11 +40,44 @@ export default defineBackground(() => {
   const floatingOpenKey = (tabId: number) => `pangolin.floatingOpen.${tabId}`;
   chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove(floatingOpenKey(tabId)));
 
+  // The one chat iframe each tab's floating script may load: its id, and once it has started, the Chrome frame it
+  // runs in. Only that frame gets in; another iframe carrying the same id (the page read it somehow) does not.
+  type FloatingFrame = { frameId: string; chromeFrameId?: number };
+  const floatingFrameKey = (tabId: number) => `pangolin.floatingFrame.${tabId}`;
+  chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove(floatingFrameKey(tabId)));
+  let frameClaims = Promise.resolve();
+  const claimFloatingFrame = (tabId: number, frameId: string, chromeFrameId: number) => {
+    const run = async () => {
+      const key = floatingFrameKey(tabId);
+      const saved = (await chrome.storage.session.get(key))[key] as FloatingFrame | undefined;
+      if (saved?.frameId !== frameId) return false;
+      if (saved.chromeFrameId === undefined) await chrome.storage.session.set({ [key]: { ...saved, chromeFrameId } satisfies FloatingFrame });
+      else if (saved.chromeFrameId !== chromeFrameId) return false;
+      return true;
+    };
+    const claim = frameClaims.then(run, run);
+    frameClaims = claim.then(() => {}, () => {});
+    return claim;
+  };
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type === 'pangolin.elect') {
       const documentId = sender.documentId;
       if (!documentId) return;
       void electChatLeader(String(msg.clientId), documentId, sender.tab?.id).then(sendResponse);
+      return true;
+    }
+    if (msg?.type === FLOATING_FRAME) {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined || sender.frameId === undefined || typeof msg.frameId !== 'string') return;
+      if (!sender.url?.startsWith(chrome.runtime.getURL('/'))) {
+        // The page's floating script (top frame only) announcing its next chat iframe.
+        if (sender.frameId !== 0) return;
+        const frame: FloatingFrame = { frameId: msg.frameId };
+        void chrome.storage.session.set({ [floatingFrameKey(tabId)]: frame }).then(() => sendResponse(true), () => sendResponse(false));
+        return true;
+      }
+      void claimFloatingFrame(tabId, msg.frameId, sender.frameId).then(sendResponse, () => sendResponse(false));
       return true;
     }
     if (msg?.type === 'pangolin.leave') void dropChatLeader((leader) => leader.clientId === msg.clientId);

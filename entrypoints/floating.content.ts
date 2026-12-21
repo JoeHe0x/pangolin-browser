@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { CHAT_ACTIVITY_KEY, FLOATING_INBOX_KEY, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -101,7 +101,7 @@ export default defineContentScript({
     const closeButton = root.querySelector<HTMLElement>('.close')!;
     const status = root.querySelector<HTMLElement>('.status')!;
     const badge = root.querySelector<HTMLElement>('.badge')!;
-    const frameId = crypto.randomUUID();
+    let frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
     let pinned = false;
     let activity: ChatActivity | undefined;
@@ -254,11 +254,20 @@ export default defineContentScript({
       else if (open) place(winPos?.right ?? parseFloat(host.style.right), winPos?.bottom ?? parseFloat(host.style.bottom));
       else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
       if (open && !frame) {
-        frame = document.createElement('iframe');
+        // A new id for every iframe: background lets only the first frame that shows it run the chat.
+        frameId = crypto.randomUUID();
+        const id = frameId;
+        const created = (frame = document.createElement('iframe'));
         frame.className = 'frame';
-        frame.src = `${chrome.runtime.getURL('/sidepanel.html')}#${frameId}`;
         frame.allow = 'clipboard-read; clipboard-write';
         handle.after(frame);
+        // Load it once background knows the id, or the chat would find itself unannounced and stay blank.
+        void chrome.runtime.sendMessage({ type: FLOATING_FRAME, frameId: id }).then(
+          () => {
+            if (frame === created) created.src = `${chrome.runtime.getURL('/sidepanel.html')}#${id}`;
+          },
+          () => {},
+        );
       }
       scheduleUnload();
       markSeen();

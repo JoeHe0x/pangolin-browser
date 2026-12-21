@@ -17,6 +17,12 @@ export const IS_LEADER_TAB = 'pangolin.isLeaderTab';
  * asks, so a window left open stays open when the tab goes on to another page.
  */
 export const FLOATING_TAB_OPEN = 'pangolin.floatingTabOpen';
+/**
+ * `{ frameId }`. Floating content script -> background: the chat iframe it is about to load. Chat iframe ->
+ * background: whether it is that iframe. The page is public to every site, so an iframe any other page embeds must
+ * not run the chat (it could hide it and trick clicks onto a permission card).
+ */
+export const FLOATING_FRAME = 'pangolin.floatingFrame';
 /** Floating content script -> background: a page showing the floating UI is in front (it can take over from the standalone window). */
 export const FLOATING_SHOWN = 'pangolin.floatingShown';
 /** background -> standalone chat window: whether a reply is running or waiting for the user, so the window must stay. */
