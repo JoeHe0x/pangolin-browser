@@ -2,12 +2,12 @@ import { GET_TAB_ZOOM, getUiMode, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
-type ChatLeader = { clientId: string; documentId: string };
+type ChatLeader = { clientId: string; documentId: string; tabId?: number };
 
 export default defineBackground(() => {
   let election = Promise.resolve<unknown>(undefined);
 
-  const electChatLeader = (clientId: string, documentId: string) => {
+  const electChatLeader = (clientId: string, documentId: string, tabId?: number) => {
     const run = async () => {
       const saved = (await chrome.storage.local.get(CHAT_LEADER_KEY))[CHAT_LEADER_KEY] as ChatLeader | undefined;
       if (saved?.documentId === documentId) return { leader: true, leaderId: clientId };
@@ -15,28 +15,34 @@ export default defineBackground(() => {
         const alive = await chrome.runtime.getContexts({ documentIds: [saved.documentId] }).catch(() => []);
         if (alive.length) return { leader: false, leaderId: saved.clientId };
       }
-      await chrome.storage.local.set({ [CHAT_LEADER_KEY]: { clientId, documentId } satisfies ChatLeader });
+      await chrome.storage.local.set({ [CHAT_LEADER_KEY]: { clientId, documentId, tabId } satisfies ChatLeader });
       return { leader: true, leaderId: clientId };
     };
     election = election.then(run, run);
     return election;
   };
+  // The leader is gone: clear it and tell the followers, so one takes over right away.
+  const dropChatLeader = async (isLeader: (leader: ChatLeader) => boolean) => {
+    const saved = (await chrome.storage.local.get(CHAT_LEADER_KEY))[CHAT_LEADER_KEY] as ChatLeader | undefined;
+    if (!saved || !isLeader(saved)) return;
+    await chrome.storage.local.remove(CHAT_LEADER_KEY);
+    await chrome.runtime.sendMessage({ type: 'pangolin.leaderLeft', leaderId: saved.clientId }).catch(() => {});
+  };
+  // A tab Chrome discards to save memory, or one that closes without running pagehide, never says goodbye; without
+  // this the followers would only notice at their next periodic election.
+  chrome.tabs.onUpdated.addListener((tabId, info) => {
+    if (info.discarded) void dropChatLeader((leader) => leader.tabId === tabId);
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => void dropChatLeader((leader) => leader.tabId === tabId));
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type === 'pangolin.elect') {
       const documentId = sender.documentId;
       if (!documentId) return;
-      void electChatLeader(String(msg.clientId), documentId).then(sendResponse);
+      void electChatLeader(String(msg.clientId), documentId, sender.tab?.id).then(sendResponse);
       return true;
     }
-    if (msg?.type === 'pangolin.leave') {
-      void chrome.storage.local.get(CHAT_LEADER_KEY).then(async (r) => {
-        const saved = r[CHAT_LEADER_KEY] as ChatLeader | undefined;
-        if (!saved || saved.clientId !== msg.clientId) return;
-        await chrome.storage.local.remove(CHAT_LEADER_KEY);
-        await chrome.runtime.sendMessage({ type: 'pangolin.leaderLeft', leaderId: saved.clientId }).catch(() => {});
-      });
-    }
+    if (msg?.type === 'pangolin.leave') void dropChatLeader((leader) => leader.clientId === msg.clientId);
     if (msg?.type === GET_TAB_ZOOM) {
       const tabId = sender.tab?.id;
       if (tabId === undefined) {
