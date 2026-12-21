@@ -2,6 +2,8 @@
   import { t } from '../../lib/i18n.svelte';
   import Blocks from '@lucide/svelte/icons/blocks';
   import Plus from '@lucide/svelte/icons/plus';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import X from '@lucide/svelte/icons/x';
   import { Button } from '@/lib/components/ui/button';
   import { onMount } from 'svelte';
   import * as MessageScroller from '@/lib/components/ui/message-scroller';
@@ -30,7 +32,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FOCUS_FLOATING, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -39,6 +41,12 @@
   const ready = $derived(host.status === 'ready');
   const landing = $derived(host.messages.length === 0 && !host.error && !host.loadingSession);
   const turns = $derived(groupTurns(host.messages, host.busy));
+  const resumable = $derived(
+    !!host.interrupted &&
+      !host.loadingSession &&
+      (host.interrupted.sessionId === undefined || host.interrupted.sessionId === host.currentSessionId) &&
+      (!!host.interrupted.text || !!host.interrupted.sessionId || host.messages.some((m) => m.role === 'user')),
+  );
 
   // Changes whenever the transcript grows, so find and the "New messages" pill can follow a streaming reply.
   const contentVersion = $derived.by(() => {
@@ -80,6 +88,15 @@
 
   // Inside the floating window's iframe, the page-side ask bar hands its text over through storage; send it once connected.
   const frameId = window.top !== window ? location.hash.slice(1) : '';
+  onMount(() => {
+    if (!frameId) return;
+    const onmessage = (msg: unknown) => {
+      const message = msg as { type?: string; frameId?: string } | null;
+      if (message?.type === FOCUS_FLOATING && message.frameId === frameId) composer?.focus();
+    };
+    chrome.runtime.onMessage.addListener(onmessage);
+    return () => chrome.runtime.onMessage.removeListener(onmessage);
+  });
   let inbox = $state<string[]>([]);
   $effect(() => {
     if (frameId) void chrome.storage.local.set({ [HOST_STATUS_KEY]: host.status });
@@ -101,7 +118,7 @@
     if (!frameId) return;
     const onkeydown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
-      void chrome.runtime.sendMessage({ type: TOGGLE_FLOATING, open: false }).catch(() => {});
+      void chrome.runtime.sendMessage({ type: TOGGLE_FLOATING, open: false, restoreFocus: true }).catch(() => {});
     };
     window.addEventListener('keydown', onkeydown);
     return () => window.removeEventListener('keydown', onkeydown);
@@ -263,6 +280,18 @@
   </MessageScroller.Provider>
 
   <footer class="relative shrink-0 px-2.5 pb-2 pt-0">
+    {#if resumable}
+      <div role="status" class="mb-2 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+        <RotateCcw class="size-3.5 shrink-0 text-warning" />
+        <p class="min-w-0 flex-1 text-foreground">{t('The reply was interrupted when the page navigated or closed.')}</p>
+        <Button size="sm" variant="secondary" disabled={!ready || host.busy} onclick={() => host.continueInterrupted()}>
+          {t('Continue')}
+        </Button>
+        <Button size="icon-sm" variant="ghost" aria-label={t('Dismiss')} onclick={() => host.dismissInterrupted()}>
+          <X />
+        </Button>
+      </div>
+    {/if}
     {#if fullAccessNotice}
       <div class="pointer-events-none absolute inset-x-2.5 bottom-full z-30 mb-2 flex justify-center">
         <div role="alert" class="pill-in flex max-w-sm items-start gap-2 rounded-xl border border-warning/40 bg-popover px-3 py-2 text-xs text-warning shadow-composer">

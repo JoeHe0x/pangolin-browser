@@ -3,7 +3,7 @@ import { contextBlocks, imageBlocks, largeFiles, sharedTabBlock, type Attachment
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
-import { queryBrowserTabs } from './ui-mode';
+import { INTERRUPTED_TURN_KEY, IN_FLIGHT_TURN_KEY, queryBrowserTabs, type InterruptedTurn, type InFlightTurn } from './ui-mode';
 import { cleanTitle, loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
 import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type ContextUsage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
@@ -24,6 +24,7 @@ export type QueuedMessage = { text: string; elements?: PickedElement[]; attachme
 export type HostStatus = 'connecting' | 'ready' | 'disconnected';
 /** Runs arbitrary JavaScript in the page, so it is confirmed every time: "allow for this chat" does not apply. */
 const ALWAYS_ASK = 'mcp__browser__evaluate';
+const CONTINUE_NOTE = 'The previous reply was interrupted. Continue the unfinished task from where it stopped. Do not repeat work that is already complete.';
 const PREFERENCE_KEY = 'pangolin.modelPreference';
 const PROJECT_KEY = 'pangolin.project';
 const USAGE_KEY = 'pangolin.contextUsage';
@@ -47,6 +48,10 @@ type HostState = {
   error: string | null;
   messages: ChatMessage[];
   busy: boolean;
+  /** Session reported for the run in progress, once the host started it. */
+  runSessionId: string | null;
+  /** A reply whose leader page went away, waiting for the user to continue it. */
+  interrupted: InterruptedTurn | null;
   permission: PermissionPrompt | null;
   question: { requestId: string; questions: AgentQuestion[] } | null;
   models: ModelOption[];
@@ -96,6 +101,8 @@ type RemoteMethod =
   | 'retry'
   | 'edit'
   | 'cancel'
+  | 'continueInterrupted'
+  | 'dismissInterrupted'
   | 'newChat'
   | 'answerPermission'
   | 'answerQuestion'
@@ -116,7 +123,7 @@ type RemoteMethod =
   | 'applyConfig';
 
 type SyncMessage =
-  | { type: 'pangolin.hello'; from: string }
+  | { type: 'pangolin.hello'; from: string; visible?: boolean }
   | { type: 'pangolin.leaderLeft'; leaderId: string }
   | { type: 'state'; from: string; to?: string; state: HostState }
   | { type: 'rpc'; from: string; to: string; id: string; method: RemoteMethod; args: unknown[] }
@@ -129,6 +136,8 @@ type SyncMessage =
 export class HostConnection {
   status = $state<HostStatus>('connecting');
   error = $state<string | null>(null);
+  /** A reply cut off when its leader page navigated or closed; the user can continue it from here. */
+  interrupted = $state<InterruptedTurn | null>(null);
   messages = $state<ChatMessage[]>([]);
   busy = $state(false);
   permission = $state<PermissionPrompt | null>(null);
@@ -181,6 +190,9 @@ export class HostConnection {
   #suggestLoading = new Map<string, Promise<string[]>>();
   #projectLoaded: Promise<void> = Promise.resolve();
   #sessionId: string | undefined;
+  #runSessionId: string | null = null;
+  #inFlight: InFlightTurn | null = null;
+  #interruptedLoaded: Promise<void> = Promise.resolve();
   #activeId: string | null = null;
   #cancelled = false;
   #firstPrompt = '';
@@ -198,8 +210,10 @@ export class HostConnection {
   #electTimer: ReturnType<typeof setInterval> | null = null;
   #releaseLeaderLock: (() => void) | null = null;
   #stopped = false;
-  #syncRoot: (() => void) | null = null;
-  #syncTimer: ReturnType<typeof setTimeout> | null = null;
+  #receiving = false;
+  #visibilityListener: (() => void) | null = null;
+  #publishRoot: (() => void) | null = null;
+  #visible = new Set<string>();
   #rpcPending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   /**
    * Ids of the message and queue objects. The leader keeps one object per entry and edits it in place, and the
@@ -242,27 +256,27 @@ export class HostConnection {
     this.#onRuntimeMessage = (message, sender) => {
       if (sender.id === chrome.runtime.id) this.#onSyncMessage(message as SyncMessage);
     };
-    chrome.runtime.onMessage.addListener(this.#onRuntimeMessage);
-    void this.#elect();
-    this.#electTimer = setInterval(() => {
-      if (!this.#leader) void this.#elect();
-    }, 15_000);
+    this.#visibilityListener = () => this.#onVisibilityChange();
+    document.addEventListener('visibilitychange', this.#visibilityListener);
+    this.#onVisibilityChange();
   }
 
   #stopSync() {
     const alive = Boolean(chrome.runtime?.id);
-    if (this.#leader && alive) {
-      void chrome.runtime.sendMessage({ type: 'pangolin.leave', clientId: this.#id }).catch(() => {});
+    if (alive) {
+      if (this.#leader) void chrome.runtime.sendMessage({ type: 'pangolin.leave', clientId: this.#id }).catch(() => {});
+      else if (this.#leaderId && document.visibilityState === 'visible') this.#sendSync({ type: 'pangolin.hello', from: this.#id, visible: false });
     }
-    if (this.#syncTimer) clearTimeout(this.#syncTimer);
-    this.#syncTimer = null;
-    if (this.#electTimer) clearInterval(this.#electTimer);
-    this.#electTimer = null;
-    this.#syncRoot?.();
-    this.#syncRoot = null;
+    this.#stopElectTimer();
+    if (this.#visibilityListener) document.removeEventListener('visibilitychange', this.#visibilityListener);
+    this.#visibilityListener = null;
+    this.#publishRoot?.();
+    this.#publishRoot = null;
+    this.#visible.clear();
     this.#releaseLeaderLock?.();
     this.#releaseLeaderLock = null;
-    if (this.#onRuntimeMessage && alive) chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
+    if (this.#receiving && this.#onRuntimeMessage && alive) chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
+    this.#receiving = false;
     this.#onRuntimeMessage = null;
     for (const pending of this.#rpcPending.values()) {
       clearTimeout(pending.timer);
@@ -271,8 +285,51 @@ export class HostConnection {
     this.#rpcPending.clear();
   }
 
-  async #elect() {
+  #onVisibilityChange() {
     if (this.#stopped) return;
+    if (document.visibilityState === 'hidden') {
+      if (!this.#leader) {
+        this.#syncPresence(false);
+        this.#stopElectTimer();
+      }
+      this.#updateReceiving();
+      return;
+    }
+    this.#updateReceiving();
+    if (!this.#leader) {
+      this.#startElectTimer();
+      void this.#elect();
+    }
+  }
+
+  /** Hidden followers stop listening until they are back in front, then pull one fresh snapshot with hello. */
+  #updateReceiving() {
+    if (this.#stopped || !this.#onRuntimeMessage) return;
+    const shouldReceive = this.#leader || document.visibilityState === 'visible' || this.#rpcPending.size > 0;
+    if (shouldReceive === this.#receiving) return;
+    if (shouldReceive) chrome.runtime.onMessage.addListener(this.#onRuntimeMessage);
+    else chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
+    this.#receiving = shouldReceive;
+  }
+
+  #startElectTimer() {
+    if (this.#electTimer || this.#leader) return;
+    this.#electTimer = setInterval(() => {
+      if (!this.#leader && document.visibilityState === 'visible') void this.#elect();
+    }, 15_000);
+  }
+
+  #stopElectTimer() {
+    if (this.#electTimer) clearInterval(this.#electTimer);
+    this.#electTimer = null;
+  }
+
+  #syncPresence(visible: boolean) {
+    if (!this.#leader && this.#leaderId) this.#sendSync({ type: 'pangolin.hello', from: this.#id, visible });
+  }
+
+  async #elect() {
+    if (this.#stopped || this.#leader) return;
     try {
       const result = await chrome.runtime.sendMessage({ type: 'pangolin.elect', clientId: this.#id }) as
         | { leader?: boolean; leaderId?: string | null }
@@ -284,7 +341,7 @@ export class HostConnection {
       }
       if (result?.leaderId) {
         this.#leaderId = result.leaderId;
-        this.#sendSync({ type: 'pangolin.hello', from: this.#id });
+        if (document.visibilityState === 'visible') this.#syncPresence(true);
       }
     } catch {
     }
@@ -298,27 +355,65 @@ export class HostConnection {
     if (this.#leader) return;
     this.#leader = true;
     this.#leaderId = this.#id;
+    this.#stopElectTimer();
+    this.#visible.clear();
+    this.#updateReceiving(); // A leader always listens for hello and RPC messages, even from a hidden tab.
     // Chrome does not freeze a background page that holds a Web Lock. A frozen leader would stall every chat window
     // until its tab is shown again, so hold one for as long as this page leads. The name is ours alone: nothing waits.
     void navigator.locks.request(`pangolin.chatLeader.${this.#id}`, () => new Promise<void>((resolve) => (this.#releaseLeaderLock = resolve)));
+    let fallback: InterruptedTurn | null = null;
     if (this.busy) {
       const turn = this.messages.findLast((m) => m.role === 'user');
       if (turn?.role === 'user' && turn.endedAt === undefined) {
         turn.endedAt = Date.now();
         turn.outcome = 'interrupted';
+        fallback = {
+          ...(this.#runSessionId ? { sessionId: this.#runSessionId } : {}),
+          ...(this.project ? { cwd: this.project } : {}),
+          text: turn.text,
+          ...(turn.startedAt ? { startedAt: turn.startedAt } : {}),
+          interruptedAt: Date.now(),
+        };
       }
       this.busy = false;
+      this.#runSessionId = null;
       this.permission = null;
       this.question = null;
     }
+    this.#interruptedLoaded = this.#loadInterrupted(fallback);
     this.#connectHost();
-    this.#publishState();
-    this.#syncRoot = $effect.root(() => {
-      $effect(() => {
-        this.#snapshot();
-        this.#schedulePublish();
-      });
-    });
+  }
+
+  async #loadInterrupted(fallback: InterruptedTurn | null) {
+    let saved: InterruptedTurn | undefined;
+    try {
+      if (chrome.runtime?.id) saved = (await chrome.storage.session.get(INTERRUPTED_TURN_KEY))[INTERRUPTED_TURN_KEY] as InterruptedTurn | undefined;
+    } catch {
+    }
+    if (this.#stopped) return;
+    const turn = saved
+      ? {
+          ...saved,
+          ...(saved.sessionId ?? fallback?.sessionId ? { sessionId: saved.sessionId ?? fallback?.sessionId } : {}),
+          ...(saved.cwd ?? fallback?.cwd ? { cwd: saved.cwd ?? fallback?.cwd } : {}),
+          ...(saved.text ?? fallback?.text ? { text: saved.text ?? fallback?.text } : {}),
+          ...(saved.startedAt ?? fallback?.startedAt ? { startedAt: saved.startedAt ?? fallback?.startedAt } : {}),
+        }
+      : fallback;
+    if (!turn) return;
+    this.interrupted = turn;
+    if (!saved && chrome.runtime?.id) void chrome.storage.session.set({ [INTERRUPTED_TURN_KEY]: turn }).catch(() => {});
+  }
+
+  #setInFlight(turn: InFlightTurn | null) {
+    this.#inFlight = turn;
+    if (!chrome.runtime?.id) return;
+    if (turn) void chrome.storage.session.set({ [IN_FLIGHT_TURN_KEY]: turn }).catch(() => {});
+    else void chrome.storage.session.remove(IN_FLIGHT_TURN_KEY).catch(() => {});
+  }
+
+  #updateInFlight(patch: Partial<InFlightTurn>) {
+    if (this.#inFlight) this.#setInFlight({ ...this.#inFlight, ...patch });
   }
 
   #connectHost() {
@@ -338,10 +433,12 @@ export class HostConnection {
       if (msg.type === 'ready') {
         this.status = 'ready';
         this.hostVersion = msg.version;
-        void this.#projectLoaded.then(() => {
+        void this.#projectLoaded.then(async () => {
           if (this.#port !== port) return;
           this.#post({ type: 'list_models', cwd: this.project ?? undefined } satisfies ClientMessage);
-          return this.#restoreLatest();
+          await this.#interruptedLoaded;
+          if (this.#port !== port) return;
+          await this.#restoreLatest();
         });
         return;
       }
@@ -412,8 +509,10 @@ export class HostConnection {
       switch (msg.type) {
         case 'session':
           this.#sessionId = msg.sessionId;
+          this.#runSessionId = msg.sessionId;
           this.currentSessionId = msg.sessionId;
           this.#remember(msg.sessionId);
+          this.#updateInFlight({ sessionId: msg.sessionId });
           this.activeModelId = msg.model;
           if (msg.permissionMode) this.permissionMode = msg.permissionMode;
           break;
@@ -510,6 +609,8 @@ export class HostConnection {
       error: this.error,
       messages: $state.snapshot(this.messages),
       busy: this.busy,
+      runSessionId: this.#runSessionId,
+      interrupted: this.interrupted ? $state.snapshot(this.interrupted) : null,
       permission: $state.snapshot(this.permission),
       question: $state.snapshot(this.question),
       models: $state.snapshot(this.models),
@@ -571,12 +672,22 @@ export class HostConnection {
     });
   }
 
-  #schedulePublish() {
-    if (!this.#leader || this.#syncTimer) return;
-    this.#syncTimer = setTimeout(() => {
-      this.#syncTimer = null;
-      this.#publishState();
-    }, 40);
+  /** Only keep publishing while at least one visible follower is listening; hidden ones pull with hello when shown. */
+  #syncPublishEffect() {
+    const should = this.#leader && this.#visible.size > 0 && !this.#stopped;
+    if (should && !this.#publishRoot) {
+      this.#publishRoot = $effect.root(() => {
+        $effect(() => {
+          // Reading the snapshot subscribes to every field and nested message. A port message flushes this in a
+          // microtask, so publishing does not depend on timers that Chrome throttles in hidden tabs.
+          const state = this.#snapshot();
+          this.#sendSync({ type: 'state', from: this.#id, state } satisfies SyncMessage);
+        });
+      });
+    } else if (!should && this.#publishRoot) {
+      this.#publishRoot();
+      this.#publishRoot = null;
+    }
   }
 
   #publishState(to?: string) {
@@ -597,6 +708,8 @@ export class HostConnection {
     this.messages = this.#reuse(this.messages, state.messages, state.messageIds);
     this.#tag(this.messages, state.messageIds);
     this.busy = state.busy;
+    this.#runSessionId = state.runSessionId;
+    this.interrupted = state.interrupted;
     this.permission = state.permission;
     this.question = state.question;
     this.models = state.models;
@@ -631,11 +744,20 @@ export class HostConnection {
       return;
     }
     if (message.type === 'pangolin.hello') {
-      if (this.#leader && message.from !== this.#id) this.#publishState(message.from);
+      if (!this.#leader || message.from === this.#id) return;
+      if (message.visible === false) {
+        this.#visible.delete(message.from);
+        this.#syncPublishEffect();
+        return;
+      }
+      const first = this.#visible.size === 0;
+      this.#visible.add(message.from);
+      this.#syncPublishEffect();
+      if (!first) this.#publishState(message.from);
       return;
     }
     if (message.type === 'state') {
-      if (this.#leader || (message.to && message.to !== this.#id)) return;
+      if (this.#leader || document.visibilityState === 'hidden' || (message.to && message.to !== this.#id)) return;
       this.#applyState(message.state);
       return;
     }
@@ -658,7 +780,7 @@ export class HostConnection {
   #rpc(method: RemoteMethod, args: unknown[], timeoutMs = 300_000): Promise<unknown> {
     if (!this.#leaderId) return Promise.reject(new Error(t('The local host is not connected.')));
     const id = crypto.randomUUID();
-    return new Promise((resolve, reject) => {
+    const request = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#rpcPending.delete(id);
         reject(new Error(t('The other chat window did not respond.')));
@@ -672,6 +794,8 @@ export class HostConnection {
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });
+    this.#updateReceiving(); // keep listening for the answer even if the page went hidden meanwhile
+    return request.finally(() => this.#updateReceiving());
   }
 
   async #answerRpc(message: Extract<SyncMessage, { type: 'rpc' }>) {
@@ -712,6 +836,12 @@ export class HostConnection {
         return this.#editAt(args[0] as number, args[1] as string, args[2] as SendTarget);
       case 'cancel':
         this.cancel();
+        return;
+      case 'continueInterrupted':
+        this.continueInterrupted();
+        return;
+      case 'dismissInterrupted':
+        this.dismissInterrupted();
         return;
       case 'newChat':
         this.newChat();
@@ -801,14 +931,29 @@ export class HostConnection {
     };
     // Switching between browser windows activates no tab; the standalone chat window follows the window in front.
     const onFocusChanged = () => void refresh();
-    chrome.tabs.onActivated.addListener(onActivated);
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.windows.onFocusChanged.addListener(onFocusChanged);
-    void refresh();
-    return () => {
+    let watching = false;
+    const start = () => {
+      if (watching) return;
+      watching = true;
+      chrome.tabs.onActivated.addListener(onActivated);
+      chrome.tabs.onUpdated.addListener(onUpdated);
+      chrome.windows.onFocusChanged.addListener(onFocusChanged);
+      void refresh();
+    };
+    const stop = () => {
+      if (!watching) return;
+      watching = false;
+      sequence++;
       chrome.tabs.onActivated.removeListener(onActivated);
       chrome.tabs.onUpdated.removeListener(onUpdated);
       chrome.windows.onFocusChanged.removeListener(onFocusChanged);
+    };
+    const onVisibility = () => (document.visibilityState === 'visible' ? start() : stop());
+    document.addEventListener('visibilitychange', onVisibility);
+    onVisibility();
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
     };
   }
 
@@ -917,6 +1062,42 @@ export class HostConnection {
     if (!this.#activeId) void this.#dispatch(user.text, user.elements, user.attachments ?? [], target);
   }
 
+  /** Continue the interrupted turn: resume the confirmed session, or re-send a prompt that never reached Claude. */
+  continueInterrupted() {
+    if (!this.#leader) {
+      void this.#rpc('continueInterrupted', []);
+      return;
+    }
+    const turn = this.interrupted;
+    if (!turn || this.busy || this.loadingSession || this.status !== 'ready' || !this.#port) return;
+    if (turn.sessionId) {
+      if (this.#sessionId !== turn.sessionId) return;
+      void this.#captureTarget().then((target) => {
+        if (this.#leader && this.status === 'ready' && !this.#activeId) void this.#dispatch(t('Continue'), undefined, [], target, CONTINUE_NOTE);
+      });
+      return;
+    }
+    const last = this.messages.findLast((m) => m.role === 'user');
+    const text = turn.text ?? (last?.role === 'user' ? last.text : undefined);
+    if (!text) return;
+    void this.#captureTarget().then((target) => {
+      if (this.#leader && this.status === 'ready' && !this.#activeId) void this.#dispatch(text, undefined, [], target);
+    });
+  }
+
+  dismissInterrupted() {
+    if (!this.#leader) {
+      void this.#rpc('dismissInterrupted', []);
+      return;
+    }
+    this.#clearInterrupted();
+  }
+
+  #clearInterrupted() {
+    if (this.interrupted) this.interrupted = null;
+    if (chrome.runtime?.id) void chrome.storage.session.remove(INTERRUPTED_TURN_KEY).catch(() => {});
+  }
+
   /** Edit an earlier prompt: fork the chat just before it and send the new text from there. */
   edit(user: UserItem, text: string) {
     const index = this.messages.indexOf(user);
@@ -959,15 +1140,19 @@ export class HostConnection {
     void this.#dispatch(edit.text, edit.elements, edit.attachments ?? [], edit.target);
   }
 
-  async #dispatch(text: string, elements: PickedElement[] | undefined, attachments: Attachment[], target: SendTarget) {
+  async #dispatch(text: string, elements: PickedElement[] | undefined, attachments: Attachment[], target: SendTarget, contextNote?: string) {
     if (this.status !== 'ready' || !this.#port || this.#activeId) return;
     const id = crypto.randomUUID();
+    const startedAt = Date.now();
     this.#cancelled = false;
     this.#activeId = id; // claim the slot before awaiting so a second send cannot interleave
+    this.#runSessionId = null;
     this.error = null;
     this.busy = true;
+    this.#clearInterrupted();
+    this.#setInFlight({ clientId: this.#id, text, startedAt, ...(this.project ? { cwd: this.project } : {}) });
     if (!this.#sessionId) this.#firstPrompt = text;
-    this.messages.push({ role: 'user', text, elements, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt: Date.now() });
+    this.messages.push({ role: 'user', text, elements, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt });
     // Browser tools act on the tab that was active in the window that sent the request, if it was sharing.
     const active = target.sharing && target.tab ? await chrome.tabs.get(target.tab.id).catch(() => null) : null;
     // Keep working in the agent's own tab while the user stays on the same tab; switching tabs shares the new one.
@@ -985,7 +1170,7 @@ export class HostConnection {
       type: 'prompt',
       id,
       text,
-      context: [...contextBlocks(attachments), ...sharedContext, ...(elements ? [describePicked(elements)] : [])],
+      context: [...contextBlocks(attachments), ...sharedContext, ...(elements ? [describePicked(elements)] : []), ...(contextNote ? [contextNote] : [])],
       images: imageBlocks(attachments),
       files: largeFiles(attachments),
       sessionId: this.#sessionId,
@@ -1138,8 +1323,10 @@ export class HostConnection {
       return;
     }
     const id = this.#activeId;
-    if (id) this.#cancelled = true;
-    if (id) this.#post({ type: 'cancel', id } satisfies ClientMessage);
+    if (!id) return;
+    this.#cancelled = true;
+    this.#post({ type: 'cancel', id } satisfies ClientMessage);
+    this.#setInFlight(null); // the user stopped it, so there is nothing to offer to continue
   }
 
   setModel(value: string | null) {
@@ -1227,6 +1414,10 @@ export class HostConnection {
 
   /** Start a fresh conversation: stop any run, drop its late events, forget the Claude session. */
   newChat() {
+    this.#newChat(false);
+  }
+
+  #newChat(keepInterrupted: boolean) {
     if (!this.#leader) {
       void this.#rpc('newChat', []);
       return;
@@ -1243,6 +1434,7 @@ export class HostConnection {
     this.#allowedTools.clear();
     this.messages = [];
     this.error = null;
+    if (!keepInterrupted) this.#clearInterrupted();
   }
 
   answerPermission(allow: boolean, forChat = false) {
@@ -1323,6 +1515,7 @@ export class HostConnection {
 
   /** On first connect, pick up where the last chat left off. */
   async #restoreLatest() {
+    await this.#interruptedLoaded;
     this.sessions = await loadSessionRecords();
     this.sessionsLoaded = true;
     if (this.status !== 'ready') return;
@@ -1332,17 +1525,22 @@ export class HostConnection {
         sessions: this.sessions.map((record) => ({ sessionId: record.id, cwd: record.cwd })),
       } satisfies ClientMessage);
     }
-    const latest = this.sessions[0];
-    if (latest && this.messages.length === 0 && !this.#sessionId) this.openSession(latest.id);
+    const interrupted = this.interrupted;
+    const latest = (interrupted?.sessionId && this.sessions.find((r) => r.id === interrupted.sessionId)) || this.sessions[0];
+    if (latest && this.messages.length === 0 && !this.#sessionId) this.#openSession(latest.id, true);
   }
 
   openSession(sessionId: string) {
+    this.#openSession(sessionId, false);
+  }
+
+  #openSession(sessionId: string, keepInterrupted: boolean) {
     if (!this.#leader) {
       void this.#rpc('openSession', [sessionId]);
       return;
     }
     if (sessionId === this.#sessionId && !this.loadingSession) return;
-    this.newChat(); // stops any run and drops its late events
+    this.#newChat(keepInterrupted); // stops any run and drops its late events
     this.#sessionId = sessionId;
     this.currentSessionId = sessionId;
     this.loadingSession = true;
@@ -1370,6 +1568,19 @@ export class HostConnection {
           ? { role: 'thinking', text: item.text, startedAt: 0, endedAt: 0 }
           : item,
     );
+    const interrupted = this.interrupted;
+    const applies =
+      interrupted &&
+      (interrupted.sessionId
+        ? interrupted.sessionId === sessionId
+        : !interrupted.text || items.some((item) => item.role === 'user' && item.text === interrupted.text));
+    if (applies) {
+      const lastUser = this.messages.findLast((m) => m.role === 'user');
+      if (lastUser?.role === 'user') {
+        lastUser.outcome = 'interrupted';
+        if (!interrupted.sessionId) this.interrupted = { ...interrupted, sessionId, text: interrupted.text ?? lastUser.text };
+      }
+    }
   }
 
   /** Plain text for a bug report: versions and states only, no paths, account identity or chat content. */
@@ -1441,6 +1652,8 @@ export class HostConnection {
       turn.outcome = outcome;
     }
     this.#activeId = null;
+    this.#runSessionId = null;
+    this.#setInFlight(null);
     this.busy = false;
     this.permission = null;
     this.question = null;

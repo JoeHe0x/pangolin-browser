@@ -231,6 +231,11 @@
     attachError = null;
   }
 
+  /** Move keyboard focus into the message input. */
+  export function focus() {
+    textarea?.focus({ preventScroll: true });
+  }
+
   // --- the draft is shared by every chat window (each tab's floating window is its own page) ---
   // Session storage lives in memory and is gone when the browser closes. `by` skips our own echoes, which could
   // arrive after newer keystrokes; `draftSynced` keeps a draft taken from another window from being written back.

@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -15,9 +15,22 @@ export default defineContentScript({
       const el = old as HTMLElement;
       if (el.tagName === 'DIV' && el.style.position === 'fixed' && el.style.zIndex === '2147483647') el.remove();
     }
+    // Outside floating mode this costs one storage read: no shadow DOM, no other keys, until the mode is switched.
+    if ((await getUiMode()) !== 'floating') {
+      await new Promise<void>((resolve) => {
+        const onChange = (changes: Record<string, chrome.storage.StorageChange>) => {
+          if (changes[UI_MODE_KEY]?.newValue !== 'floating') return;
+          chrome.storage.onChanged.removeListener(onChange);
+          resolve();
+        };
+        chrome.storage.onChanged.addListener(onChange);
+      });
+    }
     const host = document.createElement('div');
     host.dataset.pangolinFloating = '';
-    host.style.cssText = 'all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483647;';
+    host.setAttribute('popover', 'manual');
+    host.style.cssText =
+      'all:initial;position:fixed;inset:auto;right:20px;bottom:20px;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;overflow:visible;width:auto;height:auto;max-width:none;max-height:none;';
     const root = host.attachShadow({ mode: 'closed' });
     root.innerHTML = `
       <style>
@@ -26,7 +39,9 @@ export default defineContentScript({
         :host(:not(.shown)) .bar { transform: translateX(var(--hide, 0px)); }
         .ask { width: 0; height: 48px; padding: 0; margin-right: 0; border: 1px solid var(--line); border-radius: 24px; outline: 0; background: var(--bg); color: var(--fg); font-size: 15px; opacity: 0; transition: width .15s, padding .15s, margin .15s, opacity .15s; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
         .ask::placeholder { color: var(--muted); }
-        :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; transition-delay: .38s; } /* wait for the logo to finish sliding out */
+        :host(.shown) .bar:hover .ask, :host(.shown) .ask:focus { width: 280px; padding: 0 20px; margin-right: 12px; opacity: 1; }
+        :host(.shown) .bar:hover .ask { transition-delay: .38s; } /* wait for the logo to finish sliding out */
+        :host(.shown) .ask:focus { transition-delay: 0s; }
         .fab { position: relative; touch-action: none; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) url("${chrome.runtime.getURL('/icon/48.png')}") center / 40px no-repeat; cursor: pointer; box-shadow: 0 6px 24px rgb(0 0 0 / .25); transition: transform .3s var(--spring), box-shadow .2s ease; }
         .fab:hover { transform: scale(1.06); }
         .fab:active { transform: scale(.92); transition-duration: .12s; }
@@ -80,7 +95,7 @@ export default defineContentScript({
           :host(.open) .win, .badge[data-state] { animation: none; }
         }
       </style>
-      <div class="bar"><input class="ask" placeholder="Ask Pangolin…" /><button class="fab" aria-label="Open Pangolin"><span class="badge"></span></button></div>
+      <div class="bar"><input class="ask" tabindex="-1" inert placeholder="Ask Pangolin…" /><button class="fab" tabindex="-1" aria-label="Open Pangolin"><span class="badge"></span></button></div>
       <div class="win">
         <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
@@ -103,6 +118,8 @@ export default defineContentScript({
     const badge = root.querySelector<HTMLElement>('.badge')!;
     let frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
+    let frameLoaded = false;
+    let focusOnLoad = false;
     let pinned = false;
     let activity: ChatActivity | undefined;
     let pageZoom = 1;
@@ -207,6 +224,140 @@ export default defineContentScript({
     const here = () => place(parseFloat(host.style.right), parseFloat(host.style.bottom));
     const reposition = () => (isOpen() ? here() : placeBar(barBottom));
 
+    // The host itself is a manual popover, so page <dialog>s, popovers and fullscreen elements share the top layer
+    // with it instead of always painting over it. Re-showing moves it above a top-layer element that opened later.
+    let topLayerObserver: MutationObserver | undefined;
+    let raiseTimer: ReturnType<typeof setTimeout> | undefined;
+    const raiseHost = () => {
+      if (!host.isConnected) return;
+      const focused = root.activeElement;
+      try {
+        if (host.matches(':popover-open')) host.hidePopover();
+        host.showPopover();
+        if (focused instanceof HTMLElement && focused.isConnected && root.activeElement !== focused) {
+          focused.focus({ preventScroll: true });
+        }
+      } catch {}
+    };
+    const queueRaise = () => {
+      if (raiseTimer !== undefined) return;
+      raiseTimer = setTimeout(() => {
+        raiseTimer = undefined;
+        raiseHost();
+      }, 0);
+    };
+    const watchTopLayer = () => {
+      if (topLayerObserver) return;
+      topLayerObserver = new MutationObserver((records) => {
+        if (host.isConnected && records.some((record) => record.target instanceof HTMLDialogElement && record.target.open)) {
+          queueRaise();
+        }
+      });
+      topLayerObserver.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    };
+    const unwatchTopLayer = () => {
+      topLayerObserver?.disconnect();
+      topLayerObserver = undefined;
+    };
+    addEventListener(
+      'toggle',
+      (e) => {
+        if (!host.isConnected) return;
+        const el = e.target;
+        if (el !== host && el instanceof HTMLElement && el.matches(':popover-open') && !host.contains(el)) queueRaise();
+      },
+      true,
+    );
+    document.addEventListener(
+      'focusin',
+      (e) => {
+        if (!host.isConnected || e.composedPath().includes(host)) return;
+        const target = e.target;
+        if (target instanceof Element && target.closest('dialog:modal')) queueRaise();
+      },
+      true,
+    );
+    document.addEventListener('fullscreenchange', () => {
+      if (host.isConnected && document.fullscreenElement) queueRaise();
+    });
+
+    // Remember where keyboard focus was on the page, so closing the floating window does not strand it in a hidden
+    // iframe. Clicks outside the window are left alone: they focus whatever the user clicked.
+    let pageFocus: HTMLElement | null = null;
+    const isPageFocusable = (node: EventTarget | null): node is HTMLElement =>
+      node instanceof HTMLElement &&
+      node !== document.body &&
+      node !== document.documentElement &&
+      !host.contains(node);
+    if (isPageFocusable(document.activeElement)) pageFocus = document.activeElement;
+    document.addEventListener(
+      'focusin',
+      (e) => {
+        if (e.composedPath().includes(host)) return;
+        if (isPageFocusable(e.target)) pageFocus = e.target;
+      },
+      true,
+    );
+    const restorePageFocus = () => {
+      const saved = pageFocus;
+      if (saved?.isConnected && !host.contains(saved)) {
+        saved.focus({ preventScroll: true });
+        if (document.activeElement === saved) return;
+      }
+      frame?.blur();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement) active.blur();
+      if (document.activeElement === document.body || document.activeElement === document.documentElement) return;
+      const body = document.body;
+      if (!body) return;
+      const previous = body.getAttribute('tabindex');
+      body.setAttribute('tabindex', '-1');
+      body.focus({ preventScroll: true });
+      if (previous === null) body.removeAttribute('tabindex');
+      else body.setAttribute('tabindex', previous);
+    };
+
+    // The chat iframe is created when the logo is revealed or hovered, before the window opens, so its app, leader
+    // election and initial snapshot are already loading by the time the user clicks.
+    function requestFrameFocus() {
+      if (!isOpen() || !frame) return;
+      if (!frameLoaded) {
+        focusOnLoad = true;
+        return;
+      }
+      focusOnLoad = false;
+      if (!chrome.runtime?.id) return;
+      void chrome.runtime.sendMessage({ type: FOCUS_FLOATING, frameId }).catch(() => {});
+    }
+    function ensureFrame() {
+      if (frame) return frame;
+      // A new id for every iframe: background lets only the first frame that shows it run the chat.
+      frameId = crypto.randomUUID();
+      const id = frameId;
+      frameLoaded = false;
+      focusOnLoad = false;
+      const created = (frame = document.createElement('iframe'));
+      created.className = 'frame';
+      created.allow = 'clipboard-read; clipboard-write';
+      created.addEventListener('load', () => {
+        if (frame !== created) return;
+        frameLoaded = true;
+        if (isOpen() && focusOnLoad) requestFrameFocus();
+      });
+      handle.after(created);
+      // Load it once background knows the id, or the chat would find itself unannounced and stay blank.
+      void chrome.runtime.sendMessage({ type: FLOATING_FRAME, frameId: id }).then(
+        () => {
+          if (frame === created) created.src = `${chrome.runtime.getURL('/sidepanel.html')}#${id}`;
+        },
+        () => {},
+      );
+      return created;
+    }
+    const prepareFrame = () => {
+      if (host.isConnected) ensureFrame();
+    };
+
     // Every tab's chat iframe holds its own copy of the chat. One left in a background tab with its window closed only
     // costs memory: drop it after a while, and reopening loads it again. Never the leader's, which holds the host
     // connection and may be in the middle of a reply. Rescheduled whenever the window or the tab's visibility changes.
@@ -221,14 +372,26 @@ export default defineContentScript({
         if (!idle() || !chrome.runtime?.id) return; // after an extension reload this script is dead
         if (await chrome.runtime.sendMessage({ type: IS_LEADER_TAB }).catch(() => true)) return;
         if (!idle()) return;
-        if (isOpen()) setOpen(false, false); // pinned: it opens again when the tab comes back to the front
+        if (isOpen()) setOpen(false, { animate: false }); // pinned: it opens again when the tab comes back to the front
         frame!.remove();
         frame = undefined;
+        frameLoaded = false;
+        focusOnLoad = false;
       }, UNLOAD_AFTER);
     };
 
-    // Coming back from open (or a click elsewhere) tucks the logo away again.
-    const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
+    // Coming back from open (or a click elsewhere) tucks the logo away again. Only shown controls join the tab order.
+    const setShown = (shown: boolean) => {
+      host.classList.toggle('shown', shown);
+      const tabIndex = shown && !isOpen() ? 0 : -1;
+      ask.tabIndex = tabIndex;
+      ask.inert = tabIndex < 0;
+      fab.tabIndex = tabIndex;
+      if (shown && host.isConnected) {
+        raiseHost();
+        if (document.visibilityState === 'visible') ensureFrame();
+      }
+    };
 
     // While the window is closed the logo tells what the chat needs: a confirmation (it also slides out, since the
     // agent is stuck until then) or a reply that finished. Seeing the open window in a shown tab clears "finished".
@@ -245,29 +408,21 @@ export default defineContentScript({
       if (activity === 'waiting' && !isOpen()) setShown(true);
       markSeen();
     };
-    const setOpen = (open: boolean, animate = true) => {
+    const setOpen = (open: boolean, options: { animate?: boolean; focus?: boolean; restoreFocus?: boolean } = {}) => {
+      const { animate = true, focus = open, restoreFocus = false } = options;
       const changed = open !== isOpen();
+      if (open && changed && isPageFocusable(document.activeElement)) pageFocus = document.activeElement;
       host.classList.toggle('instant', !animate);
       host.classList.toggle('open', open);
       setShown(open);
       if (open && host.classList.contains('max')) place(12, 12);
       else if (open) place(winPos?.right ?? parseFloat(host.style.right), winPos?.bottom ?? parseFloat(host.style.bottom));
       else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
-      if (open && !frame) {
-        // A new id for every iframe: background lets only the first frame that shows it run the chat.
-        frameId = crypto.randomUUID();
-        const id = frameId;
-        const created = (frame = document.createElement('iframe'));
-        frame.className = 'frame';
-        frame.allow = 'clipboard-read; clipboard-write';
-        handle.after(frame);
-        // Load it once background knows the id, or the chat would find itself unannounced and stay blank.
-        void chrome.runtime.sendMessage({ type: FLOATING_FRAME, frameId: id }).then(
-          () => {
-            if (frame === created) created.src = `${chrome.runtime.getURL('/sidepanel.html')}#${id}`;
-          },
-          () => {},
-        );
+      if (open) {
+        ensureFrame();
+        if (focus) requestFrameFocus();
+      } else if (restoreFocus) {
+        restorePageFocus();
       }
       scheduleUnload();
       markSeen();
@@ -285,7 +440,7 @@ export default defineContentScript({
       // Pinned before the window followed tabs, nothing is recorded yet: leave this tab as it is.
       if (r[PIN_KEY] !== true || !(PINNED_OPEN_KEY in r) || !host.isConnected) return;
       const open = r[PINNED_OPEN_KEY] === true;
-      if (open || isOpen()) setOpen(open, false); // already open: still move it to where it was last put
+      if (open || isOpen()) setOpen(open, { animate: false, focus: false }); // already open: still move it to where it was last put
     };
 
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
@@ -295,13 +450,18 @@ export default defineContentScript({
         ask.value = '';
         ask.blur();
         setShown(false);
+        restorePageFocus();
         return;
       }
       const text = ask.value.trim();
       if (e.key !== 'Enter' || e.isComposing || !text) return;
       ask.value = '';
+      ask.blur();
       setOpen(true);
       void chrome.storage.local.set({ [FLOATING_INBOX_KEY]: { to: frameId, text, n: Date.now() } satisfies FloatingInbox });
+    });
+    ask.addEventListener('focus', () => {
+      if (!host.classList.contains('shown') && !isOpen()) setShown(true);
     });
 
     // The logo slides only along the right edge; the window moves freely by its top handle.
@@ -358,6 +518,7 @@ export default defineContentScript({
       if (host.classList.contains('shown')) setOpen(true);
       else setShown(true);
     });
+    host.addEventListener('pointerenter', prepareFrame);
 
     // Resize from any edge or corner. The window is anchored bottom-right: left/top grow it up and to the left,
     // right/bottom grow it the other way by moving the anchor along.
@@ -442,7 +603,7 @@ export default defineContentScript({
         });
       }, 150);
     });
-    closeButton.addEventListener('click', () => setOpen(false));
+    closeButton.addEventListener('click', () => setOpen(false, { restoreFocus: true }));
     // Back on a page with the floating UI: a standalone window opened from a page without it is no longer needed.
     const shown = () => {
       if (host.isConnected && document.visibilityState === 'visible' && chrome.runtime?.id) {
@@ -455,6 +616,9 @@ export default defineContentScript({
       markSeen();
       void followPinned();
       shown();
+      if (document.visibilityState === 'visible' && host.isConnected && host.classList.contains('shown') && !isOpen()) {
+        prepareFrame();
+      }
     });
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
@@ -467,16 +631,26 @@ export default defineContentScript({
       setOpen(false);
     }, true);
     chrome.runtime.onMessage.addListener((msg) => {
-      if (msg?.type === TOGGLE_FLOATING) setOpen(typeof msg.open === 'boolean' ? msg.open : !isOpen());
+      if (msg?.type === TOGGLE_FLOATING) {
+        const open = typeof msg.open === 'boolean' ? msg.open : !isOpen();
+        setOpen(open, { restoreFocus: !open && msg.restoreFocus !== false });
+      }
     });
 
     // Only a shown UI needs the page zoom, so other modes don't wake the background on every page load.
     const sync = async () => {
-      if ((await getUiMode()) !== 'floating') return host.remove();
+      if ((await getUiMode()) !== 'floating') {
+        unwatchTopLayer();
+        host.remove();
+        return;
+      }
       ratio = devicePixelRatio;
       setPageZoom((await readTabZoom()) ?? pageZoom);
       reposition();
       document.documentElement.append(host);
+      raiseHost();
+      watchTopLayer();
+      if (!isOpen() && host.classList.contains('shown') && document.visibilityState === 'visible') prepareFrame();
     };
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
@@ -498,7 +672,9 @@ export default defineContentScript({
     });
     await sync();
     // A link (or reload) in a tab whose window was open: carry on with it open, as if the page had not changed.
-    if (host.isConnected && !isOpen() && (await chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN }).catch(() => false)) === true) setOpen(true, false);
+    if (host.isConnected && !isOpen() && (await chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN }).catch(() => false)) === true) {
+      setOpen(true, { animate: false, focus: false });
+    }
     await followPinned();
     shown();
   },

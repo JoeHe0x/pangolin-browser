@@ -1,4 +1,4 @@
-import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -94,7 +94,13 @@ export default defineBackground(() => {
     }
     // The floating chat iframe asking to close its own window (Esc): content scripts only hear from the tab side.
     if (msg?.type === TOGGLE_FLOATING && msg.open === false && sender.tab?.id !== undefined) {
-      void chrome.tabs.sendMessage(sender.tab.id, { type: TOGGLE_FLOATING, open: false }, { frameId: 0 }).catch(() => {});
+      void chrome.tabs
+        .sendMessage(sender.tab.id, { type: TOGGLE_FLOATING, open: false, restoreFocus: msg.restoreFocus === true }, { frameId: 0 })
+        .catch(() => {});
+    }
+    // The page opened its floating window; hand the request to the one chat iframe with that id.
+    if (msg?.type === FOCUS_FLOATING && typeof msg.frameId === 'string') {
+      void chrome.runtime.sendMessage({ type: FOCUS_FLOATING, frameId: msg.frameId }).catch(() => {});
     }
     if (msg?.type === FLOATING_SHOWN) void closeStandIn();
     if (msg?.type === IS_LEADER_TAB) {

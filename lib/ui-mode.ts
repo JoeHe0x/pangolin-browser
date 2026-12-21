@@ -4,8 +4,11 @@ export const UI_MODE_KEY = 'pangolin.uiMode';
 /**
  * background → content script: toolbar icon clicked in floating mode (toggle), or floating mode just picked (`open: true`).
  * Floating chat iframe → background, `open: false`: Esc in the chat closes the window of the tab it is in.
+ * `restoreFocus: true` asks the page to take keyboard focus back after closing.
  */
 export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
+/** Floating content script → background → chat iframe: focus the message input after its window opens. */
+export const FOCUS_FLOATING = 'pangolin.focusFloating';
 /** Floating chat iframe → content script: native-host connection state for the window title. */
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 /** Floating content script -> background: the page zoom factor that the floating UI should compensate for. */
@@ -27,6 +30,30 @@ export const FLOATING_FRAME = 'pangolin.floatingFrame';
 export const FLOATING_SHOWN = 'pangolin.floatingShown';
 /** background -> standalone chat window: whether a reply is running or waiting for the user, so the window must stay. */
 export const CHAT_BUSY = 'pangolin.chatBusy';
+/**
+ * Leader chat page -> session storage: the turn in progress, so if its page goes away the next leader can offer to
+ * continue it. Background moves this to `INTERRUPTED_TURN_KEY` when the leader disappears.
+ */
+export const IN_FLIGHT_TURN_KEY = 'pangolin.inFlightTurn';
+export const INTERRUPTED_TURN_KEY = 'pangolin.interruptedTurn';
+export type InFlightTurn = {
+  /** The leader that wrote it, so a stale marker cannot be attributed to a newer leader. */
+  clientId: string;
+  /** Claude session the run reported, once it started. */
+  sessionId?: string;
+  /** The project folder the run used. */
+  cwd?: string;
+  /** The prompt, re-sent if the run stopped before Claude saved it. */
+  text: string;
+  startedAt: number;
+};
+export type InterruptedTurn = {
+  sessionId?: string;
+  cwd?: string;
+  text?: string;
+  startedAt?: number;
+  interruptedAt: number;
+};
 
 export async function getUiMode(): Promise<UiMode> {
   const mode = (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY];
