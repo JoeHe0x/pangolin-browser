@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { FLOATING_INBOX_KEY, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
+import { FLOATING_INBOX_KEY, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -191,6 +191,24 @@ export default defineContentScript({
     const here = () => place(parseFloat(host.style.right), parseFloat(host.style.bottom));
     const reposition = () => (isOpen() ? here() : placeBar(barBottom));
 
+    // Every tab's chat iframe holds its own copy of the chat. One left in a background tab with its window closed only
+    // costs memory: drop it after a while, and reopening loads it again. Never the leader's, which holds the host
+    // connection and may be in the middle of a reply. Rescheduled whenever the window or the tab's visibility changes.
+    const UNLOAD_AFTER = 10 * 60_000;
+    let unloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const idle = () => !!frame && !isOpen() && host.isConnected && document.visibilityState === 'hidden';
+    const scheduleUnload = () => {
+      clearTimeout(unloadTimer);
+      if (!idle()) return;
+      unloadTimer = setTimeout(async () => {
+        if (!idle() || !chrome.runtime?.id) return; // after an extension reload this script is dead
+        if (await chrome.runtime.sendMessage({ type: IS_LEADER_TAB }).catch(() => true)) return;
+        if (!idle()) return;
+        frame!.remove();
+        frame = undefined;
+      }, UNLOAD_AFTER);
+    };
+
     // Coming back from open (or a click elsewhere) tucks the logo away again.
     const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
     const setOpen = (open: boolean) => {
@@ -205,6 +223,7 @@ export default defineContentScript({
         frame.allow = 'clipboard-read; clipboard-write';
         handle.after(frame);
       }
+      scheduleUnload();
     };
 
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
@@ -343,6 +362,7 @@ export default defineContentScript({
       }, 150);
     });
     closeButton.addEventListener('click', () => setOpen(false));
+    document.addEventListener('visibilitychange', scheduleUnload);
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
       // Picking a page element happens outside the window by design; keep the window open until the pick ends.

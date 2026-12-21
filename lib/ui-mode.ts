@@ -7,6 +7,8 @@ export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 /** Floating content script -> background: the page zoom factor that the floating UI should compensate for. */
 export const GET_TAB_ZOOM = 'pangolin.getTabZoom';
+/** Floating content script -> background: whether the chat leader (the one holding the host connection) is in this tab. */
+export const IS_LEADER_TAB = 'pangolin.isLeaderTab';
 
 export async function getUiMode(): Promise<UiMode> {
   const mode = (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY];

@@ -1,4 +1,4 @@
-import { GET_TAB_ZOOM, getUiMode, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -43,6 +43,10 @@ export default defineBackground(() => {
       return true;
     }
     if (msg?.type === 'pangolin.leave') void dropChatLeader((leader) => leader.clientId === msg.clientId);
+    if (msg?.type === IS_LEADER_TAB) {
+      void chrome.storage.local.get(CHAT_LEADER_KEY).then((r) => sendResponse((r[CHAT_LEADER_KEY] as ChatLeader | undefined)?.tabId === sender.tab?.id));
+      return true;
+    }
     if (msg?.type === GET_TAB_ZOOM) {
       const tabId = sender.tab?.id;
       if (tabId === undefined) {
