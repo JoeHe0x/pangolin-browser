@@ -230,6 +230,46 @@
     attachError = null;
   }
 
+  // --- the draft is shared by every chat window (each tab's floating window is its own page) ---
+  // Session storage lives in memory and is gone when the browser closes. `by` skips our own echoes, which could
+  // arrive after newer keystrokes; `draftSynced` keeps a draft taken from another window from being written back.
+  const DRAFT_KEY = 'pangolin.draft';
+  type SharedDraft = { by: string; text: string; command: CommandInfo | null };
+  const draftWriter = crypto.randomUUID();
+  const draftKey = (text: string, command: CommandInfo | null) => JSON.stringify([text, command?.name ?? null]);
+  let draftReady = false;
+  let draftSynced = draftKey('', null);
+
+  function takeDraft(value: SharedDraft | undefined) {
+    if (!value || value.by === draftWriter) return;
+    draftSynced = draftKey(value.text, value.command);
+    draft = value.text;
+    selectedCommand = value.command;
+  }
+
+  $effect(() => {
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session' && DRAFT_KEY in changes) takeDraft(changes[DRAFT_KEY]?.newValue as SharedDraft | undefined);
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    void chrome.storage.session.get(DRAFT_KEY).then((r) => {
+      takeDraft(r[DRAFT_KEY] as SharedDraft | undefined);
+      draftReady = true;
+    });
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  });
+
+  $effect(() => {
+    const value: SharedDraft = { by: draftWriter, text: draft, command: $state.snapshot(selectedCommand) };
+    const key = draftKey(value.text, value.command);
+    if (!draftReady || key === draftSynced) return;
+    const timer = setTimeout(() => {
+      draftSynced = key;
+      if (chrome.runtime?.id) void chrome.storage.session.set({ [DRAFT_KEY]: value });
+    }, 100);
+    return () => clearTimeout(timer);
+  });
+
   // --- attachments ---
   // The notice is advice, not a state: let it go away on its own.
   $effect(() => {
