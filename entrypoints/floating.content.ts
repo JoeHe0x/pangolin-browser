@@ -1,5 +1,5 @@
 import zh from '../lib/locales/zh';
-import { CHAT_ACTIVITY_KEY, FLOATING_INBOX_KEY, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_INBOX_KEY, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -282,6 +282,12 @@ export default defineContentScript({
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
     for (const type of ['keydown', 'keyup', 'keypress'] as const) ask.addEventListener(type, (e) => e.stopPropagation());
     ask.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.isComposing) {
+        ask.value = '';
+        ask.blur();
+        setShown(false);
+        return;
+      }
       const text = ask.value.trim();
       if (e.key !== 'Enter' || e.isComposing || !text) return;
       ask.value = '';
@@ -428,10 +434,18 @@ export default defineContentScript({
       }, 150);
     });
     closeButton.addEventListener('click', () => setOpen(false));
+    // Back on a page with the floating UI: a standalone window opened from a page without it is no longer needed.
+    const shown = () => {
+      if (host.isConnected && document.visibilityState === 'visible' && chrome.runtime?.id) {
+        void chrome.runtime.sendMessage({ type: FLOATING_SHOWN }).catch(() => {});
+      }
+    };
+    addEventListener('focus', shown);
     document.addEventListener('visibilitychange', () => {
       scheduleUnload();
       markSeen();
       void followPinned();
+      shown();
     });
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
@@ -477,5 +491,6 @@ export default defineContentScript({
     // A link (or reload) in a tab whose window was open: carry on with it open, as if the page had not changed.
     if (host.isConnected && !isOpen() && (await chrome.runtime.sendMessage({ type: FLOATING_TAB_OPEN }).catch(() => false)) === true) setOpen(true, false);
     await followPinned();
+    shown();
   },
 });

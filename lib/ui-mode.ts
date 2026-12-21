@@ -1,7 +1,10 @@
 export type UiMode = 'sidepanel' | 'floating' | 'window';
 
 export const UI_MODE_KEY = 'pangolin.uiMode';
-/** background → content script: toolbar icon clicked in floating mode (toggle), or floating mode just picked (`open: true`). */
+/**
+ * background → content script: toolbar icon clicked in floating mode (toggle), or floating mode just picked (`open: true`).
+ * Floating chat iframe → background, `open: false`: Esc in the chat closes the window of the tab it is in.
+ */
 export const TOGGLE_FLOATING = 'pangolin.toggleFloating';
 /** Floating chat iframe → content script: native-host connection state for the window title. */
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';
@@ -14,6 +17,10 @@ export const IS_LEADER_TAB = 'pangolin.isLeaderTab';
  * asks, so a window left open stays open when the tab goes on to another page.
  */
 export const FLOATING_TAB_OPEN = 'pangolin.floatingTabOpen';
+/** Floating content script -> background: a page showing the floating UI is in front (it can take over from the standalone window). */
+export const FLOATING_SHOWN = 'pangolin.floatingShown';
+/** background -> standalone chat window: whether a reply is running or waiting for the user, so the window must stay. */
+export const CHAT_BUSY = 'pangolin.chatBusy';
 
 export async function getUiMode(): Promise<UiMode> {
   const mode = (await chrome.storage.local.get(UI_MODE_KEY))[UI_MODE_KEY];

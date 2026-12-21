@@ -30,7 +30,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { CHAT_ACTIVITY_KEY, FLOATING_INBOX_KEY, HOST_STATUS_KEY, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -54,6 +54,17 @@
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => host.connect());
+
+  // The standalone window standing in for the floating one (on pages that can't show it) is closed once the user is
+  // back on one that can, but not in the middle of a reply.
+  onMount(() => {
+    if (window.top !== window || location.hash !== '#window') return;
+    const onmessage = (msg: unknown, _sender: chrome.runtime.MessageSender, sendResponse: (busy: boolean) => void) => {
+      if ((msg as { type?: string } | null)?.type === CHAT_BUSY) sendResponse(host.busy || !!host.permission || !!host.question);
+    };
+    chrome.runtime.onMessage.addListener(onmessage);
+    return () => chrome.runtime.onMessage.removeListener(onmessage);
+  });
 
   // Full access stays visible on the permission trigger; the detailed warning is only a brief notice when selected.
   function choosePermissionMode(mode: Parameters<typeof host.setPermissionMode>[0]) {
@@ -83,6 +94,17 @@
     if (!frameId || !host.leader || next === was) return;
     if (next !== 'idle') void chrome.storage.local.set({ [CHAT_ACTIVITY_KEY]: next });
     else if (was) void chrome.storage.local.set({ [CHAT_ACTIVITY_KEY]: 'done' });
+  });
+  // Esc that nothing in the chat used (menus, dialogs, the composer's suggestions and edits all claim theirs) closes
+  // the floating window, like its close button.
+  onMount(() => {
+    if (!frameId) return;
+    const onkeydown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+      void chrome.runtime.sendMessage({ type: TOGGLE_FLOATING, open: false }).catch(() => {});
+    };
+    window.addEventListener('keydown', onkeydown);
+    return () => window.removeEventListener('keydown', onkeydown);
   });
   onMount(() => {
     if (!frameId) return;

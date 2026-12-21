@@ -1,4 +1,4 @@
-import { CHAT_ACTIVITY_KEY, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_SHOWN, FLOATING_TAB_OPEN, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -59,6 +59,11 @@ export default defineBackground(() => {
       void chrome.storage.session.get(key).then((r) => sendResponse(r[key] === true), () => sendResponse(false));
       return true;
     }
+    // The floating chat iframe asking to close its own window (Esc): content scripts only hear from the tab side.
+    if (msg?.type === TOGGLE_FLOATING && msg.open === false && sender.tab?.id !== undefined) {
+      void chrome.tabs.sendMessage(sender.tab.id, { type: TOGGLE_FLOATING, open: false }, { frameId: 0 }).catch(() => {});
+    }
+    if (msg?.type === FLOATING_SHOWN) void closeStandIn();
     if (msg?.type === IS_LEADER_TAB) {
       void chrome.storage.local.get(CHAT_LEADER_KEY).then((r) => sendResponse((r[CHAT_LEADER_KEY] as ChatLeader | undefined)?.tabId === sender.tab?.id));
       return true;
@@ -132,17 +137,23 @@ export default defineBackground(() => {
   };
   void applyMode();
 
-  // In floating mode only pages that accept content scripts can show the window; chrome://, the Web Store and
-  // the PDF viewer have no Pangolin UI there. Without `open` the window toggles.
-  const showFloating = (tab: chrome.tabs.Tab, open?: boolean) => {
-    if (tab.id === undefined || !tab.url?.startsWith('http')) return;
+  // In floating mode only pages that accept content scripts can show the window; chrome://, the new tab page and
+  // the Web Store have no Pangolin UI there. Without `open` the window toggles. Resolves to whether
+  // the page took it.
+  const showFloating = async (tab: chrome.tabs.Tab, open?: boolean) => {
+    if (tab.id === undefined || !tab.url?.startsWith('http')) return false;
     const tabId = tab.id;
     const send = () => chrome.tabs.sendMessage(tabId, { type: TOGGLE_FLOATING, open });
     // A page opened before the extension was (re)loaded has no content script yet: inject it, then retry.
-    void send().catch(async () => {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['content-scripts/floating.js'] });
-      await send();
-    }).catch((e) => console.warn('Pangolin floating window unavailable on this page', e));
+    try {
+      await send().catch(async () => {
+        await chrome.scripting.executeScript({ target: { tabId }, files: ['content-scripts/floating.js'] });
+        await send();
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   // Picking a mode in settings opens it right away on the page in front. The side panel can only open from the
@@ -153,7 +164,7 @@ export default defineBackground(() => {
     if (mode !== 'floating') return;
     const browser = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
     const [tab] = browser?.id === undefined ? [] : await chrome.tabs.query({ active: true, windowId: browser.id });
-    if (tab) showFloating(tab, true);
+    if (tab) void showFloating(tab, true);
   };
   chrome.storage.onChanged.addListener((changes) => {
     if (UI_MODE_KEY in changes) void applyMode().then(openPickedMode);
@@ -168,6 +179,16 @@ export default defineBackground(() => {
   chrome.action.onClicked.addListener(async (tab) => {
     // Side panel mode opens the panel via openPanelOnActionClick. The standalone window works on any page.
     if ((await getUiMode()) === 'window') return void openChatWindow();
-    showFloating(tab);
+    // A page that can't show the floating window still gets the chat: in the standalone window.
+    if (!(await showFloating(tab))) await openChatWindow();
   });
+  // ... and only stands in until the user is back on a page that shows the floating window. Not while a reply runs
+  // or waits for the user there: closing it would cut the reply off; it goes the next time instead.
+  const closeStandIn = async () => {
+    if ((await getUiMode()) !== 'floating') return;
+    const windows = await chatWindows();
+    if (!windows.length) return;
+    if ((await chrome.runtime.sendMessage({ type: CHAT_BUSY }).catch(() => false)) === true) return;
+    await Promise.allSettled(windows.map((w) => chrome.windows.remove(w.id!)));
+  };
 });
