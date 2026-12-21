@@ -15,5 +15,7 @@ export default defineConfig({
     // Floating mode embeds the side panel page in an iframe on web pages.
     web_accessible_resources: [{ resources: ['sidepanel.html', 'icon/48.png'], matches: ['<all_urls>'] }],
     action: { default_title: 'Open Pangolin' },
+    // Same as clicking the toolbar icon, in every window mode; users can change it at chrome://extensions/shortcuts.
+    commands: { _execute_action: { suggested_key: { default: 'Alt+P' } } },
   },
 });

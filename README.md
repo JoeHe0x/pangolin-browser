@@ -19,7 +19,8 @@ Status: locally usable on Windows and macOS.
 - **Window modes:** Settings → Window switches between the side panel, a floating window inside the page, and a
   standalone window. The standalone window is a browser window of its own that does not belong to any tab: it
   follows the active tab of the browser window you used last, and clicking the toolbar icon again brings it
-  forward. It is an ordinary window, so the browser window can cover it.
+  forward. It is an ordinary window, so the browser window can cover it. Alt+P does the same as clicking the
+  toolbar icon (change it at `chrome://extensions/shortcuts`).
 - **Multiple tabs:** every floating chat window shares one live host connection, so switching tabs keeps
   streaming replies, permission cards and queued messages in sync instead of showing a stale copy.
 - **Composer:** image and text attachments (button, paste, drag), shared tabs (the active tab is shared

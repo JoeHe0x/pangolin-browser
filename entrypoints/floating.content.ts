@@ -57,7 +57,7 @@ export default defineContentScript({
         .tool.on svg { fill: currentColor; }
         :host(.max) .win { width: calc(var(--vw) - 24px); height: calc(var(--vh) - 24px); } /* clientWidth excludes the page scrollbar */
         :host(.max) .edge { display: none; }
-        .frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 20px 20px; background: #fff; }
+        .frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 20px 20px; background: var(--bg); } /* the theme's colour until the chat paints, not a white flash */
         .edge { position: absolute; touch-action: none; }
         .e-l, .e-r { top: 34px; bottom: 40px; width: 8px; cursor: ew-resize; }
         .e-l { left: -4px; } .e-r { right: -4px; }
@@ -167,6 +167,7 @@ export default defineContentScript({
       host.style.setProperty('--hide', `${DOCK_RIGHT + 48 - PEEK}px`);
     };
     const here = () => place(parseFloat(host.style.right), parseFloat(host.style.bottom));
+    const reposition = () => (isOpen() ? here() : placeBar(barBottom));
 
     // Coming back from open (or a click elsewhere) tucks the logo away again.
     const setShown = (shown: boolean) => host.classList.toggle('shown', shown);
@@ -199,8 +200,7 @@ export default defineContentScript({
     const saved = await chrome.storage.local.get([POS_KEY, HOST_STATUS_KEY]);
     const savedPos = saved[POS_KEY] as { bottom?: number } | undefined;
     setStatus(saved[HOST_STATUS_KEY]);
-    setPageZoom((await readTabZoom()) ?? 1);
-    placeBar(savedPos?.bottom ?? DOCK_BOTTOM);
+    barBottom = savedPos?.bottom ?? DOCK_BOTTOM; // placed once attached, when the page zoom is known
     let dragged = false;
     const draggable = (
       el: HTMLElement,
@@ -304,14 +304,23 @@ export default defineContentScript({
       }
       btn.title = btn.ariaLabel = host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen';
     });
+    // The page zoom only changes together with devicePixelRatio. Plain resizes just keep the UI inside the viewport,
+    // without asking (and waking) the background for every event while the browser window is dragged.
+    let ratio = devicePixelRatio;
+    let zoomTimer: ReturnType<typeof setTimeout> | undefined;
     addEventListener('resize', () => {
-      const sequence = ++zoomSequence;
-      void readTabZoom().then((zoom) => {
-        if (sequence !== zoomSequence) return;
-        if (zoom !== null) setPageZoom(zoom);
-        if (isOpen()) here();
-        else placeBar(barBottom);
-      });
+      if (!host.isConnected) return;
+      if (devicePixelRatio === ratio) return reposition();
+      ratio = devicePixelRatio;
+      clearTimeout(zoomTimer);
+      zoomTimer = setTimeout(() => {
+        const sequence = ++zoomSequence;
+        void readTabZoom().then((zoom) => {
+          if (sequence !== zoomSequence || !host.isConnected) return;
+          if (zoom !== null) setPageZoom(zoom);
+          reposition();
+        });
+      }, 150);
     });
     root.querySelector('.close')!.addEventListener('click', () => setOpen(false));
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
@@ -325,9 +334,13 @@ export default defineContentScript({
       if (msg?.type === TOGGLE_FLOATING) setOpen(typeof msg.open === 'boolean' ? msg.open : !isOpen());
     });
 
+    // Only a shown UI needs the page zoom, so other modes don't wake the background on every page load.
     const sync = async () => {
-      if ((await getUiMode()) === 'floating') document.documentElement.append(host);
-      else host.remove();
+      if ((await getUiMode()) !== 'floating') return host.remove();
+      ratio = devicePixelRatio;
+      setPageZoom((await readTabZoom()) ?? pageZoom);
+      reposition();
+      document.documentElement.append(host);
     };
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
