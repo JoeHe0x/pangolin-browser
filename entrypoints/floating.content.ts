@@ -365,6 +365,8 @@ export default defineContentScript({
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();
       if (HOST_STATUS_KEY in changes) setStatus(changes[HOST_STATUS_KEY]?.newValue);
+      // Only the flag is shared: pinning in one tab never opens or closes the window in another.
+      if (PIN_KEY in changes) setPinned(changes[PIN_KEY]?.newValue === true);
       const next = changes[APPEARANCE_KEY]?.newValue as Appearance;
       if (next) {
         theme = next.theme ?? 'system';
