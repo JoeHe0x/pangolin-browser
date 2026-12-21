@@ -110,6 +110,9 @@ export default defineContentScript({
 
     const POS_KEY = 'pangolin.floatingPos';
     const SIZE_KEY = 'pangolin.floatingSize';
+    const WIN_POS_KEY = 'pangolin.floatingWinPos'; // where the window was last dragged (or resized) to, for every tab
+    type WinPos = { right: number; bottom: number };
+    let winPos: WinPos | undefined;
     const PIN_KEY = 'pangolin.floatingPinned';
     const PINNED_OPEN_KEY = 'pangolin.floatingPinnedOpen'; // while pinned, whether the window is open, for every tab
     const PEEK = 18; // px of the logo left visible while tucked away
@@ -247,7 +250,8 @@ export default defineContentScript({
       host.classList.toggle('instant', !animate);
       host.classList.toggle('open', open);
       setShown(open);
-      if (open) here();
+      if (open && host.classList.contains('max')) place(12, 12);
+      else if (open) place(winPos?.right ?? parseFloat(host.style.right), winPos?.bottom ?? parseFloat(host.style.bottom));
       else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
       if (open && !frame) {
         frame = document.createElement('iframe');
@@ -269,9 +273,10 @@ export default defineContentScript({
     const followPinned = async () => {
       if (!host.isConnected || document.visibilityState !== 'visible' || !chrome.runtime?.id) return;
       const r = await chrome.storage.local.get([PIN_KEY, PINNED_OPEN_KEY]);
-      if (r[PIN_KEY] !== true || !host.isConnected) return;
+      // Pinned before the window followed tabs, nothing is recorded yet: leave this tab as it is.
+      if (r[PIN_KEY] !== true || !(PINNED_OPEN_KEY in r) || !host.isConnected) return;
       const open = r[PINNED_OPEN_KEY] === true;
-      if (open !== isOpen()) setOpen(open, false);
+      if (open || isOpen()) setOpen(open, false); // already open: still move it to where it was last put
     };
 
     // Keep typing away from the page's own shortcuts; Enter hands the text to the chat and opens it.
@@ -286,7 +291,8 @@ export default defineContentScript({
 
     // The logo slides only along the right edge; the window moves freely by its top handle.
     // Read the saved spot before the logo is attached, so it doesn't appear at the default and then jump.
-    const saved = await chrome.storage.local.get([POS_KEY, HOST_STATUS_KEY, CHAT_ACTIVITY_KEY]);
+    const saved = await chrome.storage.local.get([POS_KEY, WIN_POS_KEY, HOST_STATUS_KEY, CHAT_ACTIVITY_KEY]);
+    winPos = saved[WIN_POS_KEY] as WinPos | undefined;
     const savedPos = saved[POS_KEY] as { bottom?: number } | undefined;
     setStatus(saved[HOST_STATUS_KEY]);
     setActivity(saved[CHAT_ACTIVITY_KEY]);
@@ -321,7 +327,17 @@ export default defineContentScript({
       (_dx, dy, start) => placeBar(start.bottom - toUiPixels(dy)),
       () => void chrome.storage.local.set({ [POS_KEY]: { bottom: barBottom } }),
     );
-    draggable(handle, (dx, dy, start) => place(start.right - toUiPixels(dx), start.bottom - toUiPixels(dy)));
+    const saveWinPos = () => {
+      winPos = { right: Math.round(parseFloat(host.style.right)), bottom: Math.round(parseFloat(host.style.bottom)) };
+      void chrome.storage.local.set({ [WIN_POS_KEY]: winPos });
+    };
+    draggable(
+      handle,
+      (dx, dy, start) => place(start.right - toUiPixels(dx), start.bottom - toUiPixels(dy)),
+      () => {
+        if (!host.classList.contains('max')) saveWinPos(); // fullscreen is not a spot to come back to
+      },
+    );
     fab.addEventListener('click', () => {
       if (dragged) return;
       if (host.classList.contains('shown')) setOpen(true);
@@ -364,6 +380,7 @@ export default defineContentScript({
           if (frame) frame.style.pointerEvents = '';
           const r = win.getBoundingClientRect();
           void chrome.storage.local.set({ [SIZE_KEY]: { w: Math.round(toUiPixels(r.width)), h: Math.round(toUiPixels(r.height)) } });
+          saveWinPos(); // resizing from the right or bottom edge moves the anchor corner
         };
         edge.addEventListener('pointermove', move);
         edge.addEventListener('pointerup', up);
@@ -444,6 +461,10 @@ export default defineContentScript({
       if (CHAT_ACTIVITY_KEY in changes) setActivity(changes[CHAT_ACTIVITY_KEY]?.newValue);
       // Only the flag is shared: pinning in one tab never opens or closes the window in another.
       if (PIN_KEY in changes) setPinned(changes[PIN_KEY]?.newValue === true);
+      // Used the next time the window opens here (or a pinned one comes along), not to move one already in view.
+      if (WIN_POS_KEY in changes) winPos = changes[WIN_POS_KEY]?.newValue as WinPos | undefined;
+      const nextSize = changes[SIZE_KEY]?.newValue as { w: number; h: number } | undefined;
+      if (nextSize) setSize(nextSize.w, nextSize.h);
       const next = changes[APPEARANCE_KEY]?.newValue as Appearance;
       if (next) {
         theme = next.theme ?? 'system';
