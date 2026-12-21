@@ -189,7 +189,8 @@ export class HostConnection {
     const cleanup = () => {
       if (this.#stopped) return;
       this.#stopped = true;
-      stopWatching();
+      // After an extension reload this page's context is dead: chrome.* is gone and its listeners died with it.
+      if (chrome.runtime?.id) stopWatching();
       this.#stopSync();
       if (this.#port) {
         const port = this.#port;
@@ -220,7 +221,8 @@ export class HostConnection {
   }
 
   #stopSync() {
-    if (this.#leader) {
+    const alive = Boolean(chrome.runtime?.id);
+    if (this.#leader && alive) {
       void chrome.runtime.sendMessage({ type: 'pangolin.leave', clientId: this.#id }).catch(() => {});
     }
     if (this.#syncTimer) clearTimeout(this.#syncTimer);
@@ -229,7 +231,7 @@ export class HostConnection {
     this.#electTimer = null;
     this.#syncRoot?.();
     this.#syncRoot = null;
-    if (this.#onRuntimeMessage) chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
+    if (this.#onRuntimeMessage && alive) chrome.runtime.onMessage.removeListener(this.#onRuntimeMessage);
     this.#onRuntimeMessage = null;
     for (const pending of this.#rpcPending.values()) {
       clearTimeout(pending.timer);
@@ -258,7 +260,7 @@ export class HostConnection {
   }
 
   #sendSync(message: SyncMessage) {
-    void chrome.runtime.sendMessage(message).catch(() => {});
+    if (chrome.runtime?.id) void chrome.runtime.sendMessage(message).catch(() => {});
   }
 
   #becomeLeader() {
