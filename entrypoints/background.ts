@@ -89,7 +89,10 @@ export default defineBackground(() => {
     const windows = await Promise.all([...ids].map((id) => chrome.windows.get(id).catch(() => null)));
     return windows.filter((w) => w?.type === 'popup') as chrome.windows.Window[];
   };
-  const openChatWindow = async () => {
+  // Clicks while the first call is still creating the window (its page is not a context yet) share that call.
+  let opening: Promise<void> | undefined;
+  const openChatWindow = () => (opening ??= openChatWindowOnce().finally(() => (opening = undefined)));
+  const openChatWindowOnce = async () => {
     const [existing] = await chatWindows();
     if (existing?.id !== undefined) {
       await chrome.windows.update(existing.id, { focused: true, state: existing.state === 'minimized' ? 'normal' : undefined });
