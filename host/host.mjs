@@ -250,6 +250,7 @@ function browserServer(runId, signal) {
   const readOnly = { annotations: { readOnlyHint: true } };
   return createSdkMcpServer({
     name: 'browser',
+    alwaysLoad: true, // the agent's core tools: never deferred behind tool search
     tools: [
       tool('get_page', "Read the title, URL and main text of the user's current browser tab. Use it to read content.", {}, forward('get_page'), readOnly),
       tool(
@@ -374,7 +375,9 @@ const PRE_APPROVED = new Set(
 const MAX_TOOL_TEXT = 4000; // a Native Messaging reply to Chrome is capped at 1 MB; a tool call is only shown, not replayed
 const clip = (text) => (text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}…` : text);
 const toolResultText = (content) =>
-  typeof content === 'string' ? content : (content ?? []).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n');
+  typeof content === 'string'
+    ? content
+    : (content ?? []).map((c) => (c.type === 'text' ? c.text : c.type === 'tool_reference' ? c.tool_name : '[image]')).join('\n'); // ToolSearch answers with tool_reference blocks
 
 const BROWSER_TOOLS = new Set([
   'get_page', 'snapshot', 'screenshot', 'click', 'type', 'select', 'navigate', 'find_elements', 'get_ax_tree', 'scroll_page', 'wait', 'wait_for_element',
@@ -609,9 +612,11 @@ async function runPrompt(req, attempt = 1) {
         thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
         // No built-in tools (Bash, file access), except Read/Grep once a file was stored, limited to those files below.
         // In full access, leave `tools` unset so Claude Code's default built-in tools (Bash, Edit, ...) are available.
+        // AskUserQuestion asks through a form in the panel. ToolSearch lets Claude Code defer the user's MCP tools
+        // (claude.ai connectors alone can be ~116K tokens) instead of sending every schema with every request.
         ...(fullAccess
           ? { allowDangerouslySkipPermissions: true }
-          : { tools: [...(filesDir ? FILE_TOOLS : []), 'AskUserQuestion'] }), // AskUserQuestion asks through a form in the panel
+          : { tools: [...(filesDir ? FILE_TOOLS : []), 'AskUserQuestion', 'ToolSearch'] }),
         hooks: {
           // The panel shows AskUserQuestion as a form, which beats a chat reply that asks the user to type values back.
           UserPromptSubmit: [
@@ -807,6 +812,7 @@ async function suggestPrompts({ id, page, avoid, history, language, model, cwd: 
         maxTurns: 1,
         persistSession: false,
         settingSources: [],
+        strictMcpConfig: true, // settingSources alone still loads claude.ai connectors (~116K tokens of tool schemas)
         thinking: { type: 'disabled' },
       },
     });

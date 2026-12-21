@@ -132,8 +132,10 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
   用户级 MCP server、claude.ai 连接器、skill、插件与本地 `claude` 一致。登录态同样共享。host 优先用本机已装的 Claude Code
   （`host/claude-local.mjs`：在 PATH 与常见位置找，版本需 ≥ 2.1.326，经 `pathToClaudeCodeExecutable` 传给 SDK），找不到或太旧才回退到
   SDK 自带的那份（约 300 MB）。发布包安装时若找到可用的本机版本，就用 `--omit=optional` 不下载自带的那份。诊断里显示实际使用的版本和来源。
-- 内置的 Bash、文件写入默认关闭（`tools: []`）。**这不会关闭 MCP 工具**：用户配置的 MCP 工具对 Agent 可见，
-  只是除浏览器只读工具外，每次调用都要经 `canUseTool` 的确认卡片。
+- 内置的 Bash、文件写入默认关闭（`tools` 白名单只有 `AskUserQuestion` 与 `ToolSearch`）。**这不会关闭 MCP 工具**：用户配置的 MCP 工具对 Agent 可见，
+  只是除浏览器只读工具外，每次调用都要经 `canUseTool` 的确认卡片。白名单带上 `ToolSearch`，是为了让 Claude Code 把用户的 MCP 工具延迟加载（按需搜索），
+  否则 claude.ai 连接器的工具定义每次请求都要全量发送（实测约 116K token）；浏览器工具设 `alwaysLoad`，始终直接可用。页面建议请求用 `strictMcpConfig`，不带任何 MCP。
+  评估与实测数据见 `docs/Token-Usage.md`。
 - 权限模式与规则沿用 Claude Code 设置：`permissions.allow` / `ask` / `deny` 由 Claude Code 原生执行；显式的 `ask` 规则会优先于 host 的只读预放行。`permissions.defaultMode` 由 Claude Code 读取（本地 > 项目 > 用户，但项目/本地设置里的 `bypassPermissions`、`auto` 按 Claude 规则忽略，`disableBypassPermissionsMode: "disable"` 会关闭完全访问）。在 `~/.claude/settings.json` 设置 `defaultMode: "bypassPermissions"`（完全访问）时，宿主按 Claude Code 默认工具集开放内置工具（含 Bash 等），除 `deny` 规则外不经 `canUseTool` 确认，侧边栏显示完全访问风险提示；其他模式仍保持上述内置工具白名单与确认卡片。输入框下方的权限模式下拉框直接读写用户设置里的 `permissions.defaultMode`，不另存扩展自己的权限配置。
 - 确认卡片显示工具名与来源 MCP server、具体参数，并提示"网页内容可能诱导 Agent"。
 - 只读浏览器工具（`get_page`、`screenshot`）在 host 的 `canUseTool` 里预先放行（列入白名单，而不是 `allowedTools`，
@@ -149,9 +151,9 @@ host 在 Agent SDK 里以**进程内 MCP server**（`createSdkMcpServer` + `tool
 - 手动添加、编辑、删除、启用或停用 MCP server（命令、参数、环境变量，或 URL）。
 - 手动添加 skill：选择目录或粘贴 `SKILL.md`。
 - 查看与编辑 skill：展开 skill 行只读查看 `SKILL.md` 全文和附带文件列表；可编辑 `SKILL.md`（只替换该文件，校验规则同添加：frontmatter、`name` 与目录名一致、有 `description`、不超过 500 KB；超过上限时不显示也不允许编辑，避免截断后保存丢内容）。
+- 查看与启停插件：从 `~/.claude/plugins/installed_plugins.json` 读取已安装的 marketplace 插件（项目级/本地级只列出属于当前项目文件夹的记录），显示名称、描述、版本、作者和安装作用域；展开可看完整描述与插件 ID。启停按 Claude Code 的 `enabledPlugins` 规则计算生效状态（`local > project > user`，未提及视为停用）：生效设置来自用户级（或用户级安装且尚未被设置提及）时写 `~/.claude/settings.json`，其余写当前项目的 `.claude/settings.local.json`，不改共享的 `.claude/settings.json`。只支持启停，不在扩展内安装、更新或卸载插件；`@synced` 与 Claude Code 内置插件不在此列表。
 - MCP 连接状态：配置加载后由 host 启动已配置的 server（经 SDK 的 `mcpServerStatus()`，空闲 query，`cwd` 同真实对话），返回连接状态、截断后的错误信息和工具列表（名称、描述、只读/破坏性标记）；不返回 env、请求头等配置值。面板用状态点区分已连接、失败、需登录、检测中、已停用。
 - 测试连接：MCP 表单可在保存前单独启动表单里的 server（`strictMcpConfig`，只启动这一个）并显示结果；编辑时"保持不变"的密钥由 host 从已保存配置读取。stdio 会在本机真的启动所填命令，由用户点击按钮触发。
-- 查看与启停插件：从 `~/.claude/plugins/installed_plugins.json` 读取已安装的 marketplace 插件（项目级/本地级只列出属于当前项目文件夹的记录），显示名称、描述、版本、作者和安装作用域；展开可看完整描述与插件 ID。启停按 Claude Code 的 `enabledPlugins` 规则计算生效状态（`local > project > user`，未提及视为停用）：生效设置来自用户级（或用户级安装且尚未被设置提及）时写 `~/.claude/settings.json`，其余写当前项目的 `.claude/settings.local.json`，不改共享的 `.claude/settings.json`。只支持启停，不在扩展内安装、更新或卸载插件；`@synced` 与 Claude Code 内置插件不在此列表。
 - MCP 工具权限：MCP 行展开后按工具列出，每个工具可设"默认 / 始终允许 / 始终询问"。写入 Claude 自己的 `permissions.allow` / `permissions.ask`（规则 `mcp__<server>__<tool>`），由 Claude Code 原生执行，host 的确认回调不变；用户级 server 写 `~/.claude/settings.json`，项目级与本地 server 写项目的 `.claude/settings.local.json`，写入前先从这两个个人文件里移除同一条规则，不改共享的项目 `settings.json`。host 只回传 `mcp__` 开头的规则，不回传 Bash 等其他规则。被 `deny` 规则禁止的工具只显示"已禁止"，不可改；整服务器规则（`mcp__server`、`mcp__server__*`）会在界面上标注。"始终允许"会让该工具不经确认运行，确认弹窗里明确写出这一点；这是用户主动放宽、写进 Claude 设置的，不属于绕过确认。
 - 列表支持搜索、按作用域（用户/项目/本地）分组；操作收进行内菜单；确认弹窗先用一句话说明更改，diff 按文件折叠（添加与编辑默认展开）。确认步骤不省略。
 - 修改经 host 读写 Claude 的配置文件；写入前显示 diff 并让用户确认。
@@ -295,10 +297,10 @@ host (Node)  ──  Agent SDK  ──>  Claude Code 子进程（本地登录）
   非法 URL、原 server 已删除；`SKILL.md` 保存覆盖读取、校验失败、无变化、错误 token、成功写入且附带文件不变（使用临时 HOME）。
   新版界面（项目选择器、连接状态点、行展开、工具权限下拉与确认、测试结果面板、skill 展开与编辑弹窗）已在
   普通浏览器里用 360px 宽度点过：加载构建产物，配合模拟的 `chrome.*` 与假 host（只按协议回复）。
-  **尚未在真实 Chrome 侧边栏、真实 host 的系统文件夹对话框和英文界面下逐项复核。**
-- M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
   之后又加入插件列表与启停（见 §4.6）：用临时 HOME 在命令行驱动 host 验证读取 `installed_plugins.json`、插件元数据、
   `user > project > local` 覆盖规则、diff 预览/应用，以及只写个人设置而不改共享项目设置。
+  **尚未在真实 Chrome 侧边栏、真实 host 的系统文件夹对话框和英文界面下逐项复核。**
+- M5：诊断（§4.8）、主题与中英文（§4.9）、安装包（`npm run package`，`install.cmd` / `uninstall.cmd`）已实现。
   安装流程在临时目录里按发布包完整走过一遍（解压、安装依赖、注册、按 Chrome 的方式启动 host、卸载），
   **尚未在没有 Node、没有登录 Claude 的干净 Windows 机器上验证**；扩展仍需手动"加载已解压的扩展程序"。
   macOS 已支持源码方式注册 host（`npm run host:install`，生成 `host/host.sh`），发布安装包仍只支持 Windows。
