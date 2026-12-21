@@ -162,6 +162,7 @@ export class HostConnection {
   #suggestPending = new Map<string, { resolve: (items: string[]) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   /** Suggestions per language and URL, so switching tabs back does not ask the model again. */
   #suggestCache = new Map<string, string[]>();
+  #suggestLoading = new Map<string, Promise<string[]>>();
   #projectLoaded: Promise<void> = Promise.resolve();
   #sessionId: string | undefined;
   #activeId: string | null = null;
@@ -946,8 +947,16 @@ export class HostConnection {
     if (this.status !== 'ready' || !this.#port) return [];
     const language = resolvedLanguage();
     const key = `${language}\n${tab.url}`;
-    const cached = avoid.length ? undefined : this.#suggestCache.get(key);
-    if (cached) return cached;
+    if (avoid.length) return this.#fetchSuggestions(tab, avoid, language, key);
+    // Every chat window watches the same active tab, so several ask for one page at once: share the one request.
+    const known = this.#suggestCache.get(key) ?? this.#suggestLoading.get(key);
+    if (known) return known;
+    const loading = this.#fetchSuggestions(tab, avoid, language, key).finally(() => this.#suggestLoading.delete(key));
+    this.#suggestLoading.set(key, loading);
+    return loading;
+  }
+
+  async #fetchSuggestions(tab: PageTab, avoid: string[], language: ReturnType<typeof resolvedLanguage>, key: string): Promise<string[]> {
     const site = siteOf(tab.url);
     const [text, history] = await Promise.all([readExcerpt(tab.id), site ? recallQuestions(site) : []]);
     if (this.status !== 'ready' || !this.#port) return [];
