@@ -42,8 +42,8 @@
   const cleanups = $derived<{ value: TabCleanup; label: string }[]>([
     { value: 'off', label: t('Never') },
     { value: 'next', label: t('Next turn') },
-    { value: '5', label: t('After 5 min idle') },
-    { value: '30', label: t('After 30 min idle') },
+    { value: '5', label: t('Idle 5 min') },
+    { value: '30', label: t('Idle 30 min') },
   ]);
   let cleanup = $state<TabCleanup>('off');
   void getTabCleanup().then((v) => (cleanup = v));
@@ -174,7 +174,7 @@
       </ToggleGroup.Root>
     </div>
     <div class="flex items-center justify-between gap-3 px-2 py-1.5">
-      <span class="text-muted-foreground">{t('Close agent tabs')}</span>
+      <span class="text-muted-foreground">{t('Auto-close tabs')}</span>
       <Select.Root
         type="single"
         value={cleanup}
@@ -184,7 +184,7 @@
           void setTabCleanup(cleanup);
         }}
       >
-        <Select.Trigger size="sm" class="w-36 text-xs" aria-label={t('Close agent tabs')}>
+        <Select.Trigger size="sm" class="w-36 text-xs" aria-label={t('Auto-close tabs')}>
           <Select.Value />
         </Select.Trigger>
         <Select.Content>
