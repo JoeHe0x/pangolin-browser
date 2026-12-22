@@ -62,6 +62,41 @@
   let confirming = $state<string | null>(null);
   let renameInput = $state<HTMLInputElement | null>(null);
   let draft = $state('');
+  let cancelButton = $state<HTMLButtonElement | null>(null);
+
+  /** The row is swapped out while editing or confirming, so focus falls off the menu; put it back on the row. */
+  async function refocusRow(id: string) {
+    await tick();
+    document.querySelector<HTMLElement>(`[data-session-row="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  function endEdit(id: string) {
+    editing = null;
+    void refocusRow(id);
+  }
+
+  function endConfirm(id: string) {
+    confirming = null;
+    void refocusRow(id);
+  }
+
+  async function startRemove(id: string) {
+    editing = null;
+    confirming = id;
+    await tick();
+    cancelButton?.focus(); // the safe choice, so a stray Enter doesn't delete
+  }
+
+  // The row's pencil / trash buttons are pointer-only (a menu item can't hold tab stops), so the keyboard gets the same actions here.
+  function onRowKeydown(e: KeyboardEvent, s: SessionRecord) {
+    if (e.key === 'F2') {
+      e.preventDefault();
+      void startRename(s);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      void startRemove(s.id);
+    }
+  }
 
   async function startRename(s: SessionRecord) {
     confirming = null;
@@ -74,7 +109,7 @@
 
   function saveRename(s: SessionRecord) {
     const title = draft.trim();
-    editing = null;
+    endEdit(s.id);
     if (title && title !== s.title) onrename(s.id, title);
   }
 
@@ -118,23 +153,38 @@
               onkeydown={(e) => {
                 e.stopPropagation(); // the menu would treat letters as type-ahead
                 if (e.key === 'Enter' && !e.isComposing) saveRename(s);
-                else if (e.key === 'Escape') editing = null;
+                else if (e.key === 'Escape') endEdit(s.id);
               }}
             />
             <button type="button" class="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={t('Save')} onclick={() => saveRename(s)}><Check class="size-3.5" /></button>
-            <button type="button" class="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={t('Cancel')} onclick={() => (editing = null)}><X class="size-3.5" /></button>
+            <button type="button" class="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={t('Cancel')} onclick={() => endEdit(s.id)}><X class="size-3.5" /></button>
           </div>
         {:else if confirming === s.id}
-          <div class="flex items-center gap-2 rounded-xl bg-destructive/10 px-2 py-1.5">
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <!-- Tab doesn't move within a menu, so Delete again confirms and Escape backs out without closing the menu. -->
+          <div
+            role="group"
+            class="flex items-center gap-2 rounded-xl bg-destructive/10 px-2 py-1.5"
+            onkeydown={(e) => {
+              if (e.key === 'Delete') { e.stopPropagation(); confirming = null; ondelete(s.id); }
+              else if (e.key === 'Escape') { e.stopPropagation(); endConfirm(s.id); }
+            }}
+          >
             <span class="min-w-0 flex-1">
               <span class="block truncate">{t('Remove "{title}"?', { title: s.title })}</span>
               <span class="block text-muted-foreground">{t("Claude Code's own session file is kept.")}</span>
             </span>
-            <button type="button" class="rounded-lg px-2 py-1 text-destructive hover:bg-destructive/15" onclick={() => { confirming = null; ondelete(s.id); }}>{t('Remove')}</button>
-            <button type="button" class="rounded-lg px-2 py-1 text-muted-foreground hover:bg-accent" onclick={() => (confirming = null)}>{t('Cancel')}</button>
+            <button type="button" aria-keyshortcuts="Delete" class="rounded-lg px-2 py-1 text-destructive hover:bg-destructive/15" onclick={() => { confirming = null; ondelete(s.id); }}>{t('Remove')}</button>
+            <button bind:this={cancelButton} type="button" class="rounded-lg px-2 py-1 text-muted-foreground hover:bg-accent" onclick={() => endConfirm(s.id)}>{t('Cancel')}</button>
           </div>
         {:else}
-          <DropdownMenu.Item class="group/session gap-1 py-1.5 {s.id === current ? 'bg-accent' : ''}" onSelect={() => onopen(s.id)}>
+          <DropdownMenu.Item
+            class="group/session gap-1 py-1.5 {s.id === current ? 'bg-accent' : ''}"
+            data-session-row={s.id}
+            aria-keyshortcuts="F2 Delete"
+            onSelect={() => onopen(s.id)}
+            onkeydown={(e) => onRowKeydown(e, s)}
+          >
             <span class="min-w-0 flex-1">
               <Hint content={s.title} class="flex w-full">
                 <span class="block truncate">{s.title}</span>
@@ -154,7 +204,7 @@
                 type="button"
                 class="rounded p-1 text-muted-foreground hover:text-destructive"
                 aria-label={t('Remove chat')}
-                onclick={(e) => { e.stopPropagation(); editing = null; confirming = s.id; }}
+                onclick={(e) => { e.stopPropagation(); void startRemove(s.id); }}
               ><Trash2 class="size-3.5" /></button>
             </span>
           </DropdownMenu.Item>
