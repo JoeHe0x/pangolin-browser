@@ -1,5 +1,7 @@
 <script lang="ts">
+  import ArrowUpCircle from '@lucide/svelte/icons/circle-arrow-up';
   import Settings from '@lucide/svelte/icons/settings';
+  import { onMount } from 'svelte';
   import SyncIcon from './SyncIcon.svelte';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
   import * as ToggleGroup from '@/lib/components/ui/toggle-group';
@@ -7,6 +9,7 @@
   import type { HostConnection } from '../host.svelte';
   import { language, t, type Language } from '../i18n.svelte';
   import { getUiMode, queryBrowserTabs, setUiMode, type UiMode } from '../ui-mode';
+  import { checkForUpdate, pendingUpdate, RELEASE_URL, UPDATE_KEY, type UpdateInfo } from '../update';
   import Hint from './Hint.svelte';
 
   let { host }: { host: HostConnection } = $props();
@@ -36,6 +39,21 @@
   }
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
 
+  // The floating window shows the update beside its version number instead.
+  const inFloating = window.top !== window;
+  let update = $state<string | undefined>();
+  onMount(() => {
+    void checkForUpdate(); // also in the floating iframe: its content script only reads the result
+    if (inFloating) return;
+    const read = (info: UpdateInfo | undefined) => (update = pendingUpdate(info));
+    void chrome.storage.local.get(UPDATE_KEY).then((r) => read(r[UPDATE_KEY] as UpdateInfo | undefined));
+    const onChanged = (c: Record<string, chrome.storage.StorageChange>) => {
+      if (UPDATE_KEY in c) read(c[UPDATE_KEY].newValue as UpdateInfo | undefined);
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  });
+
   const account = $derived(host.info?.account);
   const version = $derived(host.info?.claudeCodeVersion);
   const source = $derived(host.info?.claudeCodeSource === 'local' ? t('Local') : t('Bundled'));
@@ -51,12 +69,24 @@
   <Hint content={`${t('Host status and settings')}: ${hint[host.status]}`}>
     <DropdownMenu.Trigger
       class="relative flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      aria-label={`${t('Host status and settings')}: ${hint[host.status]}`}
+      aria-label={`${t('Host status and settings')}: ${hint[host.status]}${update ? `. ${t('Update available')}: v${update}` : ''}`}
     >
       <Settings class="size-4.5" strokeWidth={1.8} />
+      {#if update}<span class="absolute right-1 top-1 size-2 rounded-full border border-background bg-primary"></span>{/if}
     </DropdownMenu.Trigger>
   </Hint>
   <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} class="w-72 text-xs">
+    {#if update}
+      <a
+        href={RELEASE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="mx-2 mt-1.5 mb-1 flex items-center gap-2 rounded-lg bg-primary/10 px-2.5 py-2 font-medium text-foreground outline-none hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ArrowUpCircle class="size-4 shrink-0" />
+        {t('Update available')}: v{update}
+      </a>
+    {/if}
     <div class="flex items-start gap-2 px-2 py-1.5">
       {#if host.status === 'connecting'}
         <SyncIcon class="mt-0.5 size-4 shrink-0 text-warning" />

@@ -1,4 +1,5 @@
 import zh from '../lib/locales/zh';
+import { pendingUpdate, RELEASE_URL, UPDATE_KEY, type UpdateInfo } from '../lib/update';
 import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
@@ -77,6 +78,10 @@ export default defineContentScript({
         .dots { width: 10px; height: 14px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 5px 5px; opacity: .7; }
         .title { display: flex; align-items: center; gap: 6px; }
         .ver { font-size: 11px; font-weight: 400; opacity: .6; }
+        .upd { display: none; width: 14px; height: 14px; color: var(--fg); }
+        .upd[href] { display: block; }
+        .upd svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .upd:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 50%; }
         .status { display: none; width: 6px; height: 6px; border-radius: 50%; }
         .status[data-status="ready"] { display: block; background: #24845d; }
         .status[data-status="connecting"] { display: block; background: #a86f18; }
@@ -115,7 +120,7 @@ export default defineContentScript({
       <div class="live" role="status"></div>
       <div class="bar"><input class="ask" tabindex="-1" inert placeholder="Ask Pangolin…" /><button class="fab" tabindex="-1" aria-label="Open Pangolin"><span class="badge"></span></button></div>
       <div class="win">
-        <div class="handle" role="group" tabindex="0" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" role="group" tabindex="0" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span><a class="upd" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg></a></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -135,6 +140,8 @@ export default defineContentScript({
     const status = root.querySelector<HTMLElement>('.status')!;
     const badge = root.querySelector<HTMLElement>('.badge')!;
     const live = root.querySelector<HTMLElement>('.live')!;
+    const upd = root.querySelector<HTMLAnchorElement>('.upd')!;
+    let update: string | undefined;
     let frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
     let frameReady = false;
@@ -203,6 +210,13 @@ export default defineContentScript({
       label(maxButton, host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
       label(pin, pinned ? 'Unpin' : 'Pin');
       label(closeButton, 'Close');
+      upd.title = upd.ariaLabel = update ? `${t('Update available')}: v${update}` : '';
+    };
+    const setUpdate = (info: UpdateInfo | undefined) => {
+      update = pendingUpdate(info);
+      if (update) upd.href = RELEASE_URL;
+      else upd.removeAttribute('href');
+      applyLanguage();
     };
     const setStatus = (value: unknown) => {
       const next = value === 'ready' || value === 'disconnected' ? value : 'connecting';
@@ -509,7 +523,8 @@ export default defineContentScript({
 
     // The logo slides only along the right edge; the window moves freely by its top handle.
     // Read the saved spot before the logo is attached, so it doesn't appear at the default and then jump.
-    const saved = await chrome.storage.local.get([POS_KEY, WIN_POS_KEY, HOST_STATUS_KEY, CHAT_ACTIVITY_KEY]);
+    const saved = await chrome.storage.local.get([POS_KEY, WIN_POS_KEY, HOST_STATUS_KEY, CHAT_ACTIVITY_KEY, UPDATE_KEY]);
+    setUpdate(saved[UPDATE_KEY] as UpdateInfo | undefined);
     winPos = saved[WIN_POS_KEY] as WinPos | undefined;
     const savedPos = saved[POS_KEY] as { bottom?: number } | undefined;
     setStatus(saved[HOST_STATUS_KEY]);
@@ -522,7 +537,7 @@ export default defineContentScript({
       end?: () => void,
     ) => {
       el.addEventListener('pointerdown', (e) => {
-        if ((e.target as HTMLElement).closest('.tool')) return;
+        if ((e.target as HTMLElement).closest('.tool, .upd')) return;
         el.setPointerCapture(e.pointerId);
         dragged = false;
         const start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
@@ -728,6 +743,7 @@ export default defineContentScript({
       if (UI_MODE_KEY in changes) void sync();
       if (HOST_STATUS_KEY in changes) setStatus(changes[HOST_STATUS_KEY]?.newValue);
       if (CHAT_ACTIVITY_KEY in changes) setActivity(changes[CHAT_ACTIVITY_KEY]?.newValue);
+      if (UPDATE_KEY in changes) setUpdate(changes[UPDATE_KEY]?.newValue as UpdateInfo | undefined);
       // Only the flag is shared: pinning in one tab never opens or closes the window in another.
       if (PIN_KEY in changes) setPinned(changes[PIN_KEY]?.newValue === true);
       // Used the next time the window opens here (or a pinned one comes along), not to move one already in view.

@@ -247,6 +247,7 @@ const zh: Record<string, string> = {
   'Connected.': '已连接。',
   'Not connected. Install the local host, then reload the extension.': '未连接。请安装本地 host，然后重新加载扩展。',
   'Host status and settings': 'host 状态与设置',
+  'Update available': '有可用更新',
   'Claude Code': 'Claude Code',
   Account: '账号',
   'Signed in': '已登录',
