@@ -1,6 +1,6 @@
 # 交互、无障碍与性能评估追踪
 
-评估日期：2026-12-22。方法：静态代码审查加构建产物检查，**未**在 Chrome 中实操，未用屏幕阅读器，未做性能录制。
+评估日期：2026-12-22。方法：静态代码审查加构建产物检查，外加两个脱离扩展的微基准（P-1 的快照开销用 Node，P-2 的滚动条读取用无头 Chrome）。**未**在 Chrome 里加载扩展实操，未用屏幕阅读器，未做扩展内的 Performance 录制。
 状态：`done` 已改并通过 `typecheck` / `build`；`todo` 未做；`verify` 需实测确认。
 
 ## 一、交互
@@ -32,11 +32,11 @@
 |---|---|---|---|
 | P-1 | 有可见跟随端时，leader 每个增量事件都深拷贝整份快照并推送，成本 O(历史长度 × token 数) | `host.svelte.ts` `#publish` | partly done：广播节流为首个变化立即发、其余合并为 ≤100 ms 一次的尾发送（leader 页面隐藏时不节流，因 Chrome 会把其定时器降到约 1 次/秒）。leader 侧每个 token 的 `#snapshot()` 深拷贝仍在。用 Node 对 `$state` 数组做的微基准（消息含 200 字用户文本、1500 字助手文本、工具参数与结果）：每个 token 的 `$state.snapshot` 50 条约 0.3 ms、200 条约 1.0 ms、600 条约 3.2 ms，序列化 600 条约 1.5 ms / 548 KB。结论：量级不大，暂不做增量推送；只是 CPU 估算，follower 重渲染和 `sendMessage` 序列化开销未测，真实收益仍需 Chrome Performance 录制 |
 | P-2 | 自绘滚动条每次绘制读 `getComputedStyle` / `getBoundingClientRect`，含读 `documentElement` 的 CSS 变量 | `ScrollbarOverlay.svelte` | done（已测，无需改）：在无头 Chrome 里复刻 `refresh()` / `paint()` 的读取逻辑（`querySelectorAll('*')`、`closest`、`getComputedStyle`、`scrollWidth`），测得 `refresh` 603 个元素约 1.0 ms、2403 个约 2.4 ms、7203 个约 9 ms，单次 `paint` 约 0.005–0.3 ms。`refresh` 是 120 ms 防抖的尾触发，流式输出期间 token 间隔小于 120 ms 时会一直被推迟，结束后才跑一次，所以不构成逐 token 成本。注意这是复刻逻辑的基准，不是扩展里的真实录制 |
-| P-3 | 体积：侧边栏 JS 约 694 KB、另有 168 KB chunk、CSS 约 149 KB；未能确认 streamdown 已拆成独立 chunk | `.output/chrome-mv3` | done（已查，无需改）：streamdown 已拆成独立 chunk `dist-*.js`（168 KB，侧边栏用 `import()` 引用）。用 sourcemap 看构成：该 chunk 是 svelte-streamdown 243 KB、cn 44 KB、marked 42 KB、@tanstack/highlight 8 KB（均为源码体积），没有 katex、mermaid。主 chunk 695 KB 的源码构成：bits-ui 417 KB、应用代码约 420 KB、tailwind-merge 110 KB、tailwind-variants 109 KB、@lucide/svelte 103 KB。注意：`Markdown.svelte` 的 `import('svelte-streamdown')` 写在 module script 顶层，侧边栏一加载就开始取这个 chunk，并不是“首次渲染 Markdown 时才取”（本地文件，成本很小；注释“load on first use”不准确） |
+| P-3 | 体积：侧边栏 JS 约 694 KB、另有 168 KB chunk、CSS 约 149 KB；初版未能确认 streamdown 是否已拆成独立 chunk | `.output/chrome-mv3` | done（已查，无需改）：streamdown 已拆成独立 chunk `dist-*.js`（168 KB，侧边栏用 `import()` 引用）。用 sourcemap 看构成：该 chunk 是 svelte-streamdown 243 KB、cn 44 KB、marked 42 KB、@tanstack/highlight 8 KB（均为源码体积），没有 katex、mermaid。主 chunk 695 KB 的源码构成：bits-ui 417 KB、应用代码约 420 KB、tailwind-merge 110 KB、tailwind-variants 109 KB、@lucide/svelte 103 KB。注意：`Markdown.svelte` 的 `import('svelte-streamdown')` 写在 module script 顶层，侧边栏一加载就开始取这个 chunk，并不是“首次渲染 Markdown 时才取”（本地文件，成本很小；注释“load on first use”不准确） |
 | P-4 | 每个 http(s) 页面常驻空的 2 秒定时器和 document 级 capture 监听 | `floating.content.ts:278` | 低优先 |
 | P-5 | 消息无虚拟化，靠 `content-visibility:auto` 兜底，DOM 线性增长 | `message-scroller-item.svelte` | 低优先 |
 
-已做得好：Markdown 库按需加载并先显示纯文本、`groupTurns` 不读 `text` 所以逐 token 不重算历史、正在流式的回合排除在 `content-visibility` 之外、悬浮脚本仅悬浮模式注册、`page-reader` 按需运行。
+已做得好：Markdown 库拆成独立 chunk 并先显示纯文本（取用时机是侧边栏加载时，不是首次渲染时，见 P-3）、`groupTurns` 不读 `text` 所以逐 token 不重算历史、正在流式的回合排除在 `content-visibility` 之外、悬浮脚本仅悬浮模式注册、`page-reader` 按需运行。
 
 ### A-4 对比度测量结果
 
@@ -71,3 +71,28 @@
 2. A-4 / A-5：量对比度，再补 `forced-colors`。
 3. I-2 / I-3：悬浮窗键盘操作。
 4. 其余低优先项按实测结果再决定。
+
+## 四、剩余事项汇总
+
+截至 `6805f5f`，评估项里能靠代码和测量做的都已做完。下面是需要人在真实环境里确认、或需要决定的：
+
+**需要实操验证（改动已在，未验证）**
+
+- I-2：Chrome 里 Tab 到悬浮窗拖拽柄，方向键移动 16px，Shift+方向键缩放，松开后刷新页面看位置和大小是否保留。
+- A-1 至 A-3、I-3 的播报：NVDA / VoiceOver 下权限卡片、斜杠菜单选项切换、`aria-busy`、收起状态下“Pangolin 在等你确认”是否读出；textarea 上的 `role=combobox` 是否正常。
+- A-4：深浅色下目视确认加深的绿 / 橙、聚焦环、复制按钮。
+- A-5：DevTools → Rendering → Emulate `forced-colors: active`，过状态点、进度条、ContextRing、聚焦和选中态。
+- P-1：扩展内 Performance 录制（200 条消息加双视图流式回复），确认 follower 重渲染和 `sendMessage` 序列化的开销。
+
+**需要决定**
+
+- A-4：默认外观下输入框边框 1.6:1，要默认达标需把 `--color-input` 提到浅 48% / 深 38% alpha，外观会明显变重。
+- `Markdown.svelte` 顶层 `import()` 的注释 “load on first use” 与实际行为不符，是改注释还是改成真正的按需加载。
+
+**已知遗留，未处理**
+
+- A-5：`ConfigRow` 的 `off` / `pending` 灰点在 forced-colors 下不可见，且状态点只靠颜色（`aria-hidden`、`ok` 无文字）。
+- I-3：快捷键被用户改掉或与站点冲突时没有备用入口；`done`（回复完成）不播报。
+- I-2：8 个 `.edge` 缩放手柄只响应指针。
+- P-1：leader 侧每个 token 一次 `#snapshot()` 深拷贝仍在（已测，量级不大）。
+- 低优先：P-4、P-5、A-6。
