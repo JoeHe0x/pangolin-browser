@@ -46,10 +46,10 @@
         <defs>
           <clipPath id="{uid}-tide"><circle cx="12" cy="12" r="7.8" /></clipPath>
         </defs>
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" class="text-muted-foreground/35" />
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" class="ring-track text-muted-foreground/35" />
         {#if usage && filled > 0}
           <!-- The level is a tide: two wave layers drift under a circle clip; usage sets the waterline. -->
-          <g clip-path="url(#{uid}-tide)" class={tone}>
+          <g clip-path="url(#{uid}-tide)" class="ring-level {tone}">
             <g class="tide-level" style="transform: translateY({20 - filled * 0.16}px)">
               <path class="tide-wave tide-wave-back" d={TIDE_WAVE} fill="currentColor" />
               <path class="tide-wave" d={TIDE_WAVE} fill="currentColor" />

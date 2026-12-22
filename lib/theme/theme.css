@@ -966,6 +966,23 @@
   .overlay-scrollbar-thumb:hover {
     background: Highlight;
   }
+  /* Status dots and the context ring/bar are drawn with background or stroke colors, which forced colors flatten
+     into one color: keep a visible shape, and tell the track from the level. */
+  .rounded-full:is(.bg-success, .bg-warning, .bg-destructive) {
+    background: CanvasText;
+  }
+  [role='progressbar'] {
+    border: 1px solid CanvasText;
+  }
+  [role='progressbar'] > * {
+    background: Highlight;
+  }
+  .ring-track {
+    stroke: GrayText;
+  }
+  .ring-level {
+    color: CanvasText;
+  }
 }
 
 /* Field borders stay light by default; people who ask for more contrast get the 3:1 that a field's edge needs. */

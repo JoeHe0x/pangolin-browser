@@ -21,7 +21,7 @@
 | A-2 | 输入框无稳定的可访问名称，只有会变的 placeholder | `Composer.svelte` | done：`aria-label="消息"` |
 | A-3 | 斜杠菜单是 `listbox`，输入框缺 combobox 语义 | `Composer.svelte`、`ComposerMenu.svelte` | done：`role=combobox`、`aria-expanded/controls/activedescendant`、选项 id |
 | A-4 | 对比度（测量结果见下）| `tokens.css`、`theme.css`、各组件 | done（待目视确认）：方向 1、2 已改（浅色 `--green` → `#1f7550`、`--orange` → `#8f5d10`；小字去掉 `/60 /70 /75`，`Trace.Description` 在调用处覆盖，`ActivityRun` 展开箭头 `/70` → `/80`）；方向 3：新增 `--ring-strong`（浅 50% / 深 40% alpha，约 3:1）作为 `--color-ring`，聚焦环达标；输入框边框默认外观不变，仅在 `prefers-contrast: more` 下加深到 3:1；方向 4：复制按钮 `opacity-50` → `opacity-80`（浅色约 3.4:1）。遗留：默认外观下输入框边框仍是 1.6:1，要默认达标需把 `--color-input` 提到浅 48% / 深 38% alpha，外观会明显变重，由设计决定 |
-| A-5 | forced-colors 适配 | `theme.css` 末尾、`floating.content.ts` | partly done：加了焦点轮廓、选中态（`aria-selected/checked/pressed`）轮廓、自绘滚动条拇指、悬浮窗状态点与按钮焦点。verify：Chrome DevTools → Rendering → Emulate `forced-colors: active` 过一遍。已知遗留：ContextRing 的底环与水位同为一色、侧边栏里仅靠颜色区分的状态点；`prefers-contrast` 未做 |
+| A-5 | forced-colors 适配 | `theme.css` 末尾、`floating.content.ts` | partly done：加了焦点轮廓、选中态（`aria-selected/checked/pressed`）轮廓、自绘滚动条拇指、悬浮窗状态点与按钮焦点。verify：Chrome DevTools → Rendering → Emulate `forced-colors: active` 过一遍。另加：状态点（`.rounded-full` 加 `bg-success/warning/destructive`）改成 `CanvasText`，`role=progressbar` 加边框、填充用 `Highlight`，ContextRing 底环 `GrayText`、水位 `CanvasText`。已知遗留：`ConfigRow` 的 `off/pending` 灰点仍不可见，且该圆点只靠颜色表示状态（`aria-hidden`，`ok` 状态无文字）；`prefers-contrast` 只覆盖输入框边框 |
 | A-6 | 自绘滚动条仅响应指针（`aria-hidden`），原生键盘滚动不受影响 | `ScrollbarOverlay.svelte` | 低优先，暂不处理 |
 
 待实测（A-1 至 A-3）：NVDA / VoiceOver 下权限卡片标题能否读出、斜杠菜单切换选项是否读出、`aria-busy` 对流式回复朗读的影响；textarea 上使用 `role=combobox` 不是最规范的写法，需在目标环境确认。
@@ -30,7 +30,7 @@
 
 | # | 问题 | 位置 | 状态 |
 |---|---|---|---|
-| P-1 | 有可见跟随端时，leader 每个增量事件都深拷贝整份快照并推送，成本 O(历史长度 × token 数) | `host.svelte.ts` `#publish` | partly done：广播节流为首个变化立即发、其余合并为 ≤100 ms 一次的尾发送（leader 页面隐藏时不节流，因 Chrome 会把其定时器降到约 1 次/秒）。leader 侧每个 token 的 `#snapshot()` 深拷贝仍在，`verify`：用 200 条消息加双视图流式回复录 Performance 对比，再决定是否做增量推送 |
+| P-1 | 有可见跟随端时，leader 每个增量事件都深拷贝整份快照并推送，成本 O(历史长度 × token 数) | `host.svelte.ts` `#publish` | partly done：广播节流为首个变化立即发、其余合并为 ≤100 ms 一次的尾发送（leader 页面隐藏时不节流，因 Chrome 会把其定时器降到约 1 次/秒）。leader 侧每个 token 的 `#snapshot()` 深拷贝仍在。用 Node 对 `$state` 数组做的微基准（消息含 200 字用户文本、1500 字助手文本、工具参数与结果）：每个 token 的 `$state.snapshot` 50 条约 0.3 ms、200 条约 1.0 ms、600 条约 3.2 ms，序列化 600 条约 1.5 ms / 548 KB。结论：量级不大，暂不做增量推送；只是 CPU 估算，follower 重渲染和 `sendMessage` 序列化开销未测，真实收益仍需 Chrome Performance 录制 |
 | P-2 | 自绘滚动条每次绘制读 `getComputedStyle` / `getBoundingClientRect`，含读 `documentElement` 的 CSS 变量 | `ScrollbarOverlay.svelte` | verify：量级未测 |
 | P-3 | 体积：侧边栏 JS 约 694 KB、另有 168 KB chunk、CSS 约 149 KB；未能确认 streamdown 已拆成独立 chunk | `.output/chrome-mv3` | verify |
 | P-4 | 每个 http(s) 页面常驻空的 2 秒定时器和 document 级 capture 监听 | `floating.content.ts:278` | 低优先 |
