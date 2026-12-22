@@ -107,7 +107,7 @@
       </li>
     {/each}
   </ul>
-  <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground/75" aria-hidden="true">
+  <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground" aria-hidden="true">
     <span class="inline-flex items-center gap-1">
       <kbd class="rounded border border-border/70 bg-muted/50 px-1 leading-4">↑</kbd>
       <kbd class="rounded border border-border/70 bg-muted/50 px-1 leading-4">↓</kbd>

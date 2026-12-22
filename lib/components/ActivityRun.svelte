@@ -55,14 +55,14 @@
       aria-expanded={open}
       onclick={() => (open = !open)}
     >
-      <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-300 ease-spring group-hover/run:text-foreground {open ? 'rotate-90' : ''}" />
+      <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-300 ease-spring group-hover/run:text-foreground {open ? 'rotate-90' : ''}" />
       {#if Icon}<Icon class="size-3.5 shrink-0 {live ? 'animate-pulse text-warning' : 'text-muted-foreground/80'}" />{/if}
       <span class="min-w-0 break-words text-muted-foreground group-hover/run:text-foreground">
         {summary || t('Working…')}
       </span>
       {#if live}<TypingDots />{/if}
     </button>
-    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-5 text-xs tabular-nums text-muted-foreground/75">
+    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-5 text-xs tabular-nums text-muted-foreground">
       {#if stats.done > 0}
         <span class="inline-flex items-center gap-1">
           <span class="size-1.5 rounded-full bg-success" aria-hidden="true"></span>
@@ -84,7 +84,7 @@
         </span>
       {/if}
     </div>
-    {#if current}<p class="truncate pl-10 font-code text-meta text-muted-foreground/60">{current}</p>{/if}
+    {#if current}<p class="truncate pl-10 font-code text-meta text-muted-foreground">{current}</p>{/if}
     <!-- Kept mounted so opening and closing both spring; inert while closed keeps it out of the tab order. -->
     <div class="step-body" data-open={open || undefined}>
       <div class="min-h-0 overflow-hidden" inert={!open}>

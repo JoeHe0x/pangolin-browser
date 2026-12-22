@@ -22,7 +22,7 @@
     {#if spacer}<span class="size-3.5 shrink-0" aria-hidden="true"></span>{/if}
     <TraceMarker {status} icon={PAGE_TOOL_ICONS[name]} />
     <Trace.Title>{t(PAGE_TOOL_LABELS[name])}</Trace.Title>
-    {#if target}<Trace.Description class="max-w-40 truncate font-code">{target}</Trace.Description>{/if}
+    {#if target}<Trace.Description class="max-w-40 truncate font-code text-muted-foreground">{target}</Trace.Description>{/if}
   </Trace.Line>
 {/snippet}
 

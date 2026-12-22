@@ -29,9 +29,9 @@
     <TraceMarker status={item.status} icon={mcpToolIcon(item.name)} />
     {#if label.verb}<Trace.Title class="shrink-0">{label.verb}</Trace.Title>{/if}
     {#if label.target}
-      <Trace.Description class="min-w-0 max-w-56 truncate font-code">{label.target}</Trace.Description>
+      <Trace.Description class="min-w-0 max-w-56 truncate font-code text-muted-foreground">{label.target}</Trace.Description>
     {:else if source.server}
-      <Trace.Description class="max-w-40 truncate">{source.server}</Trace.Description>
+      <Trace.Description class="max-w-40 truncate text-muted-foreground">{source.server}</Trace.Description>
     {/if}
   </Trace.Line>
 {/snippet}

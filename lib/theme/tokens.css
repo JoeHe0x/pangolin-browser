@@ -150,8 +150,8 @@
   --success-border: rgba(36, 132, 93, 0.32);
   --selection-bg: rgba(0, 0, 0, 0.16);
 
-  --green: #24845d;
-  --orange: #a86f18;
+  --green: #1f7550;
+  --orange: #8f5d10;
   --red: #b4232f;
   /* One syntax system for rendered code and live editors. */
   --syntax-plain: #59636e;

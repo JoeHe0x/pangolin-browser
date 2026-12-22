@@ -20,7 +20,7 @@
 | A-1 | 对话区缺名称与忙碌状态 | `App.svelte` | done：加 `aria-label`、`aria-busy`。`MessageScroller` 默认已有 `role="log"` 与 `aria-relevant="additions"`，初版评估“没有 live region”是误判 |
 | A-2 | 输入框无稳定的可访问名称，只有会变的 placeholder | `Composer.svelte` | done：`aria-label="消息"` |
 | A-3 | 斜杠菜单是 `listbox`，输入框缺 combobox 语义 | `Composer.svelte`、`ComposerMenu.svelte` | done：`role=combobox`、`aria-expanded/controls/activedescendant`、选项 id |
-| A-4 | 对比度疑似不足：边框 12% alpha（`tokens.css:168`）、`text-muted-foreground/75`、`opacity-50` | `tokens.css` 等 | verify：用 axe / Lighthouse 量化 |
+| A-4 | 对比度（测量结果见下）| `tokens.css`、各组件 | partly done：方向 1、2 已改（浅色 `--green` → `#1f7550`、`--orange` → `#8f5d10`；小字去掉 `/60 /70 /75` 透明度，`Trace.Description` 在调用处覆盖为 `text-muted-foreground`，`ActivityRun` 的展开箭头 `/70` → `/80`）。todo：方向 3（输入框边框、聚焦环）、方向 4（复制按钮 `opacity-50`）。verify：改后需在浏览器里看橙 / 绿色的视觉是否仍协调 |
 | A-5 | forced-colors 适配 | `theme.css` 末尾、`floating.content.ts` | partly done：加了焦点轮廓、选中态（`aria-selected/checked/pressed`）轮廓、自绘滚动条拇指、悬浮窗状态点与按钮焦点。verify：Chrome DevTools → Rendering → Emulate `forced-colors: active` 过一遍。已知遗留：ContextRing 的底环与水位同为一色、侧边栏里仅靠颜色区分的状态点；`prefers-contrast` 未做 |
 | A-6 | 自绘滚动条仅响应指针（`aria-hidden`），原生键盘滚动不受影响 | `ScrollbarOverlay.svelte` | 低优先，暂不处理 |
 
@@ -37,6 +37,33 @@
 | P-5 | 消息无虚拟化，靠 `content-visibility:auto` 兜底，DOM 线性增长 | `message-scroller-item.svelte` | 低优先 |
 
 已做得好：Markdown 库按需加载并先显示纯文本、`groupTurns` 不读 `text` 所以逐 token 不重算历史、正在流式的回合排除在 `content-visibility` 之外、悬浮脚本仅悬浮模式注册、`page-reader` 按需运行。
+
+### A-4 对比度测量结果
+
+方法：用 `tokens.css` 的色值按 WCAG 2.x 公式计算，带透明度的颜色先叠加到背景（`bg-primary` 或 `card`）上再算；不是渲染像素实测。正文阈值 4.5:1，非文字控件和图标 3:1。
+
+| 项 | 浅色 | 深色 | 判定 |
+|---|---|---|---|
+| 正文 / 次要 / muted 文字 | 15.5 / 7.0 / 5.0 | 14.9 / 9.3 / 6.4 | 通过 |
+| `text-faint`（未被任何组件使用） | 3.25 | 4.04 | 不用，无影响 |
+| `text-success`（绿） | 4.14–4.44 | 8.6–9.2 | 浅色不达标，7 处用于 `text-xs` 一类小字 |
+| `text-warning`（橙） | 3.79–4.06 | 8.1–8.6 | 浅色不达标，10 处 |
+| `text-destructive`（红） | 5.8–6.2 | 5.5–5.8 | 通过 |
+| `text-muted-foreground/75`（`ActivityRun.svelte:65`、`ComposerMenu.svelte:110` 页脚快捷键提示） | 3.1–3.2 | 4.0–4.1 | 不达标 |
+| `text-muted-foreground/60`（`ActivityRun.svelte:87` 当前工具名，含代码字体小字） | 2.4 | 3.1 | 不达标 |
+| `text-muted-foreground/70`、`/80`（`ActivityRun` 图标、`ModelPicker.svelte:100`、`trace-description`） | 2.8（/70）、3.4（/80） | 3.7（/70）、4.5（/80） | 图标：/80 过 3:1，/70 浅色差一点；`trace-description`、`ModelPicker` 若是文字则不达标 |
+| `opacity-50` 的复制按钮图标（`AssistantMessage.svelte:30`） | 2.0 | 2.5 | 静止态不达标（悬停和聚焦为 100%） |
+| `disabled:opacity-50` | 约 2 | 约 2.5 | 按 WCAG 禁用控件免检，不处理 |
+| 边框（12% / 11% alpha）对背景 | 1.27–1.28 | 1.30–1.32 | 装饰性分隔线可接受 |
+| 输入框边框 `border-input`（约 22% / 20% alpha） | 1.59 | 1.74 | 不达标（1.4.11 要求 3:1） |
+| 聚焦环 `ring` / `border-focus`（30% / 28% alpha） | 1.91 | 2.23 | 不达标；但 Composer 的聚焦态另有阴影，需实测 |
+| ContextRing 底环 `/35` | 1.6 | 1.8 | 不达标，但水位和悬停提示的数字是主要信息 |
+
+可选修复（均涉及视觉设计，先定方向再改）：
+1. 浅色主题把 `--green`、`--orange` 加深到 ≥4.5:1（已算过：`#1f7550` 在背景上 5.0:1、`#8f5d10` 5.0:1），深色不动。
+2. 小字不再叠透明度：`/60`、`/75` 的文字统一用 `text-muted-foreground`；纯装饰图标可保留。
+3. 输入框边框和聚焦环：加深 `--border-focus` 与 `--color-input`，使 UI 边界达到 3:1；或只在 `forced-colors` / `prefers-contrast: more` 下加深，不动默认外观。
+4. 复制按钮静止态 `opacity-50` 提到 `opacity-70` 以上（约 3:1），或接受它是悬停才强调的次要操作。
 
 ## 四、下一步建议顺序
 

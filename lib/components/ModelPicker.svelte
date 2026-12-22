@@ -97,7 +97,7 @@
   >
     <ModelIcon ids={[effective?.resolved, effective?.name, model]} class="size-3.5" />
     <span class="truncate">{label}</span>
-    {#if effort}<span class="shrink-0 text-muted-foreground/70">{t(effortNames[effort])}</span>{/if}
+    {#if effort}<span class="shrink-0 text-muted-foreground">{t(effortNames[effort])}</span>{/if}
   </Popover.Trigger>
 
   <Popover.Content side="top" align="start" sideOffset={8} collisionPadding={8} class="w-80 gap-0 p-0 text-xs">
