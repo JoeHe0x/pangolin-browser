@@ -27,7 +27,7 @@
           <Button
             variant="ghost"
             size="icon"
-            class="size-6 w-fit text-muted-foreground opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+            class="size-6 w-fit text-muted-foreground opacity-80 transition-opacity hover:opacity-100 focus-visible:opacity-100"
             aria-label={copied ? t('Copied') : t('Copy reply')}
             onclick={copy}
           >

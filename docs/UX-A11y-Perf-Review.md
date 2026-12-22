@@ -20,7 +20,7 @@
 | A-1 | 对话区缺名称与忙碌状态 | `App.svelte` | done：加 `aria-label`、`aria-busy`。`MessageScroller` 默认已有 `role="log"` 与 `aria-relevant="additions"`，初版评估“没有 live region”是误判 |
 | A-2 | 输入框无稳定的可访问名称，只有会变的 placeholder | `Composer.svelte` | done：`aria-label="消息"` |
 | A-3 | 斜杠菜单是 `listbox`，输入框缺 combobox 语义 | `Composer.svelte`、`ComposerMenu.svelte` | done：`role=combobox`、`aria-expanded/controls/activedescendant`、选项 id |
-| A-4 | 对比度（测量结果见下）| `tokens.css`、各组件 | partly done：方向 1、2 已改（浅色 `--green` → `#1f7550`、`--orange` → `#8f5d10`；小字去掉 `/60 /70 /75` 透明度，`Trace.Description` 在调用处覆盖为 `text-muted-foreground`，`ActivityRun` 的展开箭头 `/70` → `/80`）。todo：方向 3（输入框边框、聚焦环）、方向 4（复制按钮 `opacity-50`）。verify：改后需在浏览器里看橙 / 绿色的视觉是否仍协调 |
+| A-4 | 对比度（测量结果见下）| `tokens.css`、`theme.css`、各组件 | done（待目视确认）：方向 1、2 已改（浅色 `--green` → `#1f7550`、`--orange` → `#8f5d10`；小字去掉 `/60 /70 /75`，`Trace.Description` 在调用处覆盖，`ActivityRun` 展开箭头 `/70` → `/80`）；方向 3：新增 `--ring-strong`（浅 50% / 深 40% alpha，约 3:1）作为 `--color-ring`，聚焦环达标；输入框边框默认外观不变，仅在 `prefers-contrast: more` 下加深到 3:1；方向 4：复制按钮 `opacity-50` → `opacity-80`（浅色约 3.4:1）。遗留：默认外观下输入框边框仍是 1.6:1，要默认达标需把 `--color-input` 提到浅 48% / 深 38% alpha，外观会明显变重，由设计决定 |
 | A-5 | forced-colors 适配 | `theme.css` 末尾、`floating.content.ts` | partly done：加了焦点轮廓、选中态（`aria-selected/checked/pressed`）轮廓、自绘滚动条拇指、悬浮窗状态点与按钮焦点。verify：Chrome DevTools → Rendering → Emulate `forced-colors: active` 过一遍。已知遗留：ContextRing 的底环与水位同为一色、侧边栏里仅靠颜色区分的状态点；`prefers-contrast` 未做 |
 | A-6 | 自绘滚动条仅响应指针（`aria-hidden`），原生键盘滚动不受影响 | `ScrollbarOverlay.svelte` | 低优先，暂不处理 |
 

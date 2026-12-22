@@ -82,7 +82,7 @@
   --color-border: var(--border);
   --color-subtle: var(--accent-subtle);
   --color-input: color-mix(in srgb, var(--border-focus) 55%, var(--border));
-  --color-ring: var(--border-focus);
+  --color-ring: var(--ring-strong);
   --color-success: var(--green);
   --color-warning: var(--orange);
   --color-ai: var(--ai-accent);
@@ -965,5 +965,15 @@
   }
   .overlay-scrollbar-thumb:hover {
     background: Highlight;
+  }
+}
+
+/* Field borders stay light by default; people who ask for more contrast get the 3:1 that a field's edge needs. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-input: rgba(27, 26, 23, 0.5);
+  }
+  :root[data-theme='dark'] {
+    --color-input: rgba(236, 230, 216, 0.4);
   }
 }
