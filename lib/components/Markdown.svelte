@@ -1,5 +1,6 @@
 <script module lang="ts">
-  // Markdown renderer (marked, katex, highlighter) is the bulk of the bundle; load it on first use.
+  // The renderer (marked, highlighter) is its own chunk, kept out of the main bundle. Loading starts when this module is
+  // first evaluated, so it is usually ready by the first reply; until then the text shows as plain text.
   const streamdown = import('svelte-streamdown');
 </script>
 

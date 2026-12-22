@@ -1,4 +1,4 @@
-import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_FRAME, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type UiMode } from '../lib/ui-mode';
 
 const CHAT_LEADER_KEY = 'pangolin.chatLeader';
 const CHAT_WINDOW_KEY = 'pangolin.chatWindow';
@@ -244,6 +244,7 @@ export default defineBackground(() => {
     if (tab) void showFloating(tab, true);
   };
   chrome.storage.onChanged.addListener((changes) => {
+    if (UI_MODE_KEY in changes) void getUiMode().then((m) => (modeCache = m));
     if (UI_MODE_KEY in changes) void queueApplyMode().then(async () => {
       if ((await getUiMode()) === 'floating') await injectFloating();
       await openPickedMode();
@@ -254,17 +255,27 @@ export default defineBackground(() => {
     if ((await getUiMode()) === 'floating') await injectFloating();
   });
 
+  // sidePanel.open() only works inside the click's user gesture, which does not survive slow awaits: for pages known
+  // not to take the floating script, decide from the URL and the cached mode, and open before anything async.
+  let modeCache: UiMode | undefined;
+  void getUiMode().then((m) => (modeCache ??= m));
+  const canShowFloating = (url?: string) =>
+    !!url && /^https?:\/\//.test(url) && !/^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)(\/|$)/.test(url);
+  // A page that can't show the floating window still gets the chat: in a side panel for this tab only (the panel is
+  // disabled globally in floating mode), which says why.
+  const openStandIn = async (tabId: number) => {
+    const opened = chrome.sidePanel.open({ tabId });
+    await chrome.sidePanel.setOptions({ tabId, path: 'sidepanel.html', enabled: true });
+    // Dispatched before the panel was enabled for this tab: ask again now that it is.
+    await opened.catch(() => chrome.sidePanel.open({ tabId })).catch((e) => console.warn('Pangolin: could not open the side panel', e));
+  };
   chrome.action.onClicked.addListener(async (tab) => {
     // Side panel mode opens the panel via openPanelOnActionClick. The standalone window works on any page.
-    const mode = await getUiMode();
+    const mode = modeCache ?? (await getUiMode());
     if (mode === 'window') return void openChatWindow();
-    if (mode !== 'floating') return;
-    // A page that can't show the floating window still gets the chat: in a side panel for this tab only (the panel is
-    // disabled globally in floating mode), which says why.
-    if (!(await showFloating(tab)) && tab.id !== undefined) {
-      await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'sidepanel.html', enabled: true });
-      await chrome.sidePanel.open({ tabId: tab.id }).catch(() => {});
-    }
+    if (mode !== 'floating' || tab.id === undefined) return;
+    if (!canShowFloating(tab.url)) return void (await openStandIn(tab.id));
+    if (!(await showFloating(tab))) await openStandIn(tab.id);
   });
   // ... and only stands in until the user is back on a page that shows the floating window. Not while a reply runs
   // or waits for the user there: closing it would cut the reply off; it goes the next time instead.
