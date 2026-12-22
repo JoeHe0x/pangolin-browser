@@ -32,6 +32,9 @@ export default defineContentScript({
         chrome.storage.onChanged.addListener(onChange);
       });
     }
+    // The extension reloaded while this script waited: its chrome.* calls throw from here on (the template below uses
+    // chrome.runtime.getURL). Leave without building any UI; the page gets a fresh script on its next load.
+    if (!chrome.runtime?.id) return;
     const host = document.createElement('div');
     host.dataset.pangolinFloating = '';
     host.setAttribute('popover', 'manual');
@@ -703,7 +706,8 @@ export default defineContentScript({
 
     // Only a shown UI needs the page zoom, so other modes don't wake the background on every page load.
     const sync = async () => {
-      if ((await getUiMode()) !== 'floating') {
+      // A dead script (extension reloaded) must not put its UI back: onInvalidated already took it out once.
+      if (!chrome.runtime?.id || (await getUiMode()) !== 'floating' || !chrome.runtime?.id) {
         unwatchTopLayer();
         host.remove();
         return;

@@ -264,6 +264,9 @@ const zh: Record<string, string> = {
   'Side panel': '侧边栏',
   Floating: '浮窗',
   Standalone: '独立窗口',
+  'Pangolin is taking a while to load. If this stays, close the window and open it again, or reload the page.':
+    'Pangolin 加载较慢。如果一直这样，请关闭窗口后重新打开，或刷新页面。',
+  "The floating window couldn't start. Close it and open it again, or reload the page.": '浮窗没能启动。请关闭后重新打开，或刷新页面。',
   "The floating window can't open on this page (new tab, chrome:// pages, the Web Store, Chrome settings or local files), so Pangolin opened in the side panel instead.":
     '此页面无法打开浮窗（新标签页、chrome:// 页面、应用商店、Chrome 设置页和本地文件），已改用侧边栏打开 Pangolin。',
   Auto: '自动',
