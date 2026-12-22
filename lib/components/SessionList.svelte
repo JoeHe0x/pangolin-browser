@@ -196,13 +196,13 @@
             <span class="flex opacity-0 transition-opacity group-hover/session:opacity-100 group-focus/session:opacity-100 group-data-highlighted/session:opacity-100">
               <button
                 type="button"
-                class="rounded p-1 text-muted-foreground hover:text-foreground"
+                class="rounded p-1.5 text-muted-foreground hover:text-foreground"
                 aria-label={t('Rename chat')}
                 onclick={(e) => { e.stopPropagation(); void startRename(s); }}
               ><Pencil class="size-3.5" /></button>
               <button
                 type="button"
-                class="rounded p-1 text-muted-foreground hover:text-destructive"
+                class="rounded p-1.5 text-muted-foreground hover:text-destructive"
                 aria-label={t('Remove chat')}
                 onclick={(e) => { e.stopPropagation(); void startRemove(s.id); }}
               ><Trash2 class="size-3.5" /></button>

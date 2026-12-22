@@ -75,7 +75,7 @@
     {#if i === 0 && tabs.length > 1 && (expanded || hiddenCount > 0)}
       <button
         type="button"
-        class="flex h-5 shrink-0 items-center rounded-full bg-muted px-2 text-xs text-secondary-foreground transition-colors hover:text-foreground"
+        class="flex h-6 shrink-0 items-center rounded-full bg-muted px-2 text-xs text-secondary-foreground transition-colors hover:text-foreground"
         aria-expanded={expanded}
         aria-label={expanded ? t('Collapse shared tabs') : t('Show all shared tabs')}
         onclick={() => (expanded = !expanded)}
