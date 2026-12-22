@@ -135,4 +135,8 @@
 - **做法**：完全访问不再放开 Claude Code 整套默认工具，改为 `Read/Grep/Glob/Edit/Write/Bash/Skill/AskUserQuestion/ToolSearch`（`FULL_ACCESS_TOOLS`）。更多内置工具无法"先看描述再按需加载"：延迟哪些内置工具由 Claude Code 内部决定，`ENABLE_TOOL_SEARCH` 的 `true` / `auto:1` 对前缀无影响（均 32,046）。
 - **实测**（空闲 query 的 `getContextUsage`，开发机 88 个 skill）：默认工具集 32.0K → 白名单 **19.1K**（系统工具 6.1K、skill 描述 10.0K、记忆 2.5K）；加 browser 工具约 3.8K，完全访问首包约 37K → 约 23K。去掉 `Skill` 约 8.5K，但 skill 不可用。
 - **代价**：WebFetch、WebSearch、Agent 子代理、NotebookEdit 等默认工具在完全访问里不再可用；需要时往 `FULL_ACCESS_TOOLS` 里加（加 WebFetch/WebSearch/Agent 约 +3.3K）。
-- **未验证**：没有经真实 host 跑完整对话，只验证了相同选项下的上下文用量；`node --check host/host.mjs` 通过。
+- **验证**：
+  - 命令行驱动真实 host（完全访问、Sonnet 5.5）：Bash 无确认直接执行；首次调用缓存写入 23,931（改前约 37K）；第二次调用缓存读取 23,931。
+  - 在 Chromium 140（Playwright 自带；Chrome 159 已不支持命令行加载扩展）里加载 `.output/chrome-mv3`，侧边栏页面显示"完全访问"，发送消息后 Bash 卡片与回复正常。
+  - `Skill` 调用：临时目录放项目 skill `pg-probe`（正文含暗号），模型凭描述匹配调用 `Skill`，回复暗号，正文按需加载生效。
+- **未验证**：侧边栏面板（`chrome.sidePanel`）本身没有实际打开，页面是以普通标签页打开的；用户目录和插件里的 skill 没逐个调用；回车提交在模拟按键下未触发（用发送按钮提交），未确认是否为界面问题。
