@@ -144,6 +144,7 @@
         {:else}
           {#if !needle}
             <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(null)}>
+              <ModelIcon ids={[followed?.resolved, followed?.name, followed?.value]} />
               <span class="min-w-0 flex-1">
                 <span class="block">{t('Default')}</span>
                 <span class="block truncate text-muted-foreground">
