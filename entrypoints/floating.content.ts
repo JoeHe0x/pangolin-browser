@@ -69,6 +69,7 @@ export default defineContentScript({
         @keyframes win-in { from { transform: translate(10px, 14px) scale(.96); } }
         .handle { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); border-radius: 20px 20px 0 0; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 500; cursor: grab; user-select: none; touch-action: none; }
         .handle:active { cursor: grabbing; }
+        .handle:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
         .dots { width: 10px; height: 14px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 5px 5px; opacity: .7; }
         .title { display: flex; align-items: center; gap: 6px; }
         .ver { font-size: 11px; font-weight: 400; opacity: .6; }
@@ -109,7 +110,7 @@ export default defineContentScript({
       </style>
       <div class="bar"><input class="ask" tabindex="-1" inert placeholder="Ask Pangolin…" /><button class="fab" tabindex="-1" aria-label="Open Pangolin"><span class="badge"></span></button></div>
       <div class="win">
-        <div class="handle" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" role="group" tabindex="0" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -192,7 +193,7 @@ export default defineContentScript({
       const note = activity === 'waiting' ? 'Pangolin is waiting for your confirmation' : activity === 'done' ? 'Pangolin finished replying' : '';
       fab.ariaLabel = note ? t(note) : t('Open Pangolin');
       fab.title = note ? t(note) : '';
-      handle.ariaLabel = t('Move');
+      handle.ariaLabel = t('Move window: arrow keys move it, Shift + arrow keys resize it');
       label(maxButton, host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
       label(pin, pinned ? 'Unpin' : 'Pin');
       label(closeButton, 'Close');
@@ -544,6 +545,30 @@ export default defineContentScript({
         if (!host.classList.contains('max')) saveWinPos(); // fullscreen is not a spot to come back to
       },
     );
+    // The same move and resize without a pointer: arrows move the window, Shift + arrows resize it. Saved when the key is released.
+    const KEY_STEP = 16;
+    handle.addEventListener('keydown', (e) => {
+      if (e.target !== handle || host.classList.contains('max') || e.altKey || e.ctrlKey || e.metaKey) return;
+      const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const [dx, dy] = dir as [number, number];
+      if (e.shiftKey) {
+        // Anchored bottom-right: the left and top edges move, so left / up grow the window.
+        const rect = win.getBoundingClientRect();
+        setSize(toUiPixels(rect.width) - dx * KEY_STEP, toUiPixels(rect.height) - dy * KEY_STEP);
+        place(parseFloat(host.style.right), parseFloat(host.style.bottom));
+      } else {
+        place(parseFloat(host.style.right) - dx * KEY_STEP, parseFloat(host.style.bottom) - dy * KEY_STEP);
+      }
+    });
+    handle.addEventListener('keyup', (e) => {
+      if (e.target !== handle || !e.key.startsWith('Arrow') || host.classList.contains('max')) return;
+      const r = win.getBoundingClientRect();
+      void chrome.storage.local.set({ [SIZE_KEY]: { w: Math.round(toUiPixels(r.width)), h: Math.round(toUiPixels(r.height)) } });
+      saveWinPos();
+    });
     fab.addEventListener('click', () => {
       if (dragged) return;
       if (host.classList.contains('shown')) setOpen(true);

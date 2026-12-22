@@ -8,7 +8,7 @@
 | # | 问题 | 位置 | 状态 |
 |---|---|---|---|
 | I-1 | 权限 / 提问卡片出现时不移动焦点，键盘用户要从输入框一路 Tab 过去 | `PermissionCard.svelte`、`QuestionCard.svelte` | done：焦点移到卡片本身（不是按钮，避免输入时误按 Enter/空格直接答复） |
-| I-2 | 悬浮窗不能用键盘移动 / 缩放；`.handle` 是带 `aria-label` 的 `div`，无 role | `floating.content.ts:106,111-118` | todo |
+| I-2 | 悬浮窗键盘移动 / 缩放 | `floating.content.ts` 的 `.handle` | partly done：拖拽柄可聚焦（`role=group`），方向键移动 16px，Shift+方向键缩放（左/上增大），松开按键时保存位置和大小，全屏时不响应。verify：在 Chrome 里实操；8 个 `.edge` 仍只响应指针，键盘靠拖拽柄覆盖 |
 | I-3 | 悬浮窗 FAB 与 ask 输入框默认 `tabindex=-1` 且 `inert`，除 Alt+P 外是否有键盘入口 | `floating.content.ts:104` | verify |
 
 已做得好、无需改动：`isComposing` 处理、Esc 分层、悬浮窗关闭后焦点恢复、`aria-disabled` 发送按钮、流式滚动跟随与末尾预留。

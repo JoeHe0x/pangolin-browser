@@ -190,7 +190,7 @@ const zh: Record<string, string> = {
   'Open Pangolin': '打开 Pangolin',
   'Pangolin is waiting for your confirmation': 'Pangolin 在等你确认',
   'Pangolin finished replying': 'Pangolin 已回复完成',
-  Move: '移动',
+  'Move window: arrow keys move it, Shift + arrow keys resize it': '移动窗口：方向键移动，Shift + 方向键调整大小',
   Fullscreen: '全屏',
   'Exit fullscreen': '退出全屏',
   Pin: '固定',
