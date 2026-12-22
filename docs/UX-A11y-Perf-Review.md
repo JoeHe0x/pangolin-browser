@@ -9,7 +9,7 @@
 |---|---|---|---|
 | I-1 | 权限 / 提问卡片出现时不移动焦点，键盘用户要从输入框一路 Tab 过去 | `PermissionCard.svelte`、`QuestionCard.svelte` | done：焦点移到卡片本身（不是按钮，避免输入时误按 Enter/空格直接答复） |
 | I-2 | 悬浮窗键盘移动 / 缩放 | `floating.content.ts` 的 `.handle` | partly done：拖拽柄可聚焦（`role=group`），方向键移动 16px，Shift+方向键缩放（左/上增大），松开按键时保存位置和大小，全屏时不响应。verify：在 Chrome 里实操；8 个 `.edge` 仍只响应指针，键盘靠拖拽柄覆盖 |
-| I-3 | 悬浮窗 FAB 与 ask 输入框默认 `tabindex=-1` 且 `inert`，除 Alt+P 外是否有键盘入口 | `floating.content.ts:111`、`setShown` | done（已查代码，未实操，不改）：键盘入口是 Alt+P（`_execute_action` → `showFloating` → `TOGGLE_FLOATING`），会打开窗口并把焦点交给聊天框，Esc / 关闭按钮后焦点回到原处。收起状态下 FAB 与 ask 不在 Tab 顺序里是有意的（`setShown(false)` 时 `tabindex=-1`，ask `inert`），否则每个 http(s) 页面都多一个看不见的 Tab 停靠点；一旦显示（点过 FAB，或有待确认的权限）就进入 Tab 顺序，ask 获得焦点时展开。遗留：窗口收起时出现待确认的权限（`activity === 'waiting'`），FAB 会滑出并可聚焦，但没有任何朗读或提示，读屏 / 纯键盘用户可能不知道 Agent 在等确认；快捷键被用户改掉或与站点冲突时没有备用入口 |
+| I-3 | 悬浮窗 FAB 与 ask 输入框默认 `tabindex=-1` 且 `inert`，除 Alt+P 外是否有键盘入口 | `floating.content.ts:111`、`setShown` | done（已查代码，未实操，不改）：键盘入口是 Alt+P（`_execute_action` → `showFloating` → `TOGGLE_FLOATING`），会打开窗口并把焦点交给聊天框，Esc / 关闭按钮后焦点回到原处。收起状态下 FAB 与 ask 不在 Tab 顺序里是有意的（`setShown(false)` 时 `tabindex=-1`，ask `inert`），否则每个 http(s) 页面都多一个看不见的 Tab 停靠点；一旦显示（点过 FAB，或有待确认的权限）就进入 Tab 顺序，ask 获得焦点时展开。已补：窗口收起时进入待确认（`waiting`）会向悬浮窗里一个 `role=status` 的隐藏区域写一次“Pangolin 在等你确认”（仅页面可见时、仅状态刚变为 waiting 时；`done` 不播报），待读屏实测。遗留：快捷键被用户改掉或与站点冲突时没有备用入口 |
 
 已做得好、无需改动：`isComposing` 处理、Esc 分层、悬浮窗关闭后焦点恢复、`aria-disabled` 发送按钮、流式滚动跟随与末尾预留。
 

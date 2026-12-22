@@ -52,6 +52,7 @@ export default defineContentScript({
         .fab:hover { transform: scale(1.06); }
         .fab:active { transform: scale(.92); transition-duration: .12s; }
         /* On the logo's left corner, which stays in view while it is tucked away. */
+        .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .badge { position: absolute; top: -4px; left: -4px; display: none; width: 12px; height: 12px; border: 2px solid var(--bg); border-radius: 50%; }
         .badge[data-state="waiting"] { display: block; background: #a86f18; animation: ping 1.6s ease-out infinite; }
         .badge[data-state="done"] { display: block; background: #24845d; }
@@ -108,6 +109,7 @@ export default defineContentScript({
           :host(.open) .win, .badge[data-state] { animation: none; }
         }
       </style>
+      <div class="live" role="status"></div>
       <div class="bar"><input class="ask" tabindex="-1" inert placeholder="Ask Pangolin…" /><button class="fab" tabindex="-1" aria-label="Open Pangolin"><span class="badge"></span></button></div>
       <div class="win">
         <div class="handle" role="group" tabindex="0" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
@@ -129,6 +131,7 @@ export default defineContentScript({
     const closeButton = root.querySelector<HTMLElement>('.close')!;
     const status = root.querySelector<HTMLElement>('.status')!;
     const badge = root.querySelector<HTMLElement>('.badge')!;
+    const live = root.querySelector<HTMLElement>('.live')!;
     let frameId = crypto.randomUUID();
     let frame: HTMLIFrameElement | undefined;
     let frameReady = false;
@@ -434,10 +437,15 @@ export default defineContentScript({
       }
     };
     const setActivity = (value: unknown) => {
+      const before = activity;
       activity = value === 'waiting' || value === 'done' ? value : undefined;
       if (activity) badge.dataset.state = activity;
       else delete badge.dataset.state;
       applyLanguage();
+      // The logo slides out for a confirmation, but only sighted users see that: say it once, when it starts waiting.
+      live.textContent = activity === 'waiting' && before !== 'waiting' && !isOpen() && document.visibilityState === 'visible'
+        ? t('Pangolin is waiting for your confirmation')
+        : '';
       if (activity === 'waiting' && !isOpen()) setShown(true);
       markSeen();
     };
