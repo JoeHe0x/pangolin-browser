@@ -70,7 +70,7 @@ WXT（Chrome MV3）· Svelte 5（runes）· Tailwind 4 · TypeScript 6 · Node 2
 ## 安全规则（本项目特有）
 
 - 网页内容是不可信输入，会进入有本机权限的 Agent：默认有副作用的工具必须经侧边栏确认，不得绕过；显式设置的 Claude `permissions.ask` 规则也必须弹确认。仅当用户在 Claude Code 设置中启用 `permissions.defaultMode: "bypassPermissions"`（完全访问）时，才跟随 Claude 的权限规则跳过确认，且界面必须显示完全访问风险提示。
-- Claude Code 自带的 Bash、文件写入工具默认关闭（`tools` 白名单）；仅完全访问时放开核心工具（Read/Grep/Glob/Edit/Write/Bash/Skill，不是 Claude Code 的整套默认工具），并显示风险提示。
+- Claude Code 自带的 Bash、文件写入工具默认关闭（`tools` 白名单）；仅完全访问时放开核心工具（Read/Grep/Glob/Edit/Write/Bash/Skill/WebFetch/WebSearch，不是 Claude Code 的整套默认工具），并显示风险提示。
 - 密钥类环境变量不回显、不写日志、不进诊断信息；host 默认不记录页面正文。
 - host 只接受固定扩展 ID（`extension-key.json`）的连接。
 

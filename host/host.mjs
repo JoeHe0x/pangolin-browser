@@ -508,8 +508,8 @@ async function fork(sessionId, upToMessageId, cwdValue) {
 
 let filesDir = null; // where attached files too long for the prompt are kept; removed when the host exits
 const FILE_TOOLS = new Set(['Read', 'Grep']);
-// Full access: core coding tools plus Skill instead of Claude Code's whole default set (~14K fewer tokens per request).
-const FULL_ACCESS_TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'Skill', 'AskUserQuestion', 'ToolSearch'];
+// Full access: core coding tools, Skill and web tools instead of Claude Code's whole default set (~14K fewer tokens per request).
+const FULL_ACCESS_TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'Skill', 'WebFetch', 'WebSearch', 'AskUserQuestion', 'ToolSearch'];
 
 /** Store the files and describe them to the agent, which reads them by path. */
 function storeFiles(runId, files) {
