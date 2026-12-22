@@ -31,8 +31,8 @@
 | # | 问题 | 位置 | 状态 |
 |---|---|---|---|
 | P-1 | 有可见跟随端时，leader 每个增量事件都深拷贝整份快照并推送，成本 O(历史长度 × token 数) | `host.svelte.ts` `#publish` | partly done：广播节流为首个变化立即发、其余合并为 ≤100 ms 一次的尾发送（leader 页面隐藏时不节流，因 Chrome 会把其定时器降到约 1 次/秒）。leader 侧每个 token 的 `#snapshot()` 深拷贝仍在。用 Node 对 `$state` 数组做的微基准（消息含 200 字用户文本、1500 字助手文本、工具参数与结果）：每个 token 的 `$state.snapshot` 50 条约 0.3 ms、200 条约 1.0 ms、600 条约 3.2 ms，序列化 600 条约 1.5 ms / 548 KB。结论：量级不大，暂不做增量推送；只是 CPU 估算，follower 重渲染和 `sendMessage` 序列化开销未测，真实收益仍需 Chrome Performance 录制 |
-| P-2 | 自绘滚动条每次绘制读 `getComputedStyle` / `getBoundingClientRect`，含读 `documentElement` 的 CSS 变量 | `ScrollbarOverlay.svelte` | verify：量级未测 |
-| P-3 | 体积：侧边栏 JS 约 694 KB、另有 168 KB chunk、CSS 约 149 KB；未能确认 streamdown 已拆成独立 chunk | `.output/chrome-mv3` | verify |
+| P-2 | 自绘滚动条每次绘制读 `getComputedStyle` / `getBoundingClientRect`，含读 `documentElement` 的 CSS 变量 | `ScrollbarOverlay.svelte` | done（已测，无需改）：在无头 Chrome 里复刻 `refresh()` / `paint()` 的读取逻辑（`querySelectorAll('*')`、`closest`、`getComputedStyle`、`scrollWidth`），测得 `refresh` 603 个元素约 1.0 ms、2403 个约 2.4 ms、7203 个约 9 ms，单次 `paint` 约 0.005–0.3 ms。`refresh` 是 120 ms 防抖的尾触发，流式输出期间 token 间隔小于 120 ms 时会一直被推迟，结束后才跑一次，所以不构成逐 token 成本。注意这是复刻逻辑的基准，不是扩展里的真实录制 |
+| P-3 | 体积：侧边栏 JS 约 694 KB、另有 168 KB chunk、CSS 约 149 KB；未能确认 streamdown 已拆成独立 chunk | `.output/chrome-mv3` | done（已查，无需改）：streamdown 已拆成独立 chunk `dist-*.js`（168 KB，侧边栏用 `import()` 引用）。用 sourcemap 看构成：该 chunk 是 svelte-streamdown 243 KB、cn 44 KB、marked 42 KB、@tanstack/highlight 8 KB（均为源码体积），没有 katex、mermaid。主 chunk 695 KB 的源码构成：bits-ui 417 KB、应用代码约 420 KB、tailwind-merge 110 KB、tailwind-variants 109 KB、@lucide/svelte 103 KB。注意：`Markdown.svelte` 的 `import('svelte-streamdown')` 写在 module script 顶层，侧边栏一加载就开始取这个 chunk，并不是“首次渲染 Markdown 时才取”（本地文件，成本很小；注释“load on first use”不准确） |
 | P-4 | 每个 http(s) 页面常驻空的 2 秒定时器和 document 级 capture 监听 | `floating.content.ts:278` | 低优先 |
 | P-5 | 消息无虚拟化，靠 `content-visibility:auto` 兜底，DOM 线性增长 | `message-scroller-item.svelte` | 低优先 |
 

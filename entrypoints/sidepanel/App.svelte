@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../../lib/i18n.svelte';
   import Blocks from '@lucide/svelte/icons/blocks';
+  import Info from '@lucide/svelte/icons/info';
   import Plus from '@lucide/svelte/icons/plus';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import X from '@lucide/svelte/icons/x';
@@ -32,7 +33,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -63,10 +64,13 @@
 
   onMount(() => host.connect());
 
-  // The standalone window standing in for the floating one (on pages that can't show it) is closed once the user is
-  // back on one that can, but not in the middle of a reply.
+  // In floating mode the side panel only exists to stand in for the floating window on pages that can't show it (new
+  // tab, chrome://, the Web Store, file://). It says so, and is closed once the user is back on a page that can, but
+  // not in the middle of a reply.
+  let standIn = $state(false);
   onMount(() => {
-    if (window.top !== window || location.hash !== '#window') return;
+    if (window.top !== window || location.hash === '#window') return;
+    void getUiMode().then((mode) => (standIn = mode === 'floating'));
     const onmessage = (msg: unknown, _sender: chrome.runtime.MessageSender, sendResponse: (busy: boolean) => void) => {
       if ((msg as { type?: string } | null)?.type === CHAT_BUSY) sendResponse(host.busy || !!host.permission || !!host.question);
     };
@@ -282,6 +286,12 @@
   </MessageScroller.Provider>
 
   <footer class="relative shrink-0 px-2.5 pb-2 pt-0">
+    {#if standIn}
+      <div role="status" class="mb-2 flex items-start gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs">
+        <Info class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        <p class="min-w-0 flex-1 text-foreground">{t("The floating window can't open on this page (new tab, chrome:// pages, the Web Store, Chrome settings or local files), so Pangolin opened in the side panel instead.")}</p>
+      </div>
+    {/if}
     {#if resumable}
       <div role="status" class="mb-2 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
         <RotateCcw class="size-3.5 shrink-0 text-warning" />

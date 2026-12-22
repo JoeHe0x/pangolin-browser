@@ -110,7 +110,7 @@ export default defineBackground(() => {
     ) {
       void chrome.tabs.sendMessage(sender.tab.id, { type: FLOATING_READY, frameId: msg.frameId }, { frameId: 0 }).catch(() => {});
     }
-    if (msg?.type === FLOATING_SHOWN) void closeStandIn();
+    if (msg?.type === FLOATING_SHOWN) void closeStandIn(sender.tab?.id);
     if (msg?.type === IS_LEADER_TAB) {
       void chrome.storage.local.get(CHAT_LEADER_KEY).then((r) => sendResponse((r[CHAT_LEADER_KEY] as ChatLeader | undefined)?.tabId === sender.tab?.id));
       return true;
@@ -256,17 +256,24 @@ export default defineBackground(() => {
 
   chrome.action.onClicked.addListener(async (tab) => {
     // Side panel mode opens the panel via openPanelOnActionClick. The standalone window works on any page.
-    if ((await getUiMode()) === 'window') return void openChatWindow();
-    // A page that can't show the floating window still gets the chat: in the standalone window.
-    if (!(await showFloating(tab))) await openChatWindow();
+    const mode = await getUiMode();
+    if (mode === 'window') return void openChatWindow();
+    if (mode !== 'floating') return;
+    // A page that can't show the floating window still gets the chat: in a side panel for this tab only (the panel is
+    // disabled globally in floating mode), which says why.
+    if (!(await showFloating(tab)) && tab.id !== undefined) {
+      await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'sidepanel.html', enabled: true });
+      await chrome.sidePanel.open({ tabId: tab.id }).catch(() => {});
+    }
   });
   // ... and only stands in until the user is back on a page that shows the floating window. Not while a reply runs
   // or waits for the user there: closing it would cut the reply off; it goes the next time instead.
-  const closeStandIn = async () => {
-    if ((await getUiMode()) !== 'floating') return;
-    const windows = await chatWindows();
-    if (!windows.length) return;
+  const closeStandIn = async (tabId: number | undefined) => {
+    if (tabId === undefined || (await getUiMode()) !== 'floating') return;
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] }).catch(() => []);
+    if (!contexts.some((c) => c.tabId === tabId)) return;
     if ((await chrome.runtime.sendMessage({ type: CHAT_BUSY }).catch(() => false)) === true) return;
-    await Promise.allSettled(windows.map((w) => chrome.windows.remove(w.id!)));
+    // Turning the tab's own enablement off closes its panel.
+    await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => {});
   };
 });

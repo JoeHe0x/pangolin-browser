@@ -264,6 +264,8 @@ const zh: Record<string, string> = {
   'Side panel': '侧边栏',
   Floating: '浮窗',
   Standalone: '独立窗口',
+  "The floating window can't open on this page (new tab, chrome:// pages, the Web Store, Chrome settings or local files), so Pangolin opened in the side panel instead.":
+    '此页面无法打开浮窗（新标签页、chrome:// 页面、应用商店、Chrome 设置页和本地文件），已改用侧边栏打开 Pangolin。',
   Auto: '自动',
   'Extensions': '扩展',
   'Back': '返回',

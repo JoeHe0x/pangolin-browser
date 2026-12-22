@@ -6,7 +6,7 @@
   import { appearance, setLanguage, setTheme, type Theme } from '../appearance.svelte';
   import type { HostConnection } from '../host.svelte';
   import { language, t, type Language } from '../i18n.svelte';
-  import { getUiMode, queryBrowserTabs, setUiMode, TOGGLE_FLOATING, type UiMode } from '../ui-mode';
+  import { getUiMode, queryBrowserTabs, setUiMode, type UiMode } from '../ui-mode';
   import Hint from './Hint.svelte';
 
   let { host }: { host: HostConnection } = $props();
@@ -19,22 +19,12 @@
   });
   const themes: [Theme, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
   const modes: [UiMode, string][] = [['sidepanel', 'Side panel'], ['floating', 'Floating'], ['window', 'Standalone']];
-  // The standalone window also stands in for the floating one on pages that can't show it (new tab, chrome://, the
-  // Web Store): it shows what it is, not the floating mode behind it.
-  const standalone = window.top === window && location.hash === '#window';
   let uiMode = $state<UiMode>('sidepanel');
-  void getUiMode().then((m) => (uiMode = standalone ? 'window' : m));
+  void getUiMode().then((m) => (uiMode = m));
   // A picked mode opens right away (background.ts opens the floating and standalone windows). The side panel can only
   // open from this click's user gesture, so it is opened here, before the switch closes the window we are in.
   async function pickMode(mode: UiMode) {
     uiMode = mode;
-    if (standalone && mode === (await getUiMode())) {
-      // Floating picked in the window standing in for it: nothing to switch, so hand over to the page in front.
-      const [tab] = await queryBrowserTabs({ active: true });
-      if (tab?.id !== undefined) await chrome.tabs.sendMessage(tab.id, { type: TOGGLE_FLOATING, open: true }, { frameId: 0 }).catch(() => {});
-      window.close();
-      return;
-    }
     if (mode === 'sidepanel') {
       const [tab] = await queryBrowserTabs({ active: true });
       if (tab) {
