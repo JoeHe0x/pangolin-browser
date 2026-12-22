@@ -10,6 +10,7 @@
 | I-1 | 权限 / 提问卡片出现时不移动焦点，键盘用户要从输入框一路 Tab 过去 | `PermissionCard.svelte`、`QuestionCard.svelte` | done：焦点移到卡片本身（不是按钮，避免输入时误按 Enter/空格直接答复） |
 | I-2 | 悬浮窗键盘移动 / 缩放 | `floating.content.ts` 的 `.handle` | partly done：拖拽柄可聚焦（`role=group`），方向键移动 16px，Shift+方向键缩放（左/上增大），松开按键时保存位置和大小，全屏时不响应。verify：在 Chrome 里实操；8 个 `.edge` 仍只响应指针，键盘靠拖拽柄覆盖 |
 | I-3 | 悬浮窗 FAB 与 ask 输入框默认 `tabindex=-1` 且 `inert`，除 Alt+P 外是否有键盘入口 | `floating.content.ts:111`、`setShown` | done（已查代码，未实操，不改）：键盘入口是 Alt+P（`_execute_action` → `showFloating` → `TOGGLE_FLOATING`），会打开窗口并把焦点交给聊天框，Esc / 关闭按钮后焦点回到原处。收起状态下 FAB 与 ask 不在 Tab 顺序里是有意的（`setShown(false)` 时 `tabindex=-1`，ask `inert`），否则每个 http(s) 页面都多一个看不见的 Tab 停靠点；一旦显示（点过 FAB，或有待确认的权限）就进入 Tab 顺序，ask 获得焦点时展开。已补：窗口收起时进入待确认（`waiting`）会向悬浮窗里一个 `role=status` 的隐藏区域写一次“Pangolin 在等你确认”（仅页面可见时、仅状态刚变为 waiting 时；`done` 不播报），待读屏实测。遗留：快捷键被用户改掉或与站点冲突时没有备用入口 |
+| I-4 | 聊天历史里的重命名 / 删除按钮嵌在 `role=menuitem` 里，键盘够不到（WCAG 2.1.1） | `SessionList.svelte` | done（`7b7cd3c`，未实操）：行上 F2 重命名、Delete / Backspace 进入删除确认（焦点落在“取消”，再按 Delete 确认，Esc 退回不关菜单）；`aria-keyshortcuts` 声明；编辑 / 确认结束后焦点回到原行。铅笔、垃圾桶按钮保留给指针。假设菜单内 Tab 不移动（未实测），所以确认不依赖 Tab。遗留：快捷键没有界面提示 |
 
 已做得好、无需改动：`isComposing` 处理、Esc 分层、悬浮窗关闭后焦点恢复、`aria-disabled` 发送按钮、流式滚动跟随与末尾预留。
 
@@ -78,6 +79,7 @@
 
 **需要实操验证（改动已在，未验证）**
 
+- I-4：打开聊天历史，方向键移到一行，按 F2 / Delete / Esc，确认焦点去向；NVDA 下能读出 `aria-keyshortcuts`；确认菜单内 Tab 的行为。
 - I-2：Chrome 里 Tab 到悬浮窗拖拽柄，方向键移动 16px，Shift+方向键缩放，松开后刷新页面看位置和大小是否保留。
 - A-1 至 A-3、I-3 的播报：NVDA / VoiceOver 下权限卡片、斜杠菜单选项切换、`aria-busy`、收起状态下“Pangolin 在等你确认”是否读出；textarea 上的 `role=combobox` 是否正常。
 - A-4：深浅色下目视确认加深的绿 / 橙、聚焦环、复制按钮。
@@ -95,4 +97,6 @@
 - I-3：快捷键被用户改掉或与站点冲突时没有备用入口；`done`（回复完成）不播报。
 - I-2：8 个 `.edge` 缩放手柄只响应指针。
 - P-1：leader 侧每个 token 一次 `#snapshot()` 深拷贝仍在（已测，量级不大）。
+- I-4：聊天历史快捷键无界面提示。
+- 点击目标偏小（未达 WCAG 2.5.8 的 24px）：会话行按钮约 22px、`SharedTabs` 展开按钮 20px、`FindBar` 标记条 12px。
 - 低优先：P-4、P-5、A-6。
