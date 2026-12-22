@@ -214,8 +214,8 @@ export default defineBackground(() => {
   };
   void queueApplyMode();
 
-  // In floating mode only pages that accept content scripts can show the window; chrome://, the new tab page and
-  // the Web Store have no Pangolin UI there. Without `open` the window toggles. Resolves to whether
+  // In floating mode only http(s) pages can show the window; chrome://, the new tab page, the Web Store, Chrome
+  // settings and file:// pages can't (the action click opens the side panel there instead). Without `open` the window toggles. Resolves to whether
   // the page took it.
   const showFloating = async (tab: chrome.tabs.Tab, open?: boolean) => {
     if (tab.id === undefined || !tab.url?.startsWith('http')) return false;

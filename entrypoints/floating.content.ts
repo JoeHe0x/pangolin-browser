@@ -660,7 +660,7 @@ export default defineContentScript({
       }, 150);
     }, { signal: ctx.signal });
     closeButton.addEventListener('click', () => setOpen(false, { restoreFocus: true }));
-    // Back on a page with the floating UI: a standalone window opened from a page without it is no longer needed.
+    // Back on a page with the floating UI: the side panel opened from a page without it is no longer needed.
     const shown = () => {
       if (host.isConnected && document.visibilityState === 'visible' && chrome.runtime?.id) {
         void chrome.runtime.sendMessage({ type: FLOATING_SHOWN }).catch(() => {});

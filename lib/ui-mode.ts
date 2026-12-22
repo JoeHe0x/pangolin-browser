@@ -28,9 +28,9 @@ export const FLOATING_TAB_OPEN = 'pangolin.floatingTabOpen';
  * not run the chat (it could hide it and trick clicks onto a permission card).
  */
 export const FLOATING_FRAME = 'pangolin.floatingFrame';
-/** Floating content script -> background: a page showing the floating UI is in front (it can take over from the standalone window). */
+/** Floating content script -> background: a page showing the floating UI is in front (it can take over from the stand-in side panel). */
 export const FLOATING_SHOWN = 'pangolin.floatingShown';
-/** background -> standalone chat window: whether a reply is running or waiting for the user, so the window must stay. */
+/** background -> stand-in side panel: whether a reply is running or waiting for the user, so the window must stay. */
 export const CHAT_BUSY = 'pangolin.chatBusy';
 /**
  * Leader chat page -> session storage: the turn in progress, so if its page goes away the next leader can offer to
