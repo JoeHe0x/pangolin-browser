@@ -109,6 +109,8 @@ const zh: Record<string, string> = {
   'Waiting for the host…': '等待本地 host…',
   'Queue a message to run next…': '加入队列，稍后运行…',
   'Ask your local agent…': '向本机 Agent 提问…',
+  Message: '消息',
+  Conversation: '对话',
   'Remove the selected element': '移除选中的元素',
   'Remove {name}': '移除 {name}',
   'Attach files': '上传文件',

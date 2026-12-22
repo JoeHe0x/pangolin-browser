@@ -1,4 +1,8 @@
 <script lang="ts" module>
+  /** The textarea points at these through aria-controls / aria-activedescendant. */
+  export const MENU_ID = 'composer-menu';
+  export const optionId = (i: number) => `${MENU_ID}-${i}`;
+
   export type MenuItem = {
     key: string;
     label: string;
@@ -52,10 +56,11 @@
 <div
   class="popover-in absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-80 origin-bottom flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
 >
-  <ul bind:this={list} role="listbox" class="min-h-0 flex-1 overflow-y-auto p-1.5">
+  <ul bind:this={list} id={MENU_ID} role="listbox" aria-label={t('Suggestions')} class="min-h-0 flex-1 overflow-y-auto p-1.5">
     {#each items as item, i (item.key)}
       <!-- mousedown, not click: the textarea must keep focus -->
       <li
+        id={optionId(i)}
         role="option"
         aria-selected={i === active}
         class="flex min-h-8 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors {i === active ? 'bg-accent' : 'hover:bg-accent/60'}"

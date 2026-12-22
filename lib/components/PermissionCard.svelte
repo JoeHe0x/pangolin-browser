@@ -23,11 +23,18 @@
   });
   /** `evaluate` runs code in the page, and tools named by an explicit ask rule in Claude's settings, are asked every time. */
   const askEveryTime = $derived((source.server === 'browser' && source.tool === 'evaluate') || Boolean(prompt.askRule));
+
+  // The agent is blocked until this is answered, so move focus to the card. Focus the card, not a button: a stray Enter
+  // or Space from typing in the composer must not answer it. Tab then reaches the first action.
+  let card = $state<HTMLElement | null>(null);
+  $effect(() => card?.focus());
 </script>
 
 <Item.Root
   variant="outline"
   class="message-in overflow-hidden border-warning/50 bg-card p-0 text-xs"
+  bind:ref={card}
+  tabindex={-1}
   role="alertdialog"
   aria-label={t('Permission request')}
 >

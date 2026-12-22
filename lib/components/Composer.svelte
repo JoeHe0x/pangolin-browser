@@ -22,7 +22,7 @@
   import { Badge } from '@/lib/components/ui/badge';
   import { Button } from '@/lib/components/ui/button';
   import * as InputGroup from '@/lib/components/ui/input-group';
-  import ComposerMenu, { type MenuItem } from './ComposerMenu.svelte';
+  import ComposerMenu, { MENU_ID, optionId, type MenuItem } from './ComposerMenu.svelte';
   import ComposerPlus from './ComposerPlus.svelte';
   import ContextRing from './ContextRing.svelte';
   import Hint from './Hint.svelte';
@@ -558,6 +558,13 @@
   <InputGroup.Textarea
     class="field-sizing-content max-h-30 min-h-5 p-0 text-sm leading-normal"
     rows={1}
+    aria-label={t('Message')}
+    role="combobox"
+    aria-haspopup="listbox"
+    aria-autocomplete="list"
+    aria-expanded={options.length > 0}
+    aria-controls={options.length > 0 ? MENU_ID : undefined}
+    aria-activedescendant={options.length > 0 ? optionId(active) : undefined}
     bind:value={draft}
     bind:ref={textarea}
     placeholder={disabled ? t('Waiting for the host…') : busy ? t('Queue a message to run next…') : t('Ask your local agent…')}

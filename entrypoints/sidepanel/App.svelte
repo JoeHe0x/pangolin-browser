@@ -229,7 +229,7 @@
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
       <MessageScroller.Viewport bind:ref={viewport}>
-        <MessageScroller.Content bind:ref={transcript} class="gap-4 px-4 py-4 {finding ? 'find-visible' : ''}">
+        <MessageScroller.Content bind:ref={transcript} aria-label={t('Conversation')} aria-busy={host.busy} class="gap-4 px-4 py-4 {finding ? 'find-visible' : ''}">
           {#if host.loadingSession}
             <div class="flex flex-col gap-4 py-2" role="status">
               <span class="sr-only">{t('Loading chat…')}</span>

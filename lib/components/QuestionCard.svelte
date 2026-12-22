@@ -21,9 +21,14 @@
   const answerOf = (i: number) => (typed[i] ?? '').trim() || (picked[i] ?? []).join(', ');
   const complete = $derived(questions.every((_, i) => answerOf(i) !== ''));
   const submit = () => onanswer(Object.fromEntries(questions.map((q, i) => [q.question, answerOf(i)])));
+
+  // The agent is blocked until this is answered, so move focus to the card. Focus the card, not a button: a stray Enter
+  // or Space from typing in the composer must not answer it. Tab then reaches the first action.
+  let card = $state<HTMLElement | null>(null);
+  $effect(() => card?.focus());
 </script>
 
-<Item.Root variant="outline" class="border-primary/40 bg-card text-xs" role="dialog" aria-label={t('The agent needs your input')}>
+<Item.Root variant="outline" class="border-primary/40 bg-card text-xs" bind:ref={card} tabindex={-1} role="dialog" aria-label={t('The agent needs your input')}>
   <Item.Media variant="icon" class="rounded-full bg-primary/15 text-primary"><MessageCircleQuestion /></Item.Media>
   <Item.Content>
     <Item.Title>{t('The agent needs your input')}</Item.Title>
