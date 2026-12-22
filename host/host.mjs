@@ -14,6 +14,7 @@ import { applyConfig, effectivePermissionMode, previewConfig, readConfig, readSk
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
 const IDLE_MS = 5 * 60_000; // a run that produces nothing for this long is treated as stalled
+const AUTO_COMPACT_WINDOW = 200_000;
 const runs = new Map(); // request id -> AbortController
 const waiting = new Map(); // callId / requestId -> resolve(reply from the Side Panel)
 
@@ -252,7 +253,13 @@ function browserServer(runId, signal) {
     name: 'browser',
     alwaysLoad: true, // the agent's core tools: never deferred behind tool search
     tools: [
-      tool('get_page', "Read the title, URL and main text of the user's current browser tab. Use it to read content.", {}, forward('get_page'), readOnly),
+      tool(
+        'get_page',
+        "Read the title, URL and main text of the user's current browser tab. Returns at most 12,000 characters per call and includes the offset for the next call when more remains.",
+        { offset: z.number().int().min(0).optional() },
+        forward('get_page'),
+        readOnly,
+      ),
       tool(
         'snapshot',
         "List the interactive elements (links, buttons, fields, headings) of the user's current tab as text, one per line: `@e3 [button] \"Submit\"`. The `@eN` refs can be passed as `selector` to click, type and select. Start here to act on a page, and take a new snapshot after the page changes: refs expire. Pass a CSS `selector` to limit it to one part of the page.",
@@ -433,7 +440,18 @@ async function sendRestoredUsage(sessionId, cwdValue) {
     await new Promise((resolve) => (release = resolve));
   })();
   try {
-    const q = query({ prompt: idle, options: { abortController: abort, cwd: resolveCwd(cwdValue), resume: sessionId, tools: [], ...claudeOptions() } });
+    const q = query({
+      prompt: idle,
+      options: {
+        abortController: abort,
+        cwd: resolveCwd(cwdValue),
+        resume: sessionId,
+        tools: [],
+        settings: { autoCompactWindow: AUTO_COMPACT_WINDOW },
+        settingsDelivery: 'argv', // only the compact threshold; stays compatible with Claude Code 2.1.326
+        ...claudeOptions(),
+      },
+    });
     const contextUsage = await readContextUsage(q, 15_000);
     if (contextUsage) send({ type: 'context_usage', sessionId, contextUsage });
   } catch (err) {
@@ -610,6 +628,8 @@ async function runPrompt(req, attempt = 1) {
         ...(typeof effort === 'string' && effort ? { effort } : {}),
         includePartialMessages: true,
         thinking: { type: 'adaptive', display: 'summarized' }, // newer models omit thinking text unless asked
+        settings: { autoCompactWindow: AUTO_COMPACT_WINDOW }, // compact long browser sessions before they reach a model's 1M window
+        settingsDelivery: 'argv', // only the compact threshold; stays compatible with Claude Code 2.1.326
         // No built-in tools (Bash, file access), except Read/Grep once a file was stored, limited to those files below.
         // In full access, leave `tools` unset so Claude Code's default built-in tools (Bash, Edit, ...) are available.
         // AskUserQuestion asks through a form in the panel. ToolSearch lets Claude Code defer the user's MCP tools

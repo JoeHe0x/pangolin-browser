@@ -43,6 +43,7 @@ export type ToolArgs = {
   id?: string;
   days?: number;
   expression?: string;
+  offset?: number;
 };
 /** A question the agent asks the user (Claude's AskUserQuestion tool). The form always adds a free-text answer. */
 export type AgentQuestion = {
