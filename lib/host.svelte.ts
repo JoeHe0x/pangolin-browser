@@ -29,6 +29,8 @@ const PREFERENCE_KEY = 'pangolin.modelPreference';
 const PROJECT_KEY = 'pangolin.project';
 const USAGE_KEY = 'pangolin.contextUsage';
 const MAX_RECENT_PROJECTS = 8;
+/** The shortest gap between two state broadcasts to the other chat windows. */
+const PUBLISH_INTERVAL_MS = 100;
 
 export type PageTab = { id: number; title: string; url: string; favIconUrl?: string; loading: boolean; error?: boolean };
 type SendTarget = { sharing: boolean; tab: PageTab | null };
@@ -213,6 +215,9 @@ export class HostConnection {
   #receiving = false;
   #visibilityListener: (() => void) | null = null;
   #publishRoot: (() => void) | null = null;
+  #publishTimer: ReturnType<typeof setTimeout> | undefined;
+  #publishPending: HostState | null = null;
+  #lastPublish = 0;
   #visible = new Set<string>();
   #rpcPending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   /**
@@ -270,8 +275,7 @@ export class HostConnection {
     this.#stopElectTimer();
     if (this.#visibilityListener) document.removeEventListener('visibilitychange', this.#visibilityListener);
     this.#visibilityListener = null;
-    this.#publishRoot?.();
-    this.#publishRoot = null;
+    this.#stopPublishing();
     this.#visible.clear();
     this.#releaseLeaderLock?.();
     this.#releaseLeaderLock = null;
@@ -680,14 +684,46 @@ export class HostConnection {
         $effect(() => {
           // Reading the snapshot subscribes to every field and nested message. A port message flushes this in a
           // microtask, so publishing does not depend on timers that Chrome throttles in hidden tabs.
-          const state = this.#snapshot();
-          this.#sendSync({ type: 'state', from: this.#id, state } satisfies SyncMessage);
+          this.#publish(this.#snapshot());
         });
       });
     } else if (!should && this.#publishRoot) {
-      this.#publishRoot();
-      this.#publishRoot = null;
+      this.#stopPublishing();
     }
+  }
+
+  /**
+   * Streaming changes the state per token, and every send makes each follower apply and re-render the whole chat.
+   * Send the first change of a burst at once and fold the rest into one trailing send. A hidden leader sends every
+   * change at once instead: Chrome throttles its timers to about one a second, which would stall a visible follower.
+   */
+  #publish(state: HostState) {
+    const wait = PUBLISH_INTERVAL_MS - (Date.now() - this.#lastPublish);
+    if (document.visibilityState === 'hidden' || wait <= 0) {
+      clearTimeout(this.#publishTimer);
+      this.#publishTimer = undefined;
+      this.#publishPending = null;
+      this.#lastPublish = Date.now();
+      this.#sendSync({ type: 'state', from: this.#id, state } satisfies SyncMessage);
+      return;
+    }
+    this.#publishPending = state;
+    this.#publishTimer ??= setTimeout(() => {
+      this.#publishTimer = undefined;
+      const pending = this.#publishPending;
+      this.#publishPending = null;
+      if (!pending) return;
+      this.#lastPublish = Date.now();
+      this.#sendSync({ type: 'state', from: this.#id, state: pending } satisfies SyncMessage);
+    }, wait);
+  }
+
+  #stopPublishing() {
+    this.#publishRoot?.();
+    this.#publishRoot = null;
+    clearTimeout(this.#publishTimer);
+    this.#publishTimer = undefined;
+    this.#publishPending = null;
   }
 
   #publishState(to?: string) {

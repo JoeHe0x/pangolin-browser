@@ -30,7 +30,7 @@
 
 | # | 问题 | 位置 | 状态 |
 |---|---|---|---|
-| P-1 | 有可见跟随端时，leader 每个增量事件都深拷贝整份快照并推送，成本 O(历史长度 × token 数)，无节流、无增量 | `host.svelte.ts:681-684`、`#snapshot` | todo：节流（rAF 或 50–100 ms 合并）或增量推送；先用 200 条消息加双视图的流式回复录一次 Performance 作基线 |
+| P-1 | 有可见跟随端时，leader 每个增量事件都深拷贝整份快照并推送，成本 O(历史长度 × token 数) | `host.svelte.ts` `#publish` | partly done：广播节流为首个变化立即发、其余合并为 ≤100 ms 一次的尾发送（leader 页面隐藏时不节流，因 Chrome 会把其定时器降到约 1 次/秒）。leader 侧每个 token 的 `#snapshot()` 深拷贝仍在，`verify`：用 200 条消息加双视图流式回复录 Performance 对比，再决定是否做增量推送 |
 | P-2 | 自绘滚动条每次绘制读 `getComputedStyle` / `getBoundingClientRect`，含读 `documentElement` 的 CSS 变量 | `ScrollbarOverlay.svelte` | verify：量级未测 |
 | P-3 | 体积：侧边栏 JS 约 694 KB、另有 168 KB chunk、CSS 约 149 KB；未能确认 streamdown 已拆成独立 chunk | `.output/chrome-mv3` | verify |
 | P-4 | 每个 http(s) 页面常驻空的 2 秒定时器和 document 级 capture 监听 | `floating.content.ts:278` | 低优先 |
