@@ -48,6 +48,8 @@
 
   // The SDK's own "default" entry is the Default row, not a provider entry.
   const choices = $derived(models.filter((m) => m.value !== 'default'));
+  /** Logo source for "Default" before anything has run: the followed model, else the list's first (Claude Code's own family). */
+  const defaultLogo = $derived(followed ?? choices[0]);
   /** One rail entry per provider, in list order; a representative model supplies the logo. */
   const providers = $derived.by(() => {
     const seen = new Map<string, ModelOption>();
@@ -95,7 +97,7 @@
     class={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'shrink min-w-0 rounded-full px-2 text-xs text-muted-foreground')}
     aria-label={t('Model')}
   >
-    <ModelIcon ids={[effective?.resolved, effective?.name, model]} class="size-3.5" />
+    <ModelIcon ids={[(effective ?? defaultLogo)?.resolved, (effective ?? defaultLogo)?.name, model]} class="size-3.5" />
     <span class="truncate">{label}</span>
     {#if effort}<span class="shrink-0 text-muted-foreground">{t(effortNames[effort])}</span>{/if}
   </Popover.Trigger>
@@ -144,7 +146,7 @@
         {:else}
           {#if !needle}
             <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent" onclick={() => onmodel(null)}>
-              <ModelIcon ids={[followed?.resolved, followed?.name, followed?.value]} />
+              <ModelIcon ids={[defaultLogo?.resolved, defaultLogo?.name, defaultLogo?.value]} />
               <span class="min-w-0 flex-1">
                 <span class="block">{t('Default')}</span>
                 <span class="block truncate text-muted-foreground">
