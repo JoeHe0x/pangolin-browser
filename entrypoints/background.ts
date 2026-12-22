@@ -174,8 +174,27 @@ export default defineBackground(() => {
 
   // Side panel mode: the panel is enabled and the toolbar icon opens it. Floating and standalone modes: the panel is
   // disabled and we handle the click ourselves, so only one of the three is ever available.
+  // The floating script is registered only in floating mode, so other modes never load it into pages.
+  const FLOATING_SCRIPT_ID = 'pangolin-floating';
+  const syncFloatingScript = async (floating: boolean) => {
+    const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [FLOATING_SCRIPT_ID] })).length > 0;
+    if (floating && !registered) {
+      await chrome.scripting.registerContentScripts([
+        { id: FLOATING_SCRIPT_ID, matches: ['http://*/*', 'https://*/*'], js: ['content-scripts/floating.js'], runAt: 'document_idle', persistAcrossSessions: true },
+      ]);
+    } else if (!floating && registered) {
+      await chrome.scripting.unregisterContentScripts({ ids: [FLOATING_SCRIPT_ID] });
+    }
+  };
+  // Registration only reaches pages loaded afterwards; pages already open (also after an update or reload, which leave
+  // them with the previous version's disconnected script) get the current one now. The script ignores a second copy.
+  const injectFloating = async () => {
+    const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+    await Promise.allSettled(tabs.map((t) => chrome.scripting.executeScript({ target: { tabId: t.id! }, files: ['content-scripts/floating.js'] })));
+  };
   const applyMode = async () => {
     const mode = await getUiMode();
+    await syncFloatingScript(mode === 'floating').catch(() => {});
     const sidepanel = mode === 'sidepanel';
     await chrome.sidePanel.setOptions({ path: 'sidepanel.html', enabled: sidepanel });
     await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: sidepanel });
@@ -217,13 +236,14 @@ export default defineBackground(() => {
     if (tab) void showFloating(tab, true);
   };
   chrome.storage.onChanged.addListener((changes) => {
-    if (UI_MODE_KEY in changes) void applyMode().then(openPickedMode);
+    if (UI_MODE_KEY in changes) void applyMode().then(async () => {
+      if ((await getUiMode()) === 'floating') await injectFloating();
+      await openPickedMode();
+    });
   });
 
-  // Open pages keep the previous version's (now disconnected) content script after an install, update or reload; put the current one in.
   chrome.runtime.onInstalled.addListener(async () => {
-    const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
-    await Promise.allSettled(tabs.map((t) => chrome.scripting.executeScript({ target: { tabId: t.id! }, files: ['content-scripts/floating.js'] })));
+    if ((await getUiMode()) === 'floating') await injectFloating();
   });
 
   chrome.action.onClicked.addListener(async (tab) => {

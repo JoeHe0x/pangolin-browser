@@ -7,7 +7,13 @@ import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_READY, 
  */
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
+  // Background registers it only in floating mode (see syncFloatingScript), so other modes never load it.
+  registration: 'runtime',
   async main() {
+    // Injected again into a tab that has this script (mode switched back, tab opened meanwhile): keep the first.
+    const world = globalThis as { __pangolinFloating?: boolean };
+    if (world.__pangolinFloating) return;
+    world.__pangolinFloating = true;
     // After the extension reloads, pages keep the old script's UI with a dead connection: replace it with this one.
     document.querySelectorAll('[data-pangolin-floating]').forEach((old) => old.remove());
     // Hosts made by versions before the marker existed: a fixed, max-z-index div straight under <html>.
