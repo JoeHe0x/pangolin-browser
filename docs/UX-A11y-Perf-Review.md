@@ -21,7 +21,7 @@
 | A-2 | 输入框无稳定的可访问名称，只有会变的 placeholder | `Composer.svelte` | done：`aria-label="消息"` |
 | A-3 | 斜杠菜单是 `listbox`，输入框缺 combobox 语义 | `Composer.svelte`、`ComposerMenu.svelte` | done：`role=combobox`、`aria-expanded/controls/activedescendant`、选项 id |
 | A-4 | 对比度疑似不足：边框 12% alpha（`tokens.css:168`）、`text-muted-foreground/75`、`opacity-50` | `tokens.css` 等 | verify：用 axe / Lighthouse 量化 |
-| A-5 | 无 `forced-colors` / `prefers-contrast` 适配 | 全局 | todo |
+| A-5 | forced-colors 适配 | `theme.css` 末尾、`floating.content.ts` | partly done：加了焦点轮廓、选中态（`aria-selected/checked/pressed`）轮廓、自绘滚动条拇指、悬浮窗状态点与按钮焦点。verify：Chrome DevTools → Rendering → Emulate `forced-colors: active` 过一遍。已知遗留：ContextRing 的底环与水位同为一色、侧边栏里仅靠颜色区分的状态点；`prefers-contrast` 未做 |
 | A-6 | 自绘滚动条仅响应指针（`aria-hidden`），原生键盘滚动不受影响 | `ScrollbarOverlay.svelte` | 低优先，暂不处理 |
 
 待实测（A-1 至 A-3）：NVDA / VoiceOver 下权限卡片标题能否读出、斜杠菜单切换选项是否读出、`aria-busy` 对流式回复朗读的影响；textarea 上使用 `role=combobox` 不是最规范的写法，需在目标环境确认。

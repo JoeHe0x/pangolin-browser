@@ -96,6 +96,12 @@ export default defineContentScript({
         .e-tl, .e-tr, .e-bl, .e-br { width: 20px; height: 20px; }
         .e-tl { top: -4px; left: -4px; cursor: nwse-resize; } .e-br { bottom: -4px; right: -4px; cursor: nwse-resize; }
         .e-tr { top: -4px; right: -4px; cursor: nesw-resize; } .e-bl { bottom: -4px; left: -4px; cursor: nesw-resize; }
+        /* Forced colors drop backgrounds and shadows: keep the status dots, and show focus and the pressed pin. */
+        @media (forced-colors: active) {
+          .badge, .status { forced-color-adjust: none; }
+          .ask:focus-visible, .fab:focus-visible, .tool:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+          .tool.on { outline: 2px solid Highlight; outline-offset: -2px; }
+        }
         @media (prefers-reduced-motion: reduce) {
           .bar, .ask, .tool, .fab { transition: none; }
           :host(.open) .win, .badge[data-state] { animation: none; }

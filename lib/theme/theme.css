@@ -946,3 +946,24 @@
   background-color: var(--color-warning);
   color: var(--color-background);
 }
+
+/* Windows High Contrast and other forced-colors modes drop backgrounds and box-shadows, which is how focus rings,
+   selected states and our drawn scrollbar are made. Unlayered, so these beat the Tailwind utilities. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  [aria-selected='true'],
+  [aria-checked='true'],
+  [aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .overlay-scrollbar-thumb {
+    background: CanvasText;
+  }
+  .overlay-scrollbar-thumb:hover {
+    background: Highlight;
+  }
+}
