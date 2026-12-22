@@ -790,34 +790,45 @@ Output exactly 3 short requests the user might want to make about this specific 
 "history" lists what the user asked before on this site: favour the same kinds of tasks and their natural next steps, but never repeat one verbatim.
 Write every request in ${language}, whatever language the page uses. Output only a JSON array of 3 strings, nothing else.`;
 
+const SUGGEST_MODEL = 'haiku'; // a short, simple task: Claude Code's small model when it offers one
+
 /** Three prompt ideas for a page, from a one-shot run with no tools, no saved session and no project settings. */
 async function suggestPrompts({ id, page, avoid, history, language, model, cwd: cwdValue }) {
   const reply = (items) => send({ type: 'suggestions', id, items });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), SUGGEST_MS);
   try {
-    const stream = query({
-      prompt: JSON.stringify({
-        page: { title: clipText(String(page?.title ?? ''), 200), url: clipText(String(page?.url ?? ''), 500), text: clipText(String(page?.text ?? ''), 3000) },
-        avoid: (Array.isArray(avoid) ? avoid : []).filter((s) => typeof s === 'string').slice(0, 12).map((s) => s.slice(0, 80)),
-        history: (Array.isArray(history) ? history : []).filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 120)),
-      }),
-      options: {
-        abortController: abort,
-        ...claudeOptions(),
-        cwd: resolveCwd(cwdValue),
-        systemPrompt: SUGGEST_PROMPT(typeof language === 'string' && language ? language.slice(0, 40) : 'English'),
-        ...(typeof model === 'string' && model ? { model } : {}),
-        tools: [],
-        maxTurns: 1,
-        persistSession: false,
-        settingSources: [],
-        strictMcpConfig: true, // settingSources alone still loads claude.ai connectors (~116K tokens of tool schemas)
-        thinking: { type: 'disabled' },
-      },
+    const cwd = resolveCwd(cwdValue);
+    const prompt = JSON.stringify({
+      page: { title: clipText(String(page?.title ?? ''), 200), url: clipText(String(page?.url ?? ''), 500), text: clipText(String(page?.text ?? ''), 3000) },
+      avoid: (Array.isArray(avoid) ? avoid : []).filter((s) => typeof s === 'string').slice(0, 12).map((s) => s.slice(0, 80)),
+      history: (Array.isArray(history) ? history : []).filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 120)),
     });
-    let text = '';
-    for await (const m of stream) if (m.type === 'result' && m.subtype === 'success') text = m.result;
+    const run = async (runModel) => {
+      const stream = query({
+        prompt,
+        options: {
+          abortController: abort,
+          ...claudeOptions(),
+          cwd,
+          systemPrompt: SUGGEST_PROMPT(typeof language === 'string' && language ? language.slice(0, 40) : 'English'),
+          ...(runModel ? { model: runModel } : {}),
+          tools: [],
+          maxTurns: 1,
+          persistSession: false,
+          settingSources: [],
+          strictMcpConfig: true, // settingSources alone still loads claude.ai connectors (~116K tokens of tool schemas)
+          thinking: { type: 'disabled' },
+        },
+      });
+      let text = '';
+      for await (const m of stream) if (m.type === 'result' && m.subtype === 'success') text = m.result;
+      return text;
+    };
+    // Claude Code lists the models this account or provider offers; a third-party provider may have no small one.
+    const small = await loadModels(cwd).then(({ models }) => models.some((m) => m.value === SUGGEST_MODEL), () => false);
+    let text = small ? await run(SUGGEST_MODEL).catch((err) => (console.error(err), '')) : '';
+    if (!text && !abort.signal.aborted) text = await run(typeof model === 'string' && model ? model : undefined); // the chat's model
     const match = text.match(/\[[\s\S]*\]/);
     const list = match ? JSON.parse(match[0]) : [];
     reply(Array.isArray(list) ? list.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim().slice(0, 80)).slice(0, 3) : []);
