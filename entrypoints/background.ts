@@ -271,10 +271,11 @@ export default defineBackground(() => {
   // A page that can't show the floating window still gets the chat: in a side panel for this tab only (the panel is
   // disabled globally in floating mode), which says why.
   const openStandIn = async (tabId: number) => {
-    const opened = chrome.sidePanel.open({ tabId });
+    // Handled at once: a rejection left unhandled across the await below is logged as an uncaught error.
+    const opened = chrome.sidePanel.open({ tabId }).then(() => true, () => false);
     await chrome.sidePanel.setOptions({ tabId, path: 'sidepanel.html', enabled: true });
     // Dispatched before the panel was enabled for this tab: ask again now that it is.
-    await opened.catch(() => chrome.sidePanel.open({ tabId })).catch((e) => console.warn('Pangolin: could not open the side panel', e));
+    if (!(await opened)) await chrome.sidePanel.open({ tabId }).catch((e) => console.warn('Pangolin: could not open the side panel', e));
   };
   chrome.action.onClicked.addListener(async (tab) => {
     // Side panel mode opens the panel via openPanelOnActionClick. The standalone window works on any page.
