@@ -204,7 +204,15 @@ export default defineBackground(() => {
     const windows = await chrome.windows.getAll();
     await Promise.allSettled(windows.map((w) => chrome.sidePanel.close?.({ windowId: w.id! })));
   };
-  void applyMode();
+  // Apply one mode change at a time: a startup or rapid switch must not let an older read unregister the script the
+  // latest mode just registered.
+  let modeApplication = Promise.resolve();
+  const queueApplyMode = () => {
+    const run = modeApplication.then(applyMode, applyMode);
+    modeApplication = run.then(() => {}, () => {});
+    return run;
+  };
+  void queueApplyMode();
 
   // In floating mode only pages that accept content scripts can show the window; chrome://, the new tab page and
   // the Web Store have no Pangolin UI there. Without `open` the window toggles. Resolves to whether
@@ -236,7 +244,7 @@ export default defineBackground(() => {
     if (tab) void showFloating(tab, true);
   };
   chrome.storage.onChanged.addListener((changes) => {
-    if (UI_MODE_KEY in changes) void applyMode().then(async () => {
+    if (UI_MODE_KEY in changes) void queueApplyMode().then(async () => {
       if ((await getUiMode()) === 'floating') await injectFloating();
       await openPickedMode();
     });

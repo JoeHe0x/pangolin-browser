@@ -151,7 +151,14 @@ export default defineContentScript({
     };
     const readTabZoom = async (): Promise<number | null> => {
       try {
-        const zoom = await chrome.runtime.sendMessage({ type: GET_TAB_ZOOM });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const zoom = await Promise.race([
+          chrome.runtime.sendMessage({ type: GET_TAB_ZOOM }),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), 1000);
+          }),
+        ]);
+        clearTimeout(timer);
         return typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0 ? zoom : null;
       } catch {
         return null;
@@ -341,8 +348,7 @@ export default defineContentScript({
     function requestFrameFocus() {
       if (!isOpen() || !frame || !frameReady || !focusOnLoad) return;
       focusOnLoad = false;
-      if (!chrome.runtime?.id) return;
-      void chrome.runtime.sendMessage({ type: FOCUS_FLOATING, frameId }).catch(() => {});
+      frame.contentWindow?.postMessage({ type: FOCUS_FLOATING, frameId }, '*');
     }
     function ensureFrame() {
       if (frame) return frame;
@@ -367,6 +373,16 @@ export default defineContentScript({
     const prepareFrame = () => {
       if (host.isConnected) ensureFrame();
     };
+    addEventListener(
+      'message',
+      (e) => {
+        if (!frame || e.source !== frame.contentWindow) return;
+        if ((e.data as { type?: string } | null)?.type !== FLOATING_READY) return;
+        frameReady = true;
+        requestFrameFocus();
+      },
+      { signal: ctx.signal },
+    );
 
     // Every tab's chat iframe holds its own copy of the chat. One left in a background tab with its window closed only
     // costs memory: drop it after a while, and reopening loads it again. Never the leader's, which holds the host
@@ -429,8 +445,8 @@ export default defineContentScript({
       else if (open) place(winPos?.right ?? parseFloat(host.style.right), winPos?.bottom ?? parseFloat(host.style.bottom));
       else placeBar(barBottom); // the window may have been dragged; the logo goes back to its edge spot
       if (open) {
-        if (changed || focus) focusOnLoad = focus;
         ensureFrame();
+        if (changed || focus) focusOnLoad = focus;
         requestFrameFocus();
       } else {
         focusOnLoad = false;
@@ -640,10 +656,6 @@ export default defineContentScript({
       setOpen(false);
     }, { capture: true, signal: ctx.signal });
     chrome.runtime.onMessage.addListener((msg) => {
-      if (msg?.type === FLOATING_READY && msg.frameId === frameId && frame) {
-        frameReady = true;
-        requestFrameFocus();
-      }
       if (msg?.type === TOGGLE_FLOATING) {
         const open = typeof msg.open === 'boolean' ? msg.open : !isOpen();
         setOpen(open, { restoreFocus: !open && msg.restoreFocus !== false });
@@ -658,12 +670,16 @@ export default defineContentScript({
         return;
       }
       ratio = devicePixelRatio;
-      setPageZoom((await readTabZoom()) ?? pageZoom);
       reposition();
       document.documentElement.append(host);
       raiseHost();
       watchTopLayer();
       if (!isOpen() && host.classList.contains('shown') && document.visibilityState === 'visible') prepareFrame();
+      const zoom = await readTabZoom();
+      if (!host.isConnected) return;
+      if (zoom !== null) setPageZoom(zoom);
+      if (isOpen() && host.classList.contains('max')) place(12, 12);
+      else reposition();
     };
     chrome.storage.onChanged.addListener((changes) => {
       if (UI_MODE_KEY in changes) void sync();

@@ -90,13 +90,14 @@
   const frameId = window.top !== window ? location.hash.slice(1) : '';
   onMount(() => {
     if (!frameId) return;
-    const onmessage = (msg: unknown) => {
-      const message = msg as { type?: string; frameId?: string } | null;
+    const onmessage = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      const message = event.data as { type?: string; frameId?: string } | null;
       if (message?.type === FOCUS_FLOATING && message.frameId === frameId) composer?.focus();
     };
-    chrome.runtime.onMessage.addListener(onmessage);
-    void chrome.runtime.sendMessage({ type: FLOATING_READY, frameId }).catch(() => {});
-    return () => chrome.runtime.onMessage.removeListener(onmessage);
+    window.addEventListener('message', onmessage);
+    window.parent.postMessage({ type: FLOATING_READY }, '*');
+    return () => window.removeEventListener('message', onmessage);
   });
   let inbox = $state<string[]>([]);
   $effect(() => {
