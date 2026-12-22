@@ -9,7 +9,7 @@ export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   // Background registers it only in floating mode (see syncFloatingScript), so other modes never load it.
   registration: 'runtime',
-  async main() {
+  async main(ctx) {
     // Injected again into a tab that has this script (mode switched back, tab opened meanwhile): keep the first.
     const world = globalThis as { __pangolinFloating?: boolean };
     if (world.__pangolinFloating) return;
@@ -189,7 +189,7 @@ export default defineContentScript({
       status.dataset.status = next;
     };
     const applyTheme = () => host.classList.toggle('dark', theme === 'dark' || (theme === 'system' && osDark.matches));
-    osDark.addEventListener('change', applyTheme);
+    osDark.addEventListener('change', applyTheme, { signal: ctx.signal });
     void chrome.storage.local.get(APPEARANCE_KEY).then((r) => {
       const saved = r[APPEARANCE_KEY] as Appearance;
       theme = saved?.theme ?? 'system';
@@ -265,6 +265,15 @@ export default defineContentScript({
       topLayerObserver?.disconnect();
       topLayerObserver = undefined;
     };
+    // After the extension reloads, this script keeps running in the page with a dead connection and every chrome.*
+    // call throws "Extension context invalidated": detect it and remove the UI and the page-level listeners.
+    // ctx only notices when asked, hence the cheap periodic check.
+    ctx.setInterval(() => {}, 2000);
+    ctx.onInvalidated(() => {
+      unwatchTopLayer();
+      clearTimeout(raiseTimer);
+      host.remove();
+    });
     addEventListener(
       'toggle',
       (e) => {
@@ -272,7 +281,7 @@ export default defineContentScript({
         const el = e.target;
         if (el !== host && el instanceof HTMLElement && el.matches(':popover-open') && !host.contains(el)) queueRaise();
       },
-      true,
+      { capture: true, signal: ctx.signal },
     );
     document.addEventListener(
       'focusin',
@@ -281,11 +290,15 @@ export default defineContentScript({
         const target = e.target;
         if (target instanceof Element && target.closest('dialog:modal')) queueRaise();
       },
-      true,
+      { capture: true, signal: ctx.signal },
     );
-    document.addEventListener('fullscreenchange', () => {
-      if (host.isConnected && document.fullscreenElement) queueRaise();
-    });
+    document.addEventListener(
+      'fullscreenchange',
+      () => {
+        if (host.isConnected && document.fullscreenElement) queueRaise();
+      },
+      { signal: ctx.signal },
+    );
 
     // Remember where keyboard focus was on the page, so closing the floating window does not strand it in a hidden
     // iframe. Clicks outside the window are left alone: they focus whatever the user clicked.
@@ -302,7 +315,7 @@ export default defineContentScript({
         if (e.composedPath().includes(host)) return;
         if (isPageFocusable(e.target)) pageFocus = e.target;
       },
-      true,
+      { capture: true, signal: ctx.signal },
     );
     const restorePageFocus = () => {
       const saved = pageFocus;
@@ -598,7 +611,7 @@ export default defineContentScript({
           reposition();
         });
       }, 150);
-    });
+    }, { signal: ctx.signal });
     closeButton.addEventListener('click', () => setOpen(false, { restoreFocus: true }));
     // Back on a page with the floating UI: a standalone window opened from a page without it is no longer needed.
     const shown = () => {
@@ -606,7 +619,7 @@ export default defineContentScript({
         void chrome.runtime.sendMessage({ type: FLOATING_SHOWN }).catch(() => {});
       }
     };
-    addEventListener('focus', shown);
+    addEventListener('focus', shown, { signal: ctx.signal });
     document.addEventListener('visibilitychange', () => {
       scheduleUnload();
       markSeen();
@@ -615,7 +628,7 @@ export default defineContentScript({
       if (document.visibilityState === 'visible' && host.isConnected && host.classList.contains('shown') && !isOpen()) {
         prepareFrame();
       }
-    });
+    }, { signal: ctx.signal });
     // Clicking the page outside the window collapses it back to the logo (unless pinned); the chat keeps running in the hidden iframe.
     document.addEventListener('pointerdown', (e) => {
       // Picking a page element happens outside the window by design; keep the window open until the pick ends.
@@ -625,7 +638,7 @@ export default defineContentScript({
       // Following a link is not dismissing the window: it stays open, and on the page the link leads to.
       if (path.some((node) => node instanceof HTMLAnchorElement && node.hasAttribute('href'))) return;
       setOpen(false);
-    }, true);
+    }, { capture: true, signal: ctx.signal });
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg?.type === FLOATING_READY && msg.frameId === frameId && frame) {
         frameReady = true;
