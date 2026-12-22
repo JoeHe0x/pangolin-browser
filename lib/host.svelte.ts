@@ -1,6 +1,7 @@
 import { resolvedLanguage, t } from './i18n.svelte';
 import { contextBlocks, imageBlocks, largeFiles, sharedTabBlock, type Attachment } from './attachments';
 import { cancelPick, describePicked, pickElement, type PickedElement } from './element-picker';
+import { closeStaleAgentTabs } from './agent-tabs';
 import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageTab, isReadableUrl, readExcerpt, runBrowserTool } from './page-tools';
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { INTERRUPTED_TURN_KEY, IN_FLIGHT_TURN_KEY, queryBrowserTabs, type InterruptedTurn, type InFlightTurn } from './ui-mode';
@@ -1189,6 +1190,7 @@ export class HostConnection {
     this.#setInFlight({ clientId: this.#id, text, startedAt, ...(this.project ? { cwd: this.project } : {}) });
     if (!this.#sessionId) this.#firstPrompt = text;
     this.messages.push({ role: 'user', text, elements, attachments: attachments.length ? attachments : undefined, parentUuid: this.#lastUuid, startedAt });
+    await closeStaleAgentTabs().catch(() => {});
     // Browser tools act on the tab that was active in the window that sent the request, if it was sharing.
     const active = target.sharing && target.tab ? await chrome.tabs.get(target.tab.id).catch(() => null) : null;
     // Keep working in the agent's own tab while the user stays on the same tab; switching tabs shares the new one.

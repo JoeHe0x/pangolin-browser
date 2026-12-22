@@ -265,6 +265,11 @@ const zh: Record<string, string> = {
   'Side panel': '侧边栏',
   Floating: '浮窗',
   Standalone: '独立窗口',
+  'Close agent tabs': '清理 agent 标签页',
+  Never: '不清理',
+  'Next turn': '下一轮时',
+  'After 5 min idle': '闲置 5 分钟后',
+  'After 30 min idle': '闲置 30 分钟后',
   'Pangolin is taking a while to load. If this stays, close the window and open it again, or reload the page.':
     'Pangolin 加载较慢。如果一直这样，请关闭窗口后重新打开，或刷新页面。',
   "The floating window couldn't start. Close it and open it again, or reload the page.": '浮窗没能启动。请关闭后重新打开，或刷新页面。',

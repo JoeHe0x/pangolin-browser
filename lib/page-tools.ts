@@ -1,3 +1,4 @@
+import { touchAgentTab } from './agent-tabs';
 import type { ToolArgs, ToolContent, ToolName } from './protocol';
 
 const MAX_TEXT = 30_000;
@@ -555,6 +556,7 @@ async function openTab(args: ToolArgs, setWorkingTab?: (tabId: number) => void):
   const [existing] = await chrome.tabGroups.query({ title: 'Pangolin', windowId: tab.windowId });
   const groupId = await chrome.tabs.group({ tabIds: tab.id!, groupId: existing?.id });
   if (!existing) await chrome.tabGroups.update(groupId, { title: 'Pangolin', color: 'orange' });
+  await touchAgentTab(tab.id!, true);
   const loaded = await waitForLoad(tab.id!);
   setWorkingTab?.(tab.id!);
   const now = await chrome.tabs.get(tab.id!);
@@ -632,7 +634,9 @@ async function dispatch(name: ToolName, tabId: number | null, args: ToolArgs, se
   if (name === 'browse_history') return browseHistory(args);
 
   const tab = await workingTab(tabId);
-  if (ACTS_ON_PAGE.has(name) && !(await isAgentTab(tab))) {
+  const agentTab = await isAgentTab(tab);
+  if (agentTab) await touchAgentTab(tab.id!);
+  if (ACTS_ON_PAGE.has(name) && !agentTab) {
     throw new Error('This tab belongs to the user, so it can only be read. Do not end your turn with a text reply. Call AskUserQuestion to let the user choose: drag this tab into the "Pangolin" tab group (then retry), do it themselves, or let you act in a new tab opened with open_tab (which may not be signed in as them).');
   }
   if (name === 'get_page') return getPage(tab, args.offset ?? 0);

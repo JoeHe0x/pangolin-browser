@@ -4,7 +4,9 @@
   import { onMount } from 'svelte';
   import SyncIcon from './SyncIcon.svelte';
   import * as DropdownMenu from '@/lib/components/ui/dropdown-menu';
+  import * as Select from '@/lib/components/ui/select';
   import * as ToggleGroup from '@/lib/components/ui/toggle-group';
+  import { getTabCleanup, setTabCleanup, type TabCleanup } from '../agent-tabs';
   import { appearance, setLanguage, setTheme, type Theme } from '../appearance.svelte';
   import type { HostConnection } from '../host.svelte';
   import { language, t, type Language } from '../i18n.svelte';
@@ -37,6 +39,14 @@
     }
     await setUiMode(mode);
   }
+  const cleanups = $derived<{ value: TabCleanup; label: string }[]>([
+    { value: 'off', label: t('Never') },
+    { value: 'next', label: t('Next turn') },
+    { value: '5', label: t('After 5 min idle') },
+    { value: '30', label: t('After 30 min idle') },
+  ]);
+  let cleanup = $state<TabCleanup>('off');
+  void getTabCleanup().then((v) => (cleanup = v));
   const languages: [Language, string][] = [['auto', 'Auto'], ['en', 'English'], ['zh', '中文']];
 
   // The floating window shows the update beside its version number instead.
@@ -162,6 +172,27 @@
           </ToggleGroup.Item>
         {/each}
       </ToggleGroup.Root>
+    </div>
+    <div class="flex items-center justify-between gap-3 px-2 py-1.5">
+      <span class="text-muted-foreground">{t('Close agent tabs')}</span>
+      <Select.Root
+        type="single"
+        value={cleanup}
+        items={cleanups}
+        onValueChange={(value) => {
+          cleanup = value as TabCleanup;
+          void setTabCleanup(cleanup);
+        }}
+      >
+        <Select.Trigger size="sm" class="w-36 text-xs" aria-label={t('Close agent tabs')}>
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Content>
+          {#each cleanups as item (item.value)}
+            <Select.Item value={item.value} label={item.label}>{item.label}</Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Root>
     </div>
     <div class="flex items-center justify-between gap-3 px-2 py-1.5">
       <span class="text-muted-foreground">{t('Language')}</span>
