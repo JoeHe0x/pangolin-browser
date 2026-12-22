@@ -508,6 +508,8 @@ async function fork(sessionId, upToMessageId, cwdValue) {
 
 let filesDir = null; // where attached files too long for the prompt are kept; removed when the host exits
 const FILE_TOOLS = new Set(['Read', 'Grep']);
+// Full access: core coding tools plus Skill instead of Claude Code's whole default set (~14K fewer tokens per request).
+const FULL_ACCESS_TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'Skill', 'AskUserQuestion', 'ToolSearch'];
 
 /** Store the files and describe them to the agent, which reads them by path. */
 function storeFiles(runId, files) {
@@ -631,11 +633,11 @@ async function runPrompt(req, attempt = 1) {
         settings: { autoCompactWindow: AUTO_COMPACT_WINDOW }, // compact long browser sessions before they reach a model's 1M window
         settingsDelivery: 'argv', // only the compact threshold; stays compatible with Claude Code 2.1.326
         // No built-in tools (Bash, file access), except Read/Grep once a file was stored, limited to those files below.
-        // In full access, leave `tools` unset so Claude Code's default built-in tools (Bash, Edit, ...) are available.
+        // In full access, FULL_ACCESS_TOOLS (core coding tools + Skill) instead of the whole default set.
         // AskUserQuestion asks through a form in the panel. ToolSearch lets Claude Code defer the user's MCP tools
         // (claude.ai connectors alone can be ~116K tokens) instead of sending every schema with every request.
         ...(fullAccess
-          ? { allowDangerouslySkipPermissions: true }
+          ? { allowDangerouslySkipPermissions: true, tools: FULL_ACCESS_TOOLS }
           : { tools: [...(filesDir ? FILE_TOOLS : []), 'AskUserQuestion', 'ToolSearch'] }),
         hooks: {
           // The panel shows AskUserQuestion as a form, which beats a chat reply that asks the user to type values back.

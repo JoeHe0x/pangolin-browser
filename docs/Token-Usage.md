@@ -129,3 +129,10 @@
 - **验证**：用模拟 Chrome API 直接驱动 `runBrowserTool('get_page')`，覆盖 30,000 字符正文的首页、中间页、末页、越界 offset、短页面不分页，以及带 Embedded frame 的跨段读取，共 6 项检查通过。
 
 目前仅 P2-6（插件 SessionStart hook 输出）按建议保留现状。
+
+## 11. 完全访问改用核心工具白名单（2026-12-22）
+
+- **做法**：完全访问不再放开 Claude Code 整套默认工具，改为 `Read/Grep/Glob/Edit/Write/Bash/Skill/AskUserQuestion/ToolSearch`（`FULL_ACCESS_TOOLS`）。更多内置工具无法"先看描述再按需加载"：延迟哪些内置工具由 Claude Code 内部决定，`ENABLE_TOOL_SEARCH` 的 `true` / `auto:1` 对前缀无影响（均 32,046）。
+- **实测**（空闲 query 的 `getContextUsage`，开发机 88 个 skill）：默认工具集 32.0K → 白名单 **19.1K**（系统工具 6.1K、skill 描述 10.0K、记忆 2.5K）；加 browser 工具约 3.8K，完全访问首包约 37K → 约 23K。去掉 `Skill` 约 8.5K，但 skill 不可用。
+- **代价**：WebFetch、WebSearch、Agent 子代理、NotebookEdit 等默认工具在完全访问里不再可用；需要时往 `FULL_ACCESS_TOOLS` 里加（加 WebFetch/WebSearch/Agent 约 +3.3K）。
+- **未验证**：没有经真实 host 跑完整对话，只验证了相同选项下的上下文用量；`node --check host/host.mjs` 通过。
