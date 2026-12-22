@@ -164,9 +164,16 @@ export default defineBackground(() => {
     if ((await getUiMode()) !== 'window') return;
     const id = (await chrome.storage.local.get(CHAT_WINDOW_KEY))[CHAT_WINDOW_KEY];
     if (typeof id !== 'number') return;
-    const win = await chrome.windows.get(id, { populate: true }).catch(() => null);
-    const tab = win?.type === 'popup' && win.tabs?.length === 1 ? win.tabs[0] : undefined;
-    if (tab?.id !== undefined) await chrome.tabs.update(tab.id, { url: chatUrl() });
+    // Chrome may blank the page after onInstalled has fired, undoing a single navigation: keep checking until the
+    // chat page is a live context in that window again.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if ((await chatWindows()).some((w) => w.id === id)) return;
+      const win = await chrome.windows.get(id, { populate: true }).catch(() => null);
+      const tab = win?.type === 'popup' && win.tabs?.length === 1 ? win.tabs[0] : undefined;
+      if (tab?.id === undefined) return;
+      await chrome.tabs.update(tab.id, { url: chatUrl() });
+      await new Promise((done) => setTimeout(done, 700));
+    }
   };
   chrome.runtime.onInstalled.addListener(() => void restoreChatWindow());
   // Likewise a chat state left behind when the browser quit mid-turn.
