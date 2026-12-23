@@ -151,7 +151,6 @@
     return tabs
       .filter((t) => !attachments.some((a) => a.kind === 'tab' && a.url === t.url))
       .filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(q))
-      .slice(0, 8)
       .map((t) => ({ key: String(t.id), label: t.title || t.url, iconUrl: t.favIconUrl }));
   });
 
