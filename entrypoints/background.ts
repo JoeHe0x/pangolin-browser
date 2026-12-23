@@ -266,7 +266,13 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onInstalled.addListener(async () => {
-    if ((await getUiMode()) === 'floating') await injectFloating();
+    if ((await getUiMode()) !== 'floating') return;
+    // A registration kept from before the reload can point at files that were rewritten (or half written) meanwhile and
+    // then never runs; it is only registered when missing, so replace it once the startup apply has finished.
+    await modeApplication;
+    await chrome.scripting.unregisterContentScripts({ ids: [FLOATING_SCRIPT_ID] }).catch(() => {});
+    await syncFloatingScript(true).catch(() => {});
+    await injectFloating();
   });
 
   // sidePanel.open() only works inside the click's user gesture, which does not survive slow awaits: for pages known
