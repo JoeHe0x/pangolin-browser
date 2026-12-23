@@ -140,6 +140,8 @@ export class HostConnection {
   status = $state<HostStatus>('connecting');
   error = $state<string | null>(null);
   /** A reply cut off when its leader page navigated or closed; the user can continue it from here. */
+  /** The extension was reloaded under this page: chrome.* is gone for good, and only a page refresh brings it back. */
+  invalidated = $state(false);
   interrupted = $state<InterruptedTurn | null>(null);
   messages = $state<ChatMessage[]>([]);
   busy = $state(false);
@@ -254,7 +256,15 @@ export class HostConnection {
     window.addEventListener('pagehide', cleanup, { once: true });
     return () => {
       window.removeEventListener('pagehide', cleanup);
+    // Nothing tells a page its extension was reloaded: poll, then stop every timer and listener instead of failing on each chrome.* call.
+    const watchContext = setInterval(() => {
+      if (chrome.runtime?.id) return;
+      clearInterval(watchContext);
+      this.invalidated = true;
       cleanup();
+    }, 2000);
+      cleanup();
+      clearInterval(watchContext);
     };
   }
 

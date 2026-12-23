@@ -293,6 +293,12 @@
   <footer class="relative shrink-0 px-2.5 pb-2 pt-0">
     {#if standIn}
       <div role="status" class="mb-2 flex items-start gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs">
+    {#if host.invalidated}
+      <div role="alert" class="mb-2 flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+        <RotateCcw class="mt-0.5 size-3.5 shrink-0 text-warning" />
+        <p class="min-w-0 flex-1 text-foreground">{t('Pangolin was reloaded. Refresh this page to keep using it.')}</p>
+      </div>
+    {/if}
         <Info class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
         <p class="min-w-0 flex-1 text-foreground">{t("The floating window can't open on this page (new tab, chrome:// pages, the Web Store, Chrome settings or local files), so Pangolin opened in the side panel instead.")}</p>
       </div>
