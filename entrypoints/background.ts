@@ -197,7 +197,14 @@ export default defineBackground(() => {
   // them with the previous version's disconnected script) get the current one now. The script ignores a second copy.
   const injectFloating = async () => {
     const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
-    await Promise.allSettled(tabs.map((t) => chrome.scripting.executeScript({ target: { tabId: t.id! }, files: ['content-scripts/floating.js'] })));
+    // Not into a page whose live script is running: a second copy makes WXT invalidate the first, which removes its UI.
+    await Promise.allSettled(
+      tabs.map(async (t) => {
+        const target = { tabId: t.id! };
+        const [live] = await chrome.scripting.executeScript({ target, func: () => (globalThis as { __pangolinFloating?: boolean }).__pangolinFloating === true });
+        if (!live?.result) await chrome.scripting.executeScript({ target, files: ['content-scripts/floating.js'] });
+      }),
+    );
   };
   const applyMode = async () => {
     const mode = await getUiMode();
