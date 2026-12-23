@@ -33,7 +33,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, getUiMode, HOST_STATUS_KEY, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, getUiMode, HOST_STATUS_KEY, OPEN_FLOATING_SETTINGS, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -59,6 +59,7 @@
   let viewport = $state<HTMLElement | null>(null);
   let composer = $state<ReturnType<typeof Composer> | null>(null);
   let showConfig = $state(false);
+  let settingsOpen = $state(false);
   let fullAccessNotice = $state(false);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -98,6 +99,10 @@
       if (event.source !== window.parent) return;
       const message = event.data as { type?: string; frameId?: string } | null;
       if (message?.type === FOCUS_FLOATING && message.frameId === frameId) composer?.focus();
+      if (message?.type === OPEN_FLOATING_SETTINGS && message.frameId === frameId) {
+        showConfig = false; // the menu is in the chat header, which the extensions page replaces
+        settingsOpen = true;
+      }
     };
     window.addEventListener('message', onmessage);
     window.parent.postMessage({ type: FLOATING_READY }, '*');
@@ -228,7 +233,7 @@
         <Blocks />
       </Button>
     </Hint>
-    <Diagnostics {host} />
+    <Diagnostics {host} bind:open={settingsOpen} />
   </header>
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">

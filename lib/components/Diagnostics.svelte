@@ -14,7 +14,7 @@
   import { checkForUpdate, pendingUpdate, RELEASE_URL, UPDATE_KEY, type UpdateInfo } from '../update';
   import Hint from './Hint.svelte';
 
-  let { host }: { host: HostConnection } = $props();
+  let { host, open = $bindable(false) }: { host: HostConnection; open?: boolean } = $props();
 
   const statusDot = { connecting: 'bg-warning', ready: 'bg-success', disconnected: 'bg-destructive' } as const;
   const hint = $derived({
@@ -75,7 +75,7 @@
   }
 </script>
 
-<DropdownMenu.Root>
+<DropdownMenu.Root bind:open>
   <Hint content={`${t('Host status and settings')}: ${hint[host.status]}`}>
     <DropdownMenu.Trigger
       class="relative flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

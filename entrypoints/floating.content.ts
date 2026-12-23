@@ -1,6 +1,6 @@
 import zh from '../lib/locales/zh';
 import { pendingUpdate, RELEASE_URL, UPDATE_KEY, type UpdateInfo } from '../lib/update';
-import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
+import { CHAT_ACTIVITY_KEY, FLOATING_FRAME, FLOATING_INBOX_KEY, FLOATING_READY, FLOATING_SHOWN, FLOATING_TAB_OPEN, FOCUS_FLOATING, GET_TAB_ZOOM, getUiMode, HOST_STATUS_KEY, IS_LEADER_TAB, OPEN_FLOATING_SETTINGS, TOGGLE_FLOATING, UI_MODE_KEY, type ChatActivity, type FloatingInbox } from '../lib/ui-mode';
 
 /**
  * Floating mode: a logo resting peeking in from the right edge. A click brings it fully out; hovering then reveals a
@@ -120,7 +120,7 @@ export default defineContentScript({
       <div class="live" role="status"></div>
       <div class="bar"><input class="ask" tabindex="-1" inert placeholder="Ask Pangolin…" /><button class="fab" tabindex="-1" aria-label="Open Pangolin"><span class="badge"></span></button></div>
       <div class="win">
-        <div class="handle" role="group" tabindex="0" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span><a class="upd" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg></a></span><div class="tools"><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="handle" role="group" tabindex="0" aria-label="Move"><span class="dots"></span><span class="title"><span class="status" data-status="connecting" aria-hidden="true"></span>Pangolin<span class="ver">v${chrome.runtime.getManifest().version}</span><a class="upd" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg></a></span><div class="tools"><button class="tool settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button><button class="tool max" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button><button class="tool pin" aria-label="Pin" title="Pin" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z"/></svg></button><button class="tool close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
         <div class="edge e-l" data-edge="l"></div>
         <div class="edge e-r" data-edge="r"></div>
         <div class="edge e-t" data-edge="t"></div>
@@ -135,6 +135,7 @@ export default defineContentScript({
     const fab = root.querySelector<HTMLElement>('.fab')!;
     const handle = root.querySelector<HTMLElement>('.handle')!;
     const pin = root.querySelector<HTMLElement>('.pin')!;
+    const settingsButton = root.querySelector<HTMLElement>('.settings')!;
     const maxButton = root.querySelector<HTMLElement>('.max')!;
     const closeButton = root.querySelector<HTMLElement>('.close')!;
     const status = root.querySelector<HTMLElement>('.status')!;
@@ -207,6 +208,7 @@ export default defineContentScript({
       fab.ariaLabel = note ? t(note) : t('Open Pangolin');
       fab.title = note ? t(note) : '';
       handle.ariaLabel = t('Move window: arrow keys move it, Shift + arrow keys resize it');
+      label(settingsButton, 'Host status and settings');
       label(maxButton, host.classList.contains('max') ? 'Exit fullscreen' : 'Fullscreen');
       label(pin, pinned ? 'Unpin' : 'Pin');
       label(closeButton, 'Close');
@@ -686,6 +688,12 @@ export default defineContentScript({
       }, 150);
     }, { signal: ctx.signal });
     closeButton.addEventListener('click', () => setOpen(false, { restoreFocus: true }));
+    // The settings menu lives in the chat iframe: focus it so the menu takes keys, and ask it to open.
+    settingsButton.addEventListener('click', () => {
+      if (!frame || !frameReady) return;
+      frame.focus();
+      frame.contentWindow?.postMessage({ type: OPEN_FLOATING_SETTINGS, frameId }, '*');
+    });
     // Back on a page with the floating UI: the side panel opened from a page without it is no longer needed.
     const shown = () => {
       if (host.isConnected && document.visibilityState === 'visible' && chrome.runtime?.id) {
