@@ -226,11 +226,7 @@ export default defineBackground(() => {
     modeApplication = run.then(() => {}, () => {});
     return run;
   };
-  // Also on every worker start, not only onInstalled: after a reload that event can be missed, leaving open pages
-  // with a dead script. The script ignores a second copy, so pages that already have the live one are unaffected.
-  void queueApplyMode().then(async () => {
-    if ((await getUiMode()) === 'floating') await injectFloating();
-  });
+  void queueApplyMode();
 
   // In floating mode only http(s) pages can show the window; chrome://, the new tab page, the Web Store, Chrome
   // settings and file:// pages can't (the action click opens the side panel there instead). Without `open` the window toggles. Resolves to whether
