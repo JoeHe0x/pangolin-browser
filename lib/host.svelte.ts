@@ -1494,6 +1494,13 @@ export class HostConnection {
       void this.#rpc('newChat', []);
       return;
     }
+    // A run still going when the user leaves the chat is cut off, not finished: remember it so reopening offers Continue.
+    const lastUser = this.messages.findLast((m) => m.role === 'user');
+    const leaving = this.#activeId && !this.#cancelled && lastUser?.role === 'user' ? (this.#runSessionId ?? this.#sessionId) : undefined;
+    const cutOff: InterruptedTurn | null =
+      leaving && lastUser?.role === 'user'
+        ? { sessionId: leaving, ...(this.project ? { cwd: this.project } : {}), text: lastUser.text, ...(lastUser.startedAt ? { startedAt: lastUser.startedAt } : {}), interruptedAt: Date.now() }
+        : null;
     this.queue = [];
     this.#pendingEdit = null;
     this.#lastUuid = undefined;
@@ -1507,6 +1514,10 @@ export class HostConnection {
     this.messages = [];
     this.error = null;
     if (!keepInterrupted) this.#clearInterrupted();
+    if (cutOff) {
+      this.interrupted = cutOff;
+      if (chrome.runtime?.id) void chrome.storage.session.set({ [INTERRUPTED_TURN_KEY]: cutOff }).catch(() => {});
+    }
   }
 
   answerPermission(allow: boolean, forChat = false) {
