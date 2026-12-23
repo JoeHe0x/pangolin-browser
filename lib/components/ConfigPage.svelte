@@ -23,6 +23,7 @@
   import McpServerForm from './McpServerForm.svelte';
   import McpToolList from './McpToolList.svelte';
   import SkillAddForm from './SkillAddForm.svelte';
+  import PluginDetail from './PluginDetail.svelte';
   import SkillDetail from './SkillDetail.svelte';
   import SkillEditForm from './SkillEditForm.svelte';
 
@@ -512,7 +513,9 @@
                   {busy}
                   resetKey={toggleReset}
                   ontoggle={(enabled) => void propose({ kind: 'plugin_toggle', id: plugin.id, enabled })}
-                />
+                >
+                  <PluginDetail {host} id={plugin.id} />
+                </ConfigRow>
               {/each}
             </section>
           {/each}

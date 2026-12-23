@@ -307,6 +307,79 @@ function readPluginsNow() {
   return out;
 }
 
+const MAX_PLUGIN_LIST = 100;
+
+/** A JSON file inside the plugin folder, or null. Paths that leave the folder are ignored. */
+function readPluginJson(base, relative) {
+  try {
+    const file = resolve(base, relative);
+    if (file !== base && !file.startsWith(base + sep)) return null;
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    return isPlainObject(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Names of the `.md` files (commands, agents) or folders with a SKILL.md (skills) directly under `dir`. */
+function listPluginEntries(dir, kind) {
+  try {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (kind === 'skills' ? entry.isDirectory() && existsSync(join(dir, entry.name, 'SKILL.md')) : entry.isFile() && entry.name.endsWith('.md')) {
+        out.push(kind === 'skills' ? entry.name : entry.name.slice(0, -3));
+      }
+    }
+    return out.sort().slice(0, MAX_PLUGIN_LIST);
+  } catch {
+    return [];
+  }
+}
+
+/** What an installed plugin brings with it, read from its folder. Only names and hook commands; no env or header values. */
+function readPluginContentsNow(id) {
+  const found = installedPluginsNow().find((p) => p.id === id);
+  if (!found) throw new Error('Plugin is no longer installed.');
+  const base = resolve(found.record.installPath);
+  const manifest = readPluginManifest(base) ?? {};
+
+  // hooks: `hooks/hooks.json` by default; the manifest may inline them or point at a file.
+  let hookRoot = null;
+  if (isPlainObject(manifest.hooks)) hookRoot = manifest.hooks;
+  else hookRoot = readPluginJson(base, typeof manifest.hooks === 'string' ? manifest.hooks : 'hooks/hooks.json');
+  const hooks = [];
+  const events = isPlainObject(hookRoot?.hooks) ? hookRoot.hooks : (hookRoot ?? {});
+  for (const [event, groups] of Object.entries(events)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      if (!isPlainObject(group) || !Array.isArray(group.hooks)) continue;
+      for (const hook of group.hooks) {
+        if (!isPlainObject(hook)) continue;
+        const action = String(hook.command ?? hook.prompt ?? hook.url ?? hook.type ?? '').slice(0, 300);
+        hooks.push({ event, ...(typeof group.matcher === 'string' && group.matcher ? { matcher: group.matcher } : {}), action });
+      }
+    }
+  }
+
+  // MCP servers: manifest `mcpServers` (object or file path), else `.mcp.json`.
+  let mcpRoot = null;
+  if (isPlainObject(manifest.mcpServers)) mcpRoot = manifest.mcpServers;
+  else mcpRoot = readPluginJson(base, typeof manifest.mcpServers === 'string' ? manifest.mcpServers : '.mcp.json');
+  const servers = isPlainObject(mcpRoot?.mcpServers) ? mcpRoot.mcpServers : (mcpRoot ?? {});
+  const mcp = Object.entries(servers)
+    .filter(([, server]) => isPlainObject(server))
+    .map(([name, server]) => ({ name, transport: typeof server.type === 'string' ? server.type : server.url ? 'http' : 'stdio' }));
+
+  return {
+    id,
+    skills: listPluginEntries(join(base, 'skills'), 'skills'),
+    commands: listPluginEntries(join(base, 'commands'), 'commands'),
+    agents: listPluginEntries(join(base, 'agents'), 'agents'),
+    hooks: hooks.slice(0, MAX_PLUGIN_LIST),
+    mcp: mcp.slice(0, MAX_PLUGIN_LIST),
+  };
+}
+
 const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk', 'auto']);
 /** Modes that project and local settings cannot select on their own; Claude Code ignores them there. */
 const USER_ONLY_MODES = new Set(['bypassPermissions', 'auto']);
@@ -880,6 +953,20 @@ function readSkillDetailNow(scope, name) {
   return { name, scope, content, truncated, files };
 }
 
+/** One of an installed skill's other files, read-only. Only paths from the skill's own file list are served. */
+function readSkillFileNow(scope, name, path) {
+  if (typeof name !== 'string' || !SKILL_NAME.test(name)) throw new Error('Invalid skill.');
+  const dir = resolve(skillRoot(scope), name);
+  const { target, relative } = safeSkillPath(dir, path);
+  if (relative === 'SKILL.md') throw new Error('Invalid file path in skill.');
+  const listed = walkFiles(dir).some((full) => full === target);
+  if (!listed) throw new Error(`File "${relative}" no longer exists.`);
+  if (statSync(target).size > MAX_SKILL_BYTES) return { path: relative, content: '', unsupported: true };
+  const bytes = readFileSync(target);
+  if (bytes.includes(0)) return { path: relative, content: '', unsupported: true };
+  return { path: relative, content: bytes.toString('utf8'), unsupported: false };
+}
+
 function planSkillSave(state, change) {
   const { scope, name, content } = change;
   if (typeof name !== 'string' || !SKILL_NAME.test(name)) throw new Error('Invalid skill.');
@@ -1268,6 +1355,8 @@ function applyConfigNow(change, token) {
 
 export const readConfig = (cwd) => inProject(cwd, readConfigNow);
 export const readSkillDetail = (scope, name, cwd) => inProject(cwd, () => readSkillDetailNow(scope, name));
+export const readSkillFile = (scope, name, path, cwd) => inProject(cwd, () => readSkillFileNow(scope, name, path));
+export const readPluginContents = (id, cwd) => inProject(cwd, () => readPluginContentsNow(id));
 export const serverConfigForTest = (server, original, cwd) => inProject(cwd, () => serverConfigForTestNow(server, original));
 export const previewConfig = (change, cwd) => inProject(cwd, () => previewConfigNow(change));
 export const applyConfig = (change, token, cwd) => inProject(cwd, () => applyConfigNow(change, token));

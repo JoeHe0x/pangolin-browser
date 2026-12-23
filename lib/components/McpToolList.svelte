@@ -24,6 +24,9 @@
     onchange: (tool: McpTool, mode: Mode) => void;
   } = $props();
 
+  // Tool descriptions are clipped to two lines; clicking one shows it in full.
+  let expanded = $state<Record<string, boolean>>({});
+
   const modeItems = $derived([
     { value: 'default', label: t('Default') },
     { value: 'allow', label: t('Always allow') },
@@ -75,7 +78,14 @@
           {state.mode === 'allow' ? t('Allowed by a server-wide rule in your Claude settings.') : t('Asks because of a server-wide rule in your Claude settings.')}
         </p>
       {/if}
-      {#if tool.description}<p class="mt-0.5 line-clamp-2 text-muted-foreground">{tool.description}</p>{/if}
+      {#if tool.description}
+        <button
+          type="button"
+          class="mt-0.5 block w-full rounded-sm text-left break-words whitespace-pre-wrap text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 {expanded[tool.name] ? '' : 'line-clamp-2'}"
+          aria-expanded={expanded[tool.name] === true}
+          onclick={() => (expanded[tool.name] = !expanded[tool.name])}
+        >{tool.description}</button>
+      {/if}
     </li>
   {/each}
 </ul>

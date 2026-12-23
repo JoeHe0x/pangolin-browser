@@ -6,7 +6,7 @@ import { describeBookmark, describeTab, describeTarget, isAgentTab, isErrorPageT
 import { recallQuestions, rememberQuestion, siteOf } from './site-memory';
 import { INTERRUPTED_TURN_KEY, IN_FLIGHT_TURN_KEY, queryBrowserTabs, type InterruptedTurn, type InFlightTurn } from './ui-mode';
 import { cleanTitle, loadSessionRecords, saveSessionRecords, titleFrom, type SessionRecord } from './sessions.svelte';
-import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type ContextUsage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type SkillDetail, type SkillScope, type ToolArgs, type ToolName } from './protocol';
+import { HOST_NAME, type AgentQuestion, type ClientMessage, type ConfigChange, type ConfigPreview, type ConfigScope, type ConfigSnapshot, type ContextUsage, type Effort, type CommandInfo, type HistoryItem, type HostInfo, type HostMessage, type McpServerInput, type McpStatus, type ModelOption, type PermissionMode, type PluginContents, type SkillDetail, type SkillFile, type SkillScope, type ToolArgs, type ToolName } from './protocol';
 
 export type TurnOutcome = 'done' | 'interrupted' | 'failed';
 /** A user message opens a turn; the turn's clock and verdict live on it. */
@@ -121,6 +121,8 @@ type RemoteMethod =
   | 'readConfig'
   | 'readMcpStatus'
   | 'readSkill'
+  | 'readSkillFile'
+  | 'readPlugin'
   | 'testMcpServer'
   | 'previewConfig'
   | 'applyConfig';
@@ -138,10 +140,10 @@ type SyncMessage =
  */
 export class HostConnection {
   status = $state<HostStatus>('connecting');
-  error = $state<string | null>(null);
-  /** A reply cut off when its leader page navigated or closed; the user can continue it from here. */
   /** The extension was reloaded under this page: chrome.* is gone for good, and only a page refresh brings it back. */
   invalidated = $state(false);
+  error = $state<string | null>(null);
+  /** A reply cut off when its leader page navigated or closed; the user can continue it from here. */
   interrupted = $state<InterruptedTurn | null>(null);
   messages = $state<ChatMessage[]>([]);
   busy = $state(false);
@@ -254,8 +256,6 @@ export class HostConnection {
       }
     };
     window.addEventListener('pagehide', cleanup, { once: true });
-    return () => {
-      window.removeEventListener('pagehide', cleanup);
     // Nothing tells a page its extension was reloaded: poll, then stop every timer and listener instead of failing on each chrome.* call.
     const watchContext = setInterval(() => {
       if (chrome.runtime?.id) return;
@@ -263,8 +263,10 @@ export class HostConnection {
       this.invalidated = true;
       cleanup();
     }, 2000);
-      cleanup();
+    return () => {
       clearInterval(watchContext);
+      window.removeEventListener('pagehide', cleanup);
+      cleanup();
     };
   }
 
@@ -930,6 +932,10 @@ export class HostConnection {
         return this.readMcpStatus();
       case 'readSkill':
         return this.readSkill(args[0] as string, args[1] as SkillScope);
+      case 'readSkillFile':
+        return this.readSkillFile(args[0] as string, args[1] as SkillScope, args[2] as string);
+      case 'readPlugin':
+        return this.readPlugin(args[0] as string);
       case 'testMcpServer':
         return this.testMcpServer(args[0] as McpServerInput, args[1] as { name: string; scope: ConfigScope } | undefined);
       case 'previewConfig':
@@ -1316,6 +1322,24 @@ export class HostConnection {
     });
   }
 
+  /** Read one of an installed skill's other files (read-only). */
+  readSkillFile(name: string, scope: SkillScope, file: string): Promise<SkillFile> {
+    if (!this.#leader) return this.#rpc('readSkillFile', [name, scope, file]) as Promise<SkillFile>;
+    return this.#configRequest({ type: 'config_skill', name, scope, file }).then((msg) => {
+      if (!msg.skillFile) throw new Error(t('The host returned no file.'));
+      return msg.skillFile;
+    });
+  }
+
+  /** Read what an installed plugin contains (skills, commands, agents, hooks, MCP servers). */
+  readPlugin(pluginId: string): Promise<PluginContents> {
+    if (!this.#leader) return this.#rpc('readPlugin', [pluginId]) as Promise<PluginContents>;
+    return this.#configRequest({ type: 'config_plugin', pluginId }).then((msg) => {
+      if (!msg.plugin) throw new Error(t('The host returned no plugin details.'));
+      return msg.plugin;
+    });
+  }
+
   /** Start an unsaved server and report whether it connects and which tools it offers. */
   testMcpServer(server: McpServerInput, original?: { name: string; scope: ConfigScope }): Promise<McpStatus> {
     if (!this.#leader) return this.#rpc('testMcpServer', [server, original]) as Promise<McpStatus>;
@@ -1344,7 +1368,7 @@ export class HostConnection {
   }
 
   #configRequest(
-    message: { type: 'config_read' } | { type: 'config_status' } | { type: 'config_skill'; name: string; scope: SkillScope }
+    message: { type: 'config_read' } | { type: 'config_status' } | { type: 'config_skill'; name: string; scope: SkillScope; file?: string } | { type: 'config_plugin'; pluginId: string }
       | { type: 'config_test'; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
       | { type: 'config_write'; change: ConfigChange; token?: string },
     timeoutMs = 15_000,

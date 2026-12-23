@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createSdkMcpServer, forkSession, getSessionInfo, getSessionMessages, query, renameSession, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { findLocalClaude } from './claude-local.mjs';
-import { applyConfig, effectivePermissionMode, previewConfig, readConfig, readSkillDetail, serverConfigForTest, setPermissionMode } from './config.mjs';
+import { applyConfig, effectivePermissionMode, previewConfig, readConfig, readPluginContents, readSkillDetail, readSkillFile, serverConfigForTest, setPermissionMode } from './config.mjs';
 
 const VERSION = '0.1.0';
 const TOOL_TIMEOUT_MS = 30_000;
@@ -909,9 +909,17 @@ function handle(msg) {
       );
   } else if (msg.type === 'config_skill') {
     try {
-      send({ type: 'config', id: msg.id, skill: readSkillDetail(msg.scope, msg.name, resolveCwd(msg.cwd)) });
+      const cwd = resolveCwd(msg.cwd);
+      if (msg.file === undefined) send({ type: 'config', id: msg.id, skill: readSkillDetail(msg.scope, msg.name, cwd) });
+      else send({ type: 'config', id: msg.id, skillFile: readSkillFile(msg.scope, msg.name, msg.file, cwd) });
     } catch (err) {
       send({ type: 'config', id: msg.id, error: reasonOf(err, 'Could not read the skill.') });
+    }
+  } else if (msg.type === 'config_plugin') {
+    try {
+      send({ type: 'config', id: msg.id, plugin: readPluginContents(msg.pluginId, resolveCwd(msg.cwd)) });
+    } catch (err) {
+      send({ type: 'config', id: msg.id, error: reasonOf(err, 'Could not read the plugin.') });
     }
   } else if (msg.type === 'config_test') {
     Promise.resolve()

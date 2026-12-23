@@ -129,6 +129,19 @@ export type McpStatus = {
 /** An installed skill's SKILL.md and its other files. `content` is empty when `truncated`, since a cut-off file must not be edited. */
 export type SkillDetail = { name: string; scope: SkillScope; content: string; truncated: boolean; files: string[] };
 
+/** What an installed plugin brings with it. `hooks` run commands automatically; `action` is the command (or prompt/url). */
+export type PluginContents = {
+  id: string;
+  skills: string[];
+  commands: string[];
+  agents: string[];
+  hooks: { event: string; matcher?: string; action: string }[];
+  mcp: { name: string; transport: string }[];
+};
+
+/** One of a skill's other files, read-only. `content` is empty when `unsupported` (binary or too large). */
+export type SkillFile = { path: string; content: string; unsupported: boolean };
+
 export type DiffLine = { type: 'same' | 'add' | 'del'; text: string };
 export type ConfigDiffFile = {
   path: string;
@@ -199,7 +212,8 @@ export type ClientMessage =
   /** Start the configured MCP servers briefly and report connection state and tools. Slower than `config_read`. */
   | { type: 'config_status'; id: string; cwd?: string }
   /** Try an unsaved server on its own. `original` lets kept secrets be read from the saved entry. */
-  | { type: 'config_skill'; id: string; scope: SkillScope; name: string; cwd?: string }
+  | { type: 'config_skill'; id: string; scope: SkillScope; name: string; file?: string; cwd?: string }
+  | { type: 'config_plugin'; id: string; pluginId: string; cwd?: string }
   | { type: 'config_test'; id: string; server: McpServerInput; original?: { name: string; scope: ConfigScope } }
   /** Without `token` this asks for a diff preview; with it, applies the reviewed plan. */
   | { type: 'config_write'; id: string; change: ConfigChange; token?: string };
@@ -226,4 +240,4 @@ export type HostMessage =
   | { type: 'error'; id: string; message: string }
   | { type: 'suggestions'; id: string; items: string[] }
   | { type: 'folder'; id: string; path?: string; cancelled?: boolean; error?: string }
-  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; skill?: SkillDetail; applied?: boolean; error?: string };
+  | { type: 'config'; id: string; snapshot?: ConfigSnapshot; preview?: ConfigPreview; status?: McpStatus[]; tested?: McpStatus; skill?: SkillDetail; skillFile?: SkillFile; plugin?: PluginContents; applied?: boolean; error?: string };
