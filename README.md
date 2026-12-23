@@ -110,7 +110,7 @@ already installed; otherwise the installer downloads Node 24 into Pangolin's fol
    powershell -c "irm https://raw.githubusercontent.com/JoeHe0x/pangolin-browser/main/install.ps1 | iex"
    ```
    or download [`pangolin-browser.zip`](https://github.com/JoeHe0x/pangolin-browser/releases/latest/download/pangolin-browser.zip)
-   ([release page](https://github.com/JoeHe0x/pangolin-browser/releases/tag/v0.1.4)), unzip it, and double-click
+   ([release page](https://github.com/JoeHe0x/pangolin-browser/releases/tag/v0.1.5)), unzip it, and double-click
    `install.cmd`. Either way Pangolin is copied to `%LOCALAPPDATA%\PangolinBrowser`, dependencies are installed, and
    the native host is registered. If Windows Defender blocks the one-liner (its ClickFix heuristic flags
    `irm ... | iex` command lines), use the zip instead.
