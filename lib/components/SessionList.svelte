@@ -18,10 +18,12 @@
     sessions,
     loading = false,
     current,
+    open = $bindable(false),
     onopen,
     onrename,
     ondelete,
   }: {
+    open?: boolean;
     sessions: SessionRecord[];
     loading?: boolean;
     current: string | null;
@@ -115,7 +117,7 @@
 
 </script>
 
-<DropdownMenu.Root>
+<DropdownMenu.Root bind:open>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
       <Hint content={t('Chat history')}>

@@ -13,6 +13,9 @@ export const FOCUS_FLOATING = 'pangolin.focusFloating';
 export const FLOATING_READY = 'pangolin.floatingReady';
 /** Floating content script → chat iframe (`{ frameId }`, by postMessage): its title bar's settings button was clicked; open the settings menu. */
 export const OPEN_FLOATING_SETTINGS = 'pangolin.openFloatingSettings';
+/** Floating content script → chat iframe (`{ frameId, action }`, by postMessage): a chat header button that lives in the window title bar was clicked. */
+export const FLOATING_ACTION = 'pangolin.floatingAction';
+export type FloatingAction = 'history' | 'new' | 'extensions';
 /** Floating chat iframe → content script: native-host connection state for the window title. */
 export const HOST_STATUS_KEY = 'pangolin.hostStatus';
 /** Floating content script -> background: the page zoom factor that the floating UI should compensate for. */

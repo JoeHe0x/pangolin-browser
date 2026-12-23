@@ -33,7 +33,7 @@
   import type { Attachment } from '../../lib/attachments';
   import { HostConnection } from '../../lib/host.svelte';
   import { groupTurns } from '../../lib/turns';
-  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, getUiMode, HOST_STATUS_KEY, OPEN_FLOATING_SETTINGS, TOGGLE_FLOATING, type ChatActivity, type FloatingInbox } from '../../lib/ui-mode';
+  import { CHAT_ACTIVITY_KEY, CHAT_BUSY, FLOATING_ACTION, FLOATING_INBOX_KEY, FLOATING_READY, FOCUS_FLOATING, getUiMode, HOST_STATUS_KEY, OPEN_FLOATING_SETTINGS, TOGGLE_FLOATING, type ChatActivity, type FloatingAction, type FloatingInbox } from '../../lib/ui-mode';
 
   // The standalone window (opened by background.ts with this hash) shows the version in its system title bar.
   if (window.top === window && location.hash === '#window') document.title = `Pangolin v${chrome.runtime.getManifest().version}`;
@@ -60,6 +60,7 @@
   let composer = $state<ReturnType<typeof Composer> | null>(null);
   let showConfig = $state(false);
   let settingsOpen = $state(false);
+  let historyOpen = $state(false);
   let fullAccessNotice = $state(false);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -78,6 +79,11 @@
     chrome.runtime.onMessage.addListener(onmessage);
     return () => chrome.runtime.onMessage.removeListener(onmessage);
   });
+
+  function newChat() {
+    host.newChat();
+    composer?.reset();
+  }
 
   // Full access stays visible on the permission trigger; the detailed warning is only a brief notice when selected.
   function choosePermissionMode(mode: Parameters<typeof host.setPermissionMode>[0]) {
@@ -102,6 +108,12 @@
       if (message?.type === OPEN_FLOATING_SETTINGS && message.frameId === frameId) {
         showConfig = false; // the menu is in the chat header, which the extensions page replaces
         settingsOpen = true;
+      }
+      if (message?.type === FLOATING_ACTION && message.frameId === frameId) {
+        const action = (message as { action?: FloatingAction }).action;
+        if (action === 'extensions') showConfig = true;
+        else if (action === 'history') historyOpen = true;
+        else if (action === 'new' && !landing) newChat();
       }
     };
     window.addEventListener('message', onmessage);
@@ -189,7 +201,7 @@
 {:else}
 <Tooltip.Provider delayDuration={400}>
 <main class="app-surface flex h-screen flex-col font-ui">
-  <header class="flex shrink-0 items-center justify-end gap-1 border-b border-border px-3.5 py-0">
+  <header class="relative flex shrink-0 items-center justify-end gap-1 border-b border-border px-3.5 py-0">
     <ProjectPicker
       project={host.project}
       recent={host.recentProjects}
@@ -199,41 +211,31 @@
       }}
       onpick={() => host.pickFolder()}
     />
-    <SessionList
-      sessions={host.sessions}
-      loading={!host.sessionsLoaded}
-      current={host.currentSessionId}
-      onopen={(id) => host.openSession(id)}
-      onrename={(id, title) => host.renameSession(id, title)}
-      ondelete={(id) => host.deleteSession(id)}
-    />
-    <Hint content={t('New chat')}>
-      <Button
-        variant="ghost"
-        size="icon"
-        class="text-muted-foreground"
-        aria-label={t('New chat')}
-        disabled={landing}
-        onclick={() => {
-          host.newChat();
-          composer?.reset();
-        }}
-      >
-        <Plus />
-      </Button>
-    </Hint>
-    <Hint content={t('Extensions')}>
-      <Button
-        variant="ghost"
-        size="icon"
-        class="text-muted-foreground"
-        aria-label={t('Extensions')}
-        onclick={() => (showConfig = true)}
-      >
-        <Blocks />
-      </Button>
-    </Hint>
-    <Diagnostics {host} bind:open={settingsOpen} />
+    <!-- In the floating window the title bar holds these buttons; the menus still open here, anchored to this hidden spot. -->
+    <div class={frameId ? 'invisible absolute right-3.5 top-0 flex' : 'contents'}>
+      <SessionList
+        bind:open={historyOpen}
+        sessions={host.sessions}
+        loading={!host.sessionsLoaded}
+        current={host.currentSessionId}
+        onopen={(id) => host.openSession(id)}
+        onrename={(id, title) => host.renameSession(id, title)}
+        ondelete={(id) => host.deleteSession(id)}
+      />
+      {#if !frameId}
+        <Hint content={t('New chat')}>
+          <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('New chat')} disabled={landing} onclick={newChat}>
+            <Plus />
+          </Button>
+        </Hint>
+        <Hint content={t('Extensions')}>
+          <Button variant="ghost" size="icon" class="text-muted-foreground" aria-label={t('Extensions')} onclick={() => (showConfig = true)}>
+            <Blocks />
+          </Button>
+        </Hint>
+      {/if}
+      <Diagnostics {host} bind:open={settingsOpen} />
+    </div>
   </header>
   <MessageScroller.Provider autoScroll>
     <MessageScroller.Root class="flex-1">
@@ -291,14 +293,14 @@
   </MessageScroller.Provider>
 
   <footer class="relative shrink-0 px-2.5 pb-2 pt-0">
-    {#if standIn}
-      <div role="status" class="mb-2 flex items-start gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs">
     {#if host.invalidated}
       <div role="alert" class="mb-2 flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
         <RotateCcw class="mt-0.5 size-3.5 shrink-0 text-warning" />
         <p class="min-w-0 flex-1 text-foreground">{t('Pangolin was reloaded. Refresh this page to keep using it.')}</p>
       </div>
     {/if}
+    {#if standIn}
+      <div role="status" class="mb-2 flex items-start gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs">
         <Info class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
         <p class="min-w-0 flex-1 text-foreground">{t("The floating window can't open on this page (new tab, chrome:// pages, the Web Store, Chrome settings or local files), so Pangolin opened in the side panel instead.")}</p>
       </div>
